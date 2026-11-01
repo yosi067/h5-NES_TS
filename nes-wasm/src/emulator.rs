@@ -825,6 +825,10 @@ impl Emulator {
                 return level;
             }
         }
+        if (0x2000..0x4000).contains(&addr) && addr & 0x0007 == 0x0002 {
+            // 絕對定址讀取在第 4 個 CPU 週期，即執行點之後 3 個 CPU 週期（9 dot）
+            self.ppu.anticipate_status_read(9);
+        }
         let value = self.bus.cpu_read(
             addr,
             &mut self.ppu, &mut self.apu, &self.cartridge,

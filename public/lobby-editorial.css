@@ -2214,3 +2214,156 @@ body.mobile-landscape-mode #rom-selector .machine-cta,
 body.mobile-landscape-mode #rom-selector .rom-play {
   display: none !important;
 }
+
+/* 遊戲列表次級分類列（全部／動作・冒險／射擊…）：單行左右滑動，兩側有箭頭。 */
+#rom-selector.rom-selector .rom-genre-filter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 0 clamp(14px, 1.6vw, 22px);
+  padding: 0;
+}
+
+#rom-selector.rom-selector .rom-genre-filter[hidden] {
+  display: none;
+}
+
+#rom-selector.rom-selector .rom-genre-track {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+}
+
+#rom-selector.rom-selector .rom-genre-track::-webkit-scrollbar {
+  display: none;
+}
+
+/* 還有內容可以滑時，在邊緣淡出提示 */
+#rom-selector.rom-selector .rom-genre-filter.is-overflowing:not(.at-start):not(.at-end) .rom-genre-track {
+  mask-image: linear-gradient(90deg, transparent 0, #000 44px, #000 calc(100% - 44px), transparent 100%);
+}
+
+#rom-selector.rom-selector .rom-genre-filter.is-overflowing.at-start:not(.at-end) .rom-genre-track {
+  mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent 100%);
+}
+
+#rom-selector.rom-selector .rom-genre-filter.is-overflowing.at-end:not(.at-start) .rom-genre-track {
+  mask-image: linear-gradient(90deg, transparent 0, #000 44px);
+}
+
+#rom-selector.rom-selector .rom-genre-track.is-dragging {
+  scroll-behavior: auto;
+  cursor: grabbing;
+  user-select: none;
+}
+
+#rom-selector.rom-selector .rom-genre-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  display: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--ed-line-strong, rgba(21, 19, 14, 0.78));
+  border-radius: 50%;
+  color: var(--ed-ink, #15130e);
+  background: var(--ed-card, #fbf7ec);
+  font: 700 20px/1 var(--ed-sans, sans-serif);
+  box-shadow: 0 2px 6px rgba(40, 32, 20, 0.22);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+#rom-selector.rom-selector .rom-genre-arrow[data-dir="-1"] {
+  left: 0;
+}
+
+#rom-selector.rom-selector .rom-genre-arrow[data-dir="1"] {
+  right: 0;
+}
+
+#rom-selector.rom-selector .rom-genre-filter.is-overflowing .rom-genre-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#rom-selector.rom-selector .rom-genre-filter.at-start .rom-genre-arrow[data-dir="-1"],
+#rom-selector.rom-selector .rom-genre-filter.at-end .rom-genre-arrow[data-dir="1"] {
+  visibility: hidden;
+}
+
+#rom-selector.rom-selector .rom-genre-arrow:hover {
+  border-color: var(--system-color);
+  color: var(--system-color);
+}
+
+#rom-selector.rom-selector .rom-genre-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 34px;
+  padding: 8px 14px;
+  border: 1px solid var(--ed-line-strong, rgba(21, 19, 14, 0.78));
+  border-radius: 999px;
+  color: var(--ed-ink, #15130e);
+  background: var(--ed-card, #fbf7ec);
+  font: 700 13px/1.1 var(--ed-sans, sans-serif);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+#rom-selector.rom-selector .rom-genre-chip small {
+  color: var(--ed-muted, #6b6250);
+  font: 700 11px/1 var(--ed-mono, monospace);
+}
+
+#rom-selector.rom-selector .rom-genre-chip:hover,
+#rom-selector.rom-selector .rom-genre-chip:focus-visible {
+  border-color: var(--system-color);
+  color: var(--system-color);
+}
+
+#rom-selector.rom-selector .rom-genre-chip.is-on {
+  border-color: var(--system-color);
+  color: #fff;
+  background: var(--system-color);
+}
+
+#rom-selector.rom-selector .rom-genre-chip.is-on small {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* 手機橫向：列表區自己捲動，分類列縮小一點。 */
+body.mobile-landscape-mode #rom-selector.rom-selector .rom-genre-filter {
+  flex: 0 0 auto;
+  margin: 0 0 6px;
+}
+
+body.mobile-landscape-mode #rom-selector.rom-selector .rom-genre-track {
+  gap: 6px;
+}
+
+body.mobile-landscape-mode #rom-selector.rom-selector .rom-genre-arrow {
+  width: 28px;
+  height: 28px;
+  font-size: 18px;
+}
+
+body.mobile-landscape-mode #rom-selector.rom-selector .rom-genre-chip {
+  min-height: 28px;
+  padding: 6px 11px;
+  font-size: 12px;
+}

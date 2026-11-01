@@ -397,13 +397,13 @@ body:not(.mobile-landscape-mode) .rom-selector .upload-btn {
   box-shadow: 4px 5px 0 #5d4f36;
 }
 
-.rom-selector .rom-browser-header[data-system="nes"], .rom-selector .rom-list[data-system="nes"] { --system-color: #c63b3b; --system-dark: #782424; }
-.rom-selector .rom-browser-header[data-system="gb"], .rom-selector .rom-list[data-system="gb"] { --system-color: #6b7d58; --system-dark: #3d4b31; }
-.rom-selector .rom-browser-header[data-system="snes"], .rom-selector .rom-list[data-system="snes"] { --system-color: #7a6ca8; --system-dark: #4b426c; }
-.rom-selector .rom-browser-header[data-system="gg"], .rom-selector .rom-list[data-system="gg"] { --system-color: #345b8c; --system-dark: #233d5e; }
-.rom-selector .rom-browser-header[data-system="arcade"], .rom-selector .rom-list[data-system="arcade"] { --system-color: #c87a2a; --system-dark: #754516; }
-.rom-selector .rom-browser-header[data-system="sms"], .rom-selector .rom-list[data-system="sms"] { --system-color: #a83d3d; --system-dark: #5f2626; }
-.rom-selector .rom-browser-header[data-system="n64"], .rom-selector .rom-list[data-system="n64"] { --system-color: #3f7650; --system-dark: #25472f; }
+.rom-selector .rom-browser-header[data-system="nes"], .rom-selector .rom-list[data-system="nes"], .rom-selector .rom-genre-filter[data-system="nes"] { --system-color: #c63b3b; --system-dark: #782424; }
+.rom-selector .rom-browser-header[data-system="gb"], .rom-selector .rom-list[data-system="gb"], .rom-selector .rom-genre-filter[data-system="gb"] { --system-color: #6b7d58; --system-dark: #3d4b31; }
+.rom-selector .rom-browser-header[data-system="snes"], .rom-selector .rom-list[data-system="snes"], .rom-selector .rom-genre-filter[data-system="snes"] { --system-color: #7a6ca8; --system-dark: #4b426c; }
+.rom-selector .rom-browser-header[data-system="gg"], .rom-selector .rom-list[data-system="gg"], .rom-selector .rom-genre-filter[data-system="gg"] { --system-color: #345b8c; --system-dark: #233d5e; }
+.rom-selector .rom-browser-header[data-system="arcade"], .rom-selector .rom-list[data-system="arcade"], .rom-selector .rom-genre-filter[data-system="arcade"] { --system-color: #c87a2a; --system-dark: #754516; }
+.rom-selector .rom-browser-header[data-system="sms"], .rom-selector .rom-list[data-system="sms"], .rom-selector .rom-genre-filter[data-system="sms"] { --system-color: #a83d3d; --system-dark: #5f2626; }
+.rom-selector .rom-browser-header[data-system="n64"], .rom-selector .rom-list[data-system="n64"], .rom-selector .rom-genre-filter[data-system="n64"] { --system-color: #3f7650; --system-dark: #25472f; }
 
 .rom-selector .rom-browser-header {
   --system-color: var(--mag-red);

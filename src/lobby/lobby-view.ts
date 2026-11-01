@@ -8,12 +8,16 @@ import { getPublicAssetUrl } from '../app/assets';
 import { lobbyPrefs } from '../app/preferences';
 import type { GameMetadataResponse, RomInfo, RomListResponse, SystemKey } from '../app/types';
 import { LOBBY_MARIO_ROM_FILE, MACHINES, detectRomSystem, getRomCoverUrl, getRomDisplayName } from '../catalog/machines';
+import { GENRE_FILTER_MIN_GAMES, GENRE_GROUPS, type GenreGroupKey, genreGroupOf } from '../catalog/genre-groups';
 import { setupLobbyCrt, startLobbyCrtPreview } from './crt-preview';
 import { loadRomFromFile, loadRomFromServer } from '../session/game-loader';
 import { showToast } from '../ui/dialogs';
 import { escapeHtml } from '../ui/html';
 
 export let romCatalog: RomInfo[] = [];
+
+/** 每台主機目前選的次級分類；離開大廳前都記得。 */
+const genreFilterBySystem = new Map<SystemKey, GenreGroupKey | 'all'>();
 
 
 /**
@@ -141,6 +145,7 @@ export function renderMachineSelector(): void {
     scrollTopButton.hidden = true;
   }
   romListEl.style.display = 'none';
+  renderGenreFilter(null);
   machineGridEl.style.display = 'grid';
 
   const machineCounts = MACHINES.map((machine) => romCatalog.filter((rom) => detectRomSystem(rom) === machine.key).length);
@@ -208,7 +213,14 @@ export function renderMachineSelector(): void {
  */
 function renderRomList(system: SystemKey, keepScroll = false): void {
   // 加了最愛的遊戲排在最前面，其餘維持原本順序。
-  const roms = sortFavoritesFirst(romCatalog.filter((rom) => detectRomSystem(rom) === system), lobbyPrefs.favorites());
+  const allRoms = sortFavoritesFirst(romCatalog.filter((rom) => detectRomSystem(rom) === system), lobbyPrefs.favorites());
+  const groupOf = (rom: RomInfo) => genreGroupOf(getRomMagazineMeta(rom).genre);
+  const counts = new Map<GenreGroupKey, number>();
+  for (const rom of allRoms) counts.set(groupOf(rom), (counts.get(groupOf(rom)) ?? 0) + 1);
+  const showFilter = allRoms.length >= GENRE_FILTER_MIN_GAMES && counts.size >= 2;
+  let active = genreFilterBySystem.get(system) ?? 'all';
+  if (!showFilter || (active !== 'all' && !counts.has(active))) active = 'all';
+  const roms = active === 'all' ? allRoms : allRoms.filter((rom) => groupOf(rom) === active);
   const selectorEl = document.getElementById('rom-selector');
   const scrollTop = selectorEl?.scrollTop ?? 0;
   const machine = MACHINES.find((item) => item.key === system);
@@ -222,12 +234,134 @@ function renderRomList(system: SystemKey, keepScroll = false): void {
     artFile: machine?.artFile ?? null,
     emptyText: '沒有可用的遊戲',
   });
+  renderGenreFilter(showFilter ? {
+    system,
+    active,
+    total: allRoms.length,
+    groups: GENRE_GROUPS.filter((group) => counts.has(group.key))
+      .map((group) => ({ ...group, count: counts.get(group.key) ?? 0 })),
+    onSelect: (key) => {
+      genreFilterBySystem.set(system, key);
+      renderRomList(system);
+      const listEl = document.getElementById('rom-list');
+      if (listEl) listEl.scrollTop = 0;
+    },
+  } : null);
   if (keepScroll && selectorEl) selectorEl.scrollTop = scrollTop;
+}
+
+
+/** 主機遊戲列表上方的分類列；傳 null 代表隱藏。 */
+function renderGenreFilter(filter: {
+  system: SystemKey;
+  active: GenreGroupKey | 'all';
+  total: number;
+  groups: Array<{ key: GenreGroupKey; label: string; count: number }>;
+  onSelect: (key: GenreGroupKey | 'all') => void;
+} | null): void {
+  const barEl = document.getElementById('rom-genre-filter');
+  if (!barEl) return;
+  if (!filter) {
+    barEl.hidden = true;
+    barEl.innerHTML = '';
+    return;
+  }
+  const chips = [{ key: 'all' as const, label: '全部', count: filter.total }, ...filter.groups];
+  barEl.innerHTML = `
+    <button type="button" class="rom-genre-arrow" data-dir="-1" aria-label="往左捲動分類" tabindex="-1">‹</button>
+    <div class="rom-genre-track">${chips.map((chip) => {
+      const on = chip.key === filter.active;
+      return `<button type="button" class="rom-genre-chip${on ? ' is-on' : ''}" data-genre="${chip.key}" aria-pressed="${on}">${escapeHtml(chip.label)}<small>${chip.count}</small></button>`;
+    }).join('')}</div>
+    <button type="button" class="rom-genre-arrow" data-dir="1" aria-label="往右捲動分類" tabindex="-1">›</button>
+  `;
+  barEl.dataset.system = filter.system;
+  barEl.hidden = false;
+  const track = barEl.querySelector<HTMLElement>('.rom-genre-track');
+  if (!track) return;
+  setupGenreTrack(barEl, track);
+  barEl.querySelectorAll<HTMLButtonElement>('.rom-genre-chip').forEach((button) => {
+    button.addEventListener('click', () => {
+      // 拖曳結束時不要誤觸分類
+      if (track.dataset.dragged === 'true') return;
+      filter.onSelect(button.dataset.genre as GenreGroupKey | 'all');
+    });
+  });
+  const activeChip = track.querySelector<HTMLElement>('.rom-genre-chip.is-on');
+  if (activeChip) {
+    track.scrollLeft = Math.max(0, activeChip.offsetLeft - (track.clientWidth - activeChip.offsetWidth) / 2);
+  }
+  updateGenreArrows(barEl, track);
+}
+
+
+/** 分類列左右滑動：箭頭、滑鼠滾輪與拖曳都能捲動。 */
+function setupGenreTrack(barEl: HTMLElement, track: HTMLElement): void {
+  barEl.querySelectorAll<HTMLButtonElement>('.rom-genre-arrow').forEach((arrow) => {
+    arrow.addEventListener('click', () => {
+      track.scrollBy({ left: Number(arrow.dataset.dir) * track.clientWidth * 0.7, behavior: 'smooth' });
+    });
+  });
+  track.addEventListener('scroll', () => updateGenreArrows(barEl, track), { passive: true });
+  track.addEventListener('wheel', (event) => {
+    if (track.scrollWidth <= track.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    track.scrollLeft += event.deltaY;
+  }, { passive: false });
+
+  let startX = 0;
+  let startScroll = 0;
+  let pointerId: number | null = null;
+  track.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    pointerId = event.pointerId;
+    startX = event.clientX;
+    startScroll = track.scrollLeft;
+    track.dataset.dragged = 'false';
+  });
+  track.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== pointerId) return;
+    const dx = event.clientX - startX;
+    if (Math.abs(dx) > 5) {
+      track.dataset.dragged = 'true';
+      track.classList.add('is-dragging');
+    }
+    if (track.dataset.dragged === 'true') track.scrollLeft = startScroll - dx;
+  });
+  const endDrag = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    pointerId = null;
+    track.classList.remove('is-dragging');
+    // click 事件在 pointerup 之後觸發，下一輪再清掉拖曳旗標
+    window.setTimeout(() => { track.dataset.dragged = 'false'; }, 0);
+  };
+  track.addEventListener('pointerup', endDrag);
+  track.addEventListener('pointercancel', endDrag);
+}
+
+
+let genreResizeBound = false;
+
+function updateGenreArrows(barEl: HTMLElement, track: HTMLElement): void {
+  if (!genreResizeBound) {
+    genreResizeBound = true;
+    window.addEventListener('resize', () => {
+      const bar = document.getElementById('rom-genre-filter');
+      const current = bar?.querySelector<HTMLElement>('.rom-genre-track');
+      if (bar && current && !bar.hidden) updateGenreArrows(bar, current);
+    }, { passive: true });
+  }
+  const max = track.scrollWidth - track.clientWidth;
+  const overflow = max > 1;
+  barEl.classList.toggle('is-overflowing', overflow);
+  barEl.classList.toggle('at-start', !overflow || track.scrollLeft <= 1);
+  barEl.classList.toggle('at-end', !overflow || track.scrollLeft >= max - 1);
 }
 
 
 /** 搜尋結果或我的最愛：沿用同一套卡片，每張卡片帶自己的主機色。 */
 function renderRomCollection(title: string, summary: string, roms: RomInfo[]): void {
+  renderGenreFilter(null);
   const firstSystem = roms[0] ? detectRomSystem(roms[0]) : 'nes';
   renderRomListView({
     system: firstSystem,

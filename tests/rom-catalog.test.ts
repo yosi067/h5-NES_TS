@@ -38,7 +38,7 @@ const archiveSystemByExtension = new Map([
   ['.v64', 'n64'],
 ]);
 const expectedSystemCounts = {
-  nes: 105,
+  nes: 143,
   gb: 5,
   gg: 4,
   genesis: 8,

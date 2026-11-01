@@ -146,6 +146,10 @@ pub struct Ppu {
     pub nmi_occurred: bool,
     /// Scanline IRQ 旗標（用於 MMC3 等 Mapper）
     pub scanline_irq: bool,
+    /// 即將到來的 VBlank 已被提前讀取（見 anticipate_status_read）；
+    /// 只存活數個 dot，不寫入存檔以維持舊存檔相容。
+    #[serde(skip)]
+    vblank_read_early: bool,
 
     // ===== 畫面輸出 =====
     /// 幀緩衝區（RGBA 格式，256x240 像素）
@@ -267,6 +271,7 @@ impl Ppu {
             sprite_zero_being_rendered: false,
             nmi_occurred: false,
             scanline_irq: false,
+            vblank_read_early: false,
             frame_buffer: vec![0; 256 * 240 * 4],
             text_provenance: Vec::new(),
             text_background_provenance: Vec::new(),
@@ -331,6 +336,7 @@ impl Ppu {
         self.odd_frame = false;
         self.nmi_occurred = false;
         self.scanline_irq = false;
+        self.vblank_read_early = false;
         #[cfg(test)]
         {
             self.a12_state = false;
@@ -493,6 +499,22 @@ impl Ppu {
     // ===== 暫存器讀寫 =====
 
     /// CPU 讀取 PPU 暫存器（$2000-$2007 的映射）
+    /// CPU 以整條指令為單位執行，但實機的 $2002 讀取落在指令最後一個週期。
+    /// 若 VBlank 會在 `dots_ahead` 個 dot 內設定，就讓這次讀取看到它並視為已清除；
+    /// NMI 照常觸發。小叮噹等遊戲在 NMI 開啟時輪詢 $2002，仰賴這個時間窗。
+    pub fn anticipate_status_read(&mut self, dots_ahead: u16) {
+        if self.status & 0x80 != 0 { return; }
+        let dots_until_vblank = match self.scanline {
+            240 => 341 - self.cycle as i32 + 1,
+            241 => 1 - self.cycle as i32,
+            _ => return,
+        };
+        if (0..dots_ahead as i32).contains(&dots_until_vblank) {
+            self.status |= 0x80;
+            self.vblank_read_early = true;
+        }
+    }
+
     pub fn cpu_read(&mut self, addr: u16) -> u8 {
         match addr & 0x0007 {
             // $2002 - PPUSTATUS
@@ -904,8 +926,10 @@ impl Ppu {
 
         // ===== VBlank 期間 =====
         if self.scanline == 241 && self.cycle == 1 {
-            // 設定 VBlank 旗標
-            self.status |= 0x80;
+            // 設定 VBlank 旗標（已被提前讀取則維持清除）
+            if !std::mem::take(&mut self.vblank_read_early) {
+                self.status |= 0x80;
+            }
             // 如果 NMI 使能，觸發 NMI
             if self.ctrl & 0x80 != 0 {
                 self.nmi_occurred = true;
@@ -1385,6 +1409,26 @@ mod tests {
         ppu.chr_bank_offsets[0] = 0x2000;
         ppu.check_text_pattern_source(26 * 16);
         assert_eq!(ppu.text_next_chr, 0x2000 + 26 * 16 + 1);
+    }
+
+    #[test]
+    fn status_read_just_before_vblank_sees_flag_and_keeps_nmi() {
+        let mut ppu = Ppu::new();
+        ppu.ctrl = 0x80;
+        ppu.scanline = 241;
+        ppu.cycle = 0;
+        ppu.anticipate_status_read(9);
+        assert_eq!(ppu.cpu_read(0x2002) & 0x80, 0x80);
+        ppu.clock();
+        ppu.clock();
+        assert_eq!(ppu.status & 0x80, 0, "flag already consumed by the early read");
+        assert!(ppu.check_nmi(), "NMI still fires");
+
+        let mut far = Ppu::new();
+        far.scanline = 240;
+        far.cycle = 300;
+        far.anticipate_status_read(9);
+        assert_eq!(far.cpu_read(0x2002) & 0x80, 0);
     }
 
     #[test]

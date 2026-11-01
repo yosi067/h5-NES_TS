@@ -4005,6 +4005,767 @@
         "yearConfidence": "high",
         "yearSource": "https://en.wikipedia.org/wiki/Shining_Force_(video_game)"
       }
+    },
+    "小蜜蜂.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%B0%8F%E8%9C%9C%E8%9C%82%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "外星蜂群排成陣列停在畫面上方，不時俯衝下來攻擊；左右移動戰機開火，把整批敵人清光就進入下一波。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Galaxian"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Galaxian"
+      },
+      "cover": "assets/covers/cover-172f1eef2f22.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Galaxian%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Galaxian%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "大蜜蜂.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%A4%A7%E8%9C%9C%E8%9C%82%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "小蜜蜂的續作。頭目會放出牽引光束抓走戰機，把它救回來就能變成雙機合體，火力加倍。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Galaga"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Galaga"
+      },
+      "cover": "assets/covers/cover-0c5369948ee9.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Galaga%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Galaga%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "吃豆(小精靈).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%B0%8F%E7%B2%BE%E9%9D%88%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "在迷宮裡吃光所有豆子並躲開四隻鬼魂；吃下閃爍的大力丸後鬼魂會變藍逃跑，這時反過來可以把牠們吃掉。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Pac-Man"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Pac-Man"
+      },
+      "cover": "assets/covers/cover-7413c03657cb.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Pac-Man%20(Japan)%20(En).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Pac-Man%20(Japan)%20(En).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "挖金子(打空氣，叮噹).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%89%93%E7%A9%BA%E6%B0%A3%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "在地底挖出通道，用打氣筒把怪物灌氣灌到爆，或是挖鬆岩石讓它掉下來壓扁敵人。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Dig_Dug"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Dig_Dug"
+      },
+      "cover": "assets/covers/cover-74dc1efde943.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Dig%20Dug%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Dig%20Dug%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "炸彈人.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E7%82%B8%E5%BD%88%E8%B6%85%E4%BA%BA%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "在迷宮裡放炸彈炸開磚牆、消滅怪物，找出藏在磚塊下的出口；撿到道具可以增加炸彈數量和爆炸範圍。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Bomberman_(1985_video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Bomberman_(1985_video_game)"
+      },
+      "cover": "assets/covers/cover-7afe3701a426.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Bomberman%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Bomberman%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "炸彈人2.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E7%82%B8%E5%BD%88%E8%B6%85%E4%BA%BA%202%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "被黑炸彈人陷害入獄的白炸彈人，要一路炸出監獄洗清冤屈；新增對戰模式，最多三人同場互炸。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Bomberman_II"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Bomberman_II"
+      },
+      "cover": "assets/covers/cover-ae830e07a53a.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Bomberman%20II%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Bomberman%20II%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "淘金者.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%B7%98%E9%87%91%E8%80%85%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "收集關卡裡所有金塊後爬梯逃出；主角不會跳，只能在地板挖洞困住追兵，還附有自己設計關卡的編輯模式。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Lode_Runner"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Lode_Runner"
+      },
+      "cover": "assets/covers/cover-202671894e99.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Lode%20Runner%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Lode%20Runner%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "地底探險.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%9C%B0%E5%BA%95%E6%8E%A2%E9%9A%AA%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "帶著炸彈和閃光彈深入洞窟尋寶，邊走邊留意氧氣量；主角體質出名地脆弱，從一點點高度摔下來就會喪命。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Spelunker_(video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Spelunker_(video_game)"
+      },
+      "cover": "assets/covers/cover-348f1a511964.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Spelunker%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Spelunker%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "馬路英雄.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E7%81%AB%E7%AE%AD%E8%BB%8A%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "在公路上一路超車衝向終點，同時注意油量別耗盡；撞到車子會打滑失控，撞上特殊車輛則能補充燃料。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Road_Fighter"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Road_Fighter"
+      },
+      "cover": "assets/covers/cover-d09ba7ea1045.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Road%20Fighter%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Road%20Fighter%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "電梯迷宮.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E9%9B%BB%E6%A2%AF%E8%BF%B7%E5%AE%AE%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "特務從大樓頂樓潛入，搭電梯一路往下，進入紅色房門取得機密文件，最後跳上停在地面的車子脫逃。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Elevator_Action"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Elevator_Action"
+      },
+      "cover": "assets/covers/cover-3d556defdf7e.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Elevator%20Action%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Elevator%20Action%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "超級中國拳(超級中國人).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E8%B6%85%E7%B4%9A%E4%B8%AD%E5%9C%8B%E4%BA%BA%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "功夫少年傑克與龍可以雙人同時闖關，在一個個場景裡用拳腳打倒不斷冒出來的妖怪。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Super_Chinese"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Super_Chinese"
+      },
+      "cover": "assets/covers/cover-d87e5e93367e.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Super%20Chinese%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Super%20Chinese%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "忍者哈特君(忍者哈得利).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%BF%8D%E8%80%85%E5%93%88%E7%89%B9%E5%88%A9%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "改編藤子不二雄Ⓐ的漫畫。哈特利一路奔跑，用手裏劍和收集來的忍術打倒敵人；在日本賣出約一百五十萬套。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Ninja_Hattori-kun_(video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Ninja_Hattori-kun_(video_game)"
+      },
+      "cover": "assets/covers/cover-c678291edc1c.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Ninja%20Hattori-kun%20-%20Ninja%20wa%20Syugyou%20de%20Gozaru%20no%20Maki%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Ninja%20Hattori-kun%20-%20Ninja%20wa%20Syugyou%20de%20Gozaru%20no%20Maki%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "赤色要塞(美版).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E8%B5%A4%E8%89%B2%E8%A6%81%E5%A1%9E%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "駕駛武裝吉普車深入敵陣，救出被俘的戰友送上直升機；可以雙人同時遊玩，武器還能一路升級。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Jackal_(video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Jackal_(video_game)"
+      },
+      "cover": "assets/covers/cover-40b7aef67b48.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Jackal%20(USA).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Jackal%20(USA).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "怒.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%80%92%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "兩名士兵由下往上突破叢林敵陣，途中可以搶下戰車來開；雙人同時作戰是許多人共同的回憶。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Ikari_Warriors"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Ikari_Warriors"
+      },
+      "cover": "assets/covers/cover-c143c1c8373d.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Ikari%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Ikari%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "戰場之狼.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%88%B0%E5%A0%B4%E4%B9%8B%E7%8B%BC%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "孤身一人的士兵由下往上殺進敵營，步槍連射加上手榴彈，一路突破層層防線攻進要塞。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Commando_(video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Commando_(video_game)"
+      },
+      "cover": "assets/covers/cover-160640128616.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Senjou%20no%20Ookami%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Senjou%20no%20Ookami%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "古巴戰士(革命英雄).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E9%9D%A9%E5%91%BD%E8%8B%B1%E9%9B%84%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "日版以切·格瓦拉與卡斯楚為主角，兩人可以同時作戰、搶奪戰車，從海灘一路打進敵方首都。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Guerrilla_War_(video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Guerrilla_War_(video_game)"
+      },
+      "cover": "assets/covers/cover-b9e95744fb8f.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Guevara%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Guevara%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "高橋名人的冒險島4.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%86%92%E9%9A%AA%E5%B3%B6%204%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "高橋名人要救回被神祕勢力抓走的恐龍夥伴；這代改成彼此相連的大地圖，要靠道具和解謎打開新的路線。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Adventure_Island_IV"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Adventure_Island_IV"
+      },
+      "cover": "assets/covers/cover-5db52bb553bf.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Takahashi%20Meijin%20no%20Bouken%20Jima%20IV%20(1994-06-24)(Hudson)(JP).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Takahashi%20Meijin%20no%20Bouken%20Jima%20IV%20(1994-06-24)(Hudson)(JP).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "熱血硬派.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E7%86%B1%E8%A1%80%E7%A1%AC%E6%B4%BE%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "熱血系列的第一作。國雄為了被欺負的同學挺身而出，從車站月台一路打到暴走族和黑道，單挑各路老大。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Renegade_(video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Renegade_(video_game)"
+      },
+      "cover": "assets/covers/cover-27610ef07ae7.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Nekketsu%20Kouha%20Kunio-kun%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Nekketsu%20Kouha%20Kunio-kun%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "忍者神龜3.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%BF%8D%E8%80%85%E9%BE%9C%203%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "許瑞德把整座曼哈頓島抬上天空，四隻忍者龜要從海灘一路打回城市；可以雙人同時闖關。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Teenage_Mutant_Ninja_Turtles_III:_The_Manhattan_Project"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Teenage_Mutant_Ninja_Turtles_III:_The_Manhattan_Project"
+      },
+      "cover": "assets/covers/cover-7f81fad96cb3.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20III%20-%20The%20Manhattan%20Project%20(USA).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20III%20-%20The%20Manhattan%20Project%20(USA).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "希特勒復活(希魔復活，暗殺希特勒).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%B8%8C%E7%89%B9%E5%8B%92%E5%BE%A9%E6%B4%BB%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "主角不會跳躍，全靠機械手臂的鋼索勾住天花板擺盪前進，深入敵營阻止希特勒復活計畫。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Bionic_Commando_(1988_video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Bionic_Commando_(1988_video_game)"
+      },
+      "cover": "assets/covers/cover-49ef5c7dacd1.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Hitler%20no%20Fukkatsu%20-%20Top%20Secret%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Hitler%20no%20Fukkatsu%20-%20Top%20Secret%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "月風魔傳.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%9C%88%E9%A2%A8%E9%AD%94%E5%82%B3%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "風魔為了替兄長報仇、奪回被魔王龍骨鬼搶走的波動劍，走遍地獄各地；橫向動作關卡之外還有 3D 迷宮。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Getsu_F%C5%ABma_Den"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Getsu_F%C5%ABma_Den"
+      },
+      "cover": "assets/covers/cover-fad9a9d50994.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Getsu%20Fuuma%20Den%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Getsu%20Fuuma%20Den%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "雪人兄弟.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E9%9B%AA%E4%BA%BA%E5%85%84%E5%BC%9F%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "雪人尼克和湯姆朝敵人噴雪，把牠們包成大雪球再一腳踢出去，滾動的雪球能一次撞飛整排敵人。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Snow_Bros."
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Snow_Bros."
+      },
+      "cover": "assets/covers/cover-08fc3e6db2c2.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Snow%20Bros.%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Snow%20Bros.%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "泡泡龍2.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%B3%A1%E6%B3%A1%E9%BE%8D%202%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "泡泡龍系列的 FC 續作。吐出泡泡包住敵人再戳破，一口氣消滅越多敵人，掉出來的寶物分數越高。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Bubble_Bobble_Part_2"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Bubble_Bobble_Part_2"
+      },
+      "cover": "assets/covers/cover-1e48f64a7ca2.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Bubble%20Bobble%202%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Bubble%20Bobble%202%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "彩虹島(彩虹魔法).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%BD%A9%E8%99%B9%E5%B3%B6%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "泡泡龍的正統續作。射出彩虹當武器也當樓梯，在海水淹上來之前一路往上爬到島頂。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Rainbow_Islands"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Rainbow_Islands"
+      },
+      "cover": "assets/covers/cover-226fd77f130f.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Rainbow%20Islands%20-%20The%20Story%20of%20Bubble%20Bobble%202%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Rainbow%20Islands%20-%20The%20Story%20of%20Bubble%20Bobble%202%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "星之卡比(星之泉精靈物語).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%98%9F%E4%B9%8B%E5%8D%A1%E6%AF%94%20%E5%A4%A2%E4%B9%8B%E6%B3%89%E7%89%A9%E8%AA%9E%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "卡比第一次能吸入敵人複製能力，噴火、揮劍、撐傘等招式都能用；要找回被帝帝帝大王拆散的星星權杖。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Kirby's_Adventure"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Kirby's_Adventure"
+      },
+      "cover": "assets/covers/cover-7e6abe4615ed.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Hoshi%20no%20Kirby%20-%20Yume%20no%20Izumi%20no%20Monogatari%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Hoshi%20no%20Kirby%20-%20Yume%20no%20Izumi%20no%20Monogatari%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "唐老鴨夢冒險.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%94%90%E8%80%81%E9%B4%A8%E6%AD%B7%E9%9A%AA%E8%A8%98%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "史高治叔叔把手杖當彈簧跳，到亞馬遜、喜馬拉雅山、月球等地尋寶，要成為世界上最有錢的鴨子。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/DuckTales_(video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/DuckTales_(video_game)"
+      },
+      "cover": "assets/covers/cover-14a233387d8e.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Wanpaku%20Duck%20Yume%20Bouken%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Wanpaku%20Duck%20Yume%20Bouken%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "松鼠大作戰.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%9D%BE%E9%BC%A0%E5%A4%A7%E4%BD%9C%E6%88%B0%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "奇奇和蒂蒂兩隻花栗鼠可以雙人同時闖關，舉起木箱丟敵人，還能把隊友舉起來丟出去。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Chip_'n_Dale_Rescue_Rangers_(video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Chip_'n_Dale_Rescue_Rangers_(video_game)"
+      },
+      "cover": "assets/covers/cover-0b91f4857873.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Chip%20to%20Dale%20no%20Daisakusen%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Chip%20to%20Dale%20no%20Daisakusen%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "松鼠大作戰2.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%9D%BE%E9%BC%A0%E5%A4%A7%E4%BD%9C%E6%88%B0%202%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "奇奇和蒂蒂再度出動，延續丟箱子、丟隊友的雙人合作玩法，這次要阻止肥貓的新陰謀。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Chip_'n_Dale_Rescue_Rangers_2"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Chip_'n_Dale_Rescue_Rangers_2"
+      },
+      "cover": "assets/covers/cover-34ac74cad9c9.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Chip%20to%20Dale%20no%20Daisakusen%202%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Chip%20to%20Dale%20no%20Daisakusen%202%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "超惑星戰記(超行星戰記).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E8%B6%85%E6%83%91%E6%98%9F%E6%88%B0%E8%A8%98%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "駕駛戰車探索地底世界，取得新零件後能潛水、爬牆進入新區域；下車後還有俯視視角的迷宮關卡。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Blaster_Master_(video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Blaster_Master_(video_game)"
+      },
+      "cover": "assets/covers/cover-7a1ff89a3b5a.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Chou-Wakusei%20Senki%20-%20MetaFight%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Chou-Wakusei%20Senki%20-%20MetaFight%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "機械戰警.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%A9%9F%E5%99%A8%E6%88%B0%E8%AD%A6%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "改編同名電影。半人半機械的警察在底特律街頭用拳頭和手槍掃蕩犯罪組織，一路追查幕後黑手。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/RoboCop_(1988_video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/RoboCop_(1988_video_game)"
+      },
+      "cover": "assets/covers/cover-33be77d0f4bc.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/RoboCop%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/RoboCop%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "鳥人戰隊.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E9%B3%A5%E4%BA%BA%E6%88%B0%E9%9A%8A%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "改編同名特攝。從五名戰士中挑一人出擊，關卡順序可以自由選擇，打倒次元戰團派出的怪人。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://ja.wikipedia.org/wiki/鳥人戦隊ジェットマン"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://ja.wikipedia.org/wiki/鳥人戦隊ジェットマン"
+      },
+      "cover": "assets/covers/cover-14d50567c421.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Choujin%20Sentai%20-%20Jetman%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Choujin%20Sentai%20-%20Jetman%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "大力工頭-阿源君.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%A4%A7%E5%B7%A5%E9%98%BF%E6%BA%90%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "木匠阿源扛著大木槌，為了保護街坊對抗惡質建商；揮槌打飛敵人，蓄力重擊還能震動地面。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Hammerin'_Harry"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Hammerin'_Harry"
+      },
+      "cover": "assets/covers/cover-2a4b842e14c9.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Daiku%20no%20Gen%20San%20(1991-11-15)(Irem)(JP).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Daiku%20no%20Gen%20San%20(1991-11-15)(Irem)(JP).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "所羅門之匙.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%89%80%E7%BE%85%E9%96%80%E4%B9%8B%E9%91%B0%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "魔法師達納能變出或打碎石塊，靠搭建落腳處拿到鑰匙、打開出口；每一關都是需要動腦的機關謎題。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Solomon's_Key"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Solomon's_Key"
+      },
+      "cover": "assets/covers/cover-b3827b3ce24e.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Solomon%20no%20Kagi%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Solomon%20no%20Kagi%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "宇宙巡航艦(Gradius).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%AE%87%E5%AE%99%E5%B7%A1%E8%88%AA%E8%89%A6%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "駕駛 Vic Viper 戰機橫向作戰，收集膠囊後自選加速、飛彈、雷射或分身；著名的科納米秘技就是從這款開始流傳。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Gradius_(video_game)",
+        "https://en.wikipedia.org/wiki/Konami_Code"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Gradius_(video_game)"
+      },
+      "cover": "assets/covers/cover-a016ac2ad2d8.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Gradius%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Gradius%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "兵蜂2.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%85%B5%E8%9C%82%202%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "肉桂博士被綁架，兵蜂一行人出動救援；打雲朵裡的鈴鐺可以變色換能力，最多三人同時遊玩。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Stinger_(1986_video_game)"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Stinger_(1986_video_game)"
+      },
+      "cover": "assets/covers/cover-dd796384d539.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Moero%20TwinBee%20-%20Cinnamon%20Hakase%20o%20Sukue!%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Moero%20TwinBee%20-%20Cinnamon%20Hakase%20o%20Sukue!%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "1943.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=1943%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "1942 的續作。駕駛 P-38 迎戰龐大的艦隊，被擊中改成扣能量，吃補給撐到最後擊沉巨大戰艦。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/1943:_The_Battle_of_Midway"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/1943:_The_Battle_of_Midway"
+      },
+      "cover": "assets/covers/cover-395d4e7a7a2a.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/1943%20(1988-06-20)(Capcom)(JP).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/1943%20(1988-06-20)(Capcom)(JP).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "激龜快打(忍者神龜格鬥版).zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E6%BF%80%E9%BE%9C%E5%BF%AB%E6%89%93%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "忍者龜的一對一格鬥遊戲，四隻忍者龜和凱西瓊斯等角色同台，用搖桿指令放出各自的必殺技。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Teenage_Mutant_Ninja_Turtles:_Tournament_Fighters"
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Teenage_Mutant_Ninja_Turtles:_Tournament_Fighters"
+      },
+      "cover": "assets/covers/cover-5a37f8376ac7.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20-%20Tournament%20Fighters%20(USA).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20-%20Tournament%20Fighters%20(USA).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
+    },
+    "筋肉人摔角大賽.zip": {
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E9%87%91%E8%82%89%E4%BA%BA%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "description": "金肉人與超人們的雙人搭檔摔角，可以隨時換人上場；接到場邊丟進來的能量球就能放出必殺技。",
+      "descriptionSource": "editorial",
+      "descriptionStatus": "editorial-verified",
+      "descriptionReferences": [
+        "https://en.wikipedia.org/wiki/Tag_Team_Match:_M.U.S.C.L.E."
+      ],
+      "factCheck": {
+        "checkedAt": "2026-11-01",
+        "yearConfidence": "high",
+        "yearSource": "https://en.wikipedia.org/wiki/Tag_Team_Match:_M.U.S.C.L.E."
+      },
+      "cover": "assets/covers/cover-baf20c7be5da.jpg",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Kinnikuman%20-%20Muscle%20Tag%20Match%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Kinnikuman%20-%20Muscle%20Tag%20Match%20(Japan).png",
+      "coverStatus": "candidate-box-art",
+      "coverConfidence": "high",
+      "verified": false
     }
   }
 }
