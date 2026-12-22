@@ -1,0 +1,157 @@
+/**
+ * 讀取 3D Builds 匯出、由 tools/room3d/build-models.mjs 編譯的模型。
+ */
+import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { getPublicAssetUrl } from '../app/assets';
+
+export type Vec3 = [number, number, number];
+
+interface EncodedMesh {
+  v: [number, number];
+  vertices: number;
+  i: [number, number];
+  indices: number;
+  min: Vec3;
+  extent: number;
+}
+
+export interface PlaneAnchor { center: Vec3; w: number; h: number; tiltDeg?: number; cornerRadius?: number }
+
+export interface ModelAnchors {
+  slot?: { pos: Vec3; tiltDeg?: number; maxLift?: number };
+  led?: Vec3;
+  screen?: PlaneAnchor;
+  marquee?: PlaneAnchor;
+  label?: PlaneAnchor;
+  rotY?: number;
+  scale?: number;
+  box?: { min: Vec3; max: Vec3 };
+  [key: string]: unknown;
+}
+
+interface ModelsJson {
+  version: number;
+  meshes: Array<EncodedMesh & { name: string; role?: string; owner?: string; finish: string; color?: Vec3 }>;
+  carts: Record<string, EncodedMesh & { box: { min: Vec3; max: Vec3; size: Vec3 }; anchors: ModelAnchors }>;
+  anchors: Record<string, ModelAnchors>;
+}
+
+export interface RoomMesh {
+  name: string;
+  role: string | null;
+  owner: string | null;
+  finish: string;
+  /** 零件原色（sRGB 0–255）。 */
+  color: Vec3 | null;
+  geometry: THREE.BufferGeometry;
+}
+
+export interface CartModel {
+  geometry: THREE.BufferGeometry;
+  size: Vec3;
+  min: Vec3;
+  label: PlaneAnchor;
+}
+
+export interface RoomModels {
+  meshes: RoomMesh[];
+  carts: Record<string, CartModel>;
+  anchors: Record<string, ModelAnchors>;
+}
+
+const srgbToLinear = new Uint16Array(256);
+for (let i = 0; i < 256; i++) {
+  const c = i / 255;
+  srgbToLinear[i] = Math.round((c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)) * 65535);
+}
+
+function decode(bin: Uint8Array, mesh: EncodedMesh): THREE.BufferGeometry {
+  const stride = 16;
+  const raw = new Uint8Array(mesh.vertices * stride);
+  MeshoptDecoder.decodeVertexBuffer(raw, mesh.vertices, stride, bin.subarray(mesh.v[0], mesh.v[0] + mesh.v[1]));
+  const indexBytes = new Uint8Array(mesh.indices * 4);
+  MeshoptDecoder.decodeIndexBuffer(indexBytes, mesh.indices, 4, bin.subarray(mesh.i[0], mesh.i[0] + mesh.i[1]));
+
+  const u16 = new Uint16Array(raw.buffer);
+  const position = new Float32Array(mesh.vertices * 3);
+  const normal = new Int8Array(mesh.vertices * 4);
+  const color = new Uint16Array(mesh.vertices * 4);
+  /** RGB = 烘焙的次要光源，A = 環境遮蔽。 */
+  const bake = new Float32Array(mesh.vertices * 4);
+  const scale = mesh.extent / 65535;
+  const signed = new Int8Array(raw.buffer);
+  for (let n = 0; n < mesh.vertices; n++) {
+    for (let a = 0; a < 3; a++) {
+      position[n * 3 + a] = u16[n * 8 + a] * scale + mesh.min[a];
+      normal[n * 4 + a] = signed[n * stride + 8 + a];
+      color[n * 4 + a] = srgbToLinear[raw[n * stride + 12 + a]];
+    }
+    color[n * 4 + 3] = 65535;
+    bake[n * 4 + 3] = raw[n * stride + 15] / 255;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
+  geometry.setAttribute('color', new THREE.BufferAttribute(color, 4, true));
+  geometry.setAttribute('aBake', new THREE.BufferAttribute(bake, 4));
+  const index = new Uint32Array(indexBytes.buffer);
+  geometry.setIndex(new THREE.BufferAttribute(mesh.vertices < 65536 ? Uint16Array.from(index) : index, 1));
+  return geometry;
+}
+
+/** 依面的朝向把世界座標投影成貼圖座標（公尺），磚牆與木紋才會是真實尺寸。 */
+export function addWorldUv(geometry: THREE.BufferGeometry, metersPerTile: number): void {
+  const p = geometry.getAttribute('position');
+  const n = geometry.getAttribute('normal');
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    const u = ax > ay && ax > az ? p.getZ(i) : p.getX(i);
+    const v = ay >= ax && ay >= az ? p.getZ(i) : p.getY(i);
+    uv[i * 2] = u / metersPerTile;
+    uv[i * 2 + 1] = v / metersPerTile;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
+/** 把平面零件（海報、螢幕、販賣機面板）攤平成 0–1 的貼圖座標；從房間內側看不會左右顛倒。 */
+export function addFacingUv(geometry: THREE.BufferGeometry, facing: 'z' | '-x' | 'x'): void {
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox!;
+  const p = geometry.getAttribute('position');
+  const uv = new Float32Array(p.count * 2);
+  const span = box.getSize(new THREE.Vector3());
+  for (let i = 0; i < p.count; i++) {
+    const across = facing === 'z' ? (p.getX(i) - box.min.x) / span.x
+      : facing === '-x' ? (p.getZ(i) - box.min.z) / span.z
+        : 1 - (p.getZ(i) - box.min.z) / span.z;
+    uv[i * 2] = across;
+    uv[i * 2 + 1] = (p.getY(i) - box.min.y) / span.y;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
+export async function loadRoomModels(onProgress?: (ratio: number) => void): Promise<RoomModels> {
+  const base = getPublicAssetUrl('assets/room3d/');
+  const [json, response] = await Promise.all([
+    fetch(`${base}models.json`).then((r) => {
+      if (!r.ok) throw new Error('找不到 3D 模型索引');
+      return r.json() as Promise<ModelsJson>;
+    }),
+    fetch(`${base}models.bin`),
+    MeshoptDecoder.ready,
+  ]);
+  if (!response.ok) throw new Error('找不到 3D 模型檔');
+  const bin = new Uint8Array(await response.arrayBuffer());
+  onProgress?.(0.5);
+  const meshes = json.meshes.map((mesh) => ({
+    name: mesh.name, role: mesh.role ?? null, owner: mesh.owner ?? null, finish: mesh.finish, color: mesh.color ?? null, geometry: decode(bin, mesh),
+  }));
+  const carts: Record<string, CartModel> = {};
+  for (const [id, cart] of Object.entries(json.carts)) {
+    carts[id] = { geometry: decode(bin, cart), size: cart.box.size, min: cart.box.min, label: cart.anchors.label! };
+  }
+  onProgress?.(1);
+  return { meshes, carts, anchors: json.anchors };
+}

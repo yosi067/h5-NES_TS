@@ -19,6 +19,15 @@ let lobbyCrtPreviewStarting = false;
 
 let lobbyMarioRomData: Uint8Array | null = null;
 
+type PreviewPacer = (advance: () => void, timestamp: number) => void;
+
+/** 3D 收藏室借用這個畫面時接管節奏（轉動視角時暫停、依裝置負擔調速）；沒有設定時照原本的速度跑。 */
+let previewPacer: PreviewPacer | null = null;
+
+export function setLobbyCrtPreviewPacer(pacer: PreviewPacer | null): void {
+  previewPacer = pacer;
+}
+
 
 export function setupLobbyCrt(): void {
   const crtButton = document.getElementById('lobby-crt') as HTMLButtonElement | null;
@@ -102,12 +111,7 @@ export async function startLobbyCrtPreview(): Promise<void> {
     let emulatedFrames = 0;
     let lastRenderedAt = 0;
 
-    const renderPreview = (timestamp: number) => {
-      if (lobbyCrtPreviewCore !== previewCore || runtime.romSelector?.style.display === 'none') {
-        stopLobbyCrtPreview();
-        return;
-      }
-
+    const advance = (timestamp: number) => {
       for (let step = 0; step < 2; step++) {
         emulatedFrames++;
         const startingGame = emulatedFrames >= 105 && emulatedFrames < 111;
@@ -134,6 +138,16 @@ export async function startLobbyCrtPreview(): Promise<void> {
         crtContext.putImageData(previewImage, 0, 0);
         lastRenderedAt = timestamp;
       }
+    };
+
+    const renderPreview = (timestamp: number) => {
+      if (lobbyCrtPreviewCore !== previewCore || runtime.romSelector?.style.display === 'none') {
+        stopLobbyCrtPreview();
+        return;
+      }
+
+      if (previewPacer) previewPacer(() => advance(timestamp), timestamp);
+      else advance(timestamp);
 
       lobbyCrtPreviewAnimationId = requestAnimationFrame(renderPreview);
     };

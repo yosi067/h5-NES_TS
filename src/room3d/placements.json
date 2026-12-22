@@ -1,0 +1,19 @@
+{
+  "$comment": "硬體在房間裡的位置（公尺；x 向右、y 向上、z 朝觀眾，後牆在 z=-4）。改完要重跑 npm run room3d:models。",
+  "hardwareScale": 1.35,
+  "arcadeCartScale": 1.1,
+  "models": {
+    "fc":  { "x": -4.35, "y": 0.45, "z": -3.14, "scale": 1.35 },
+    "gb":  { "x": -3.75, "y": 0.45, "z": -3.12, "scale": 1.35 },
+    "sfc": { "x": -3.15, "y": 0.45, "z": -3.14, "scale": 1.35 },
+    "gg":  { "x": -2.55, "y": 0.45, "z": -3.12, "scale": 1.35 },
+    "md":  { "x": -1.95, "y": 0.45, "z": -3.14, "scale": 1.35 },
+    "n64": { "x": -1.35, "y": 0.45, "z": -3.14, "scale": 1.35 },
+    "tv":  { "x": -2.85, "y": 0.64, "backZ": -3.97, "scale": 1 }
+  },
+  "arcades": [
+    { "id": "arcade", "backX": 5.70, "y": 0, "z": -1.05, "rotY": -90 },
+    { "id": "arcade_b", "backX": 5.70, "y": 0, "z": -1.95, "rotY": -90, "simplify": 0.45, "tint": "#24406e" },
+    { "id": "arcade_c", "backX": 5.70, "y": 0, "z": -0.15, "rotY": -90, "simplify": 0.45, "tint": "#5a2350" }
+  ]
+}

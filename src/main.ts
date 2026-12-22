@@ -12,6 +12,7 @@ import { setupPlayerFeatures } from './features/player-features';
 import { setupKeyboardInput } from './input/keyboard';
 import { setupKeyboardShortcuts } from './input/shortcuts';
 import { setupRomSelector } from './lobby/lobby-view';
+import { setupRoom3dEntry } from './room3d/entry';
 import { saveSram } from './saves/sram';
 import { confirmReturnToMachineMenu } from './session/game-loader';
 import { setupVirtualController } from './ui/controller-layout';
@@ -95,6 +96,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // 第一次進站先通關；通過後這台裝置不再詢問。
   await ensureAccess();
   if (!setupAppShell()) return;
+  setupRoom3dEntry();
 
   // Safari可能在背景切換或重建backend後再次暫停AudioContext，必須保留解鎖監聽。
   document.addEventListener('click', resumeAudio);

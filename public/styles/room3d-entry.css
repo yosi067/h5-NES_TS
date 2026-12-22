@@ -1,0 +1,31 @@
+/* 雜誌大廳裡的 3D 收藏室入口，以及遊戲中切換 3D 電視／掌機模式的按鈕。 */
+.room3d-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 20px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 12px 20px;
+  border: 0;
+  background: #1b1420;
+  color: #ffe9cf;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.room3d-banner b { color: #ff6aa8; font-size: 18px; }
+.room3d-banner span { font-size: 14px; }
+.room3d-banner:hover { background: #2a1f31; }
+.room3d-banner:focus-visible { outline: 3px solid #ff6aa8; outline-offset: -3px; }
+
+.room3d-return { display: none !important; }
+body.room3d-handheld.desktop-ui .stage-btn.room3d-return { display: inline-flex !important; }
+
+/* ☰ 功能選單裡的切換鈕：只有從 3D 收藏室進遊戲時才出現。 */
+.room3d-toggle { display: none; width: 100%; margin-bottom: 14px; }
+body.room3d-live .room3d-toggle, body.room3d-handheld .room3d-toggle { display: block; }
+body.room3d-live .room3d-when-handheld, body.room3d-handheld .room3d-when-tv { display: none; }

@@ -1,0 +1,273 @@
+/* 3D 收藏室。只在載入 3D 模式時才會套用，不影響原本的大廳與掌機版面。 */
+.room3d {
+  --r3-ink: #17131a;
+  --r3-paper: #f4ecdc;
+  --r3-amber: #ffb45c;
+  --r3-pink: #ff4d97;
+  --r3-panel: rgba(20, 16, 22, 0.9);
+  --r3-line: rgba(255, 236, 210, 0.18);
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  overflow: hidden;
+  background: #0b090d;
+  color: var(--r3-paper);
+  font: 14px/1.55 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.room3d[hidden] { display: none !important; }
+/* 遊戲中搬進遊戲外殼裡：蓋住原本畫面，但在選單抽屜（29、30）之下。 */
+#gameboy-shell > .room3d { z-index: 25; }
+/* 手機直向：只佔原本螢幕框的範圍，層級低於 ☰ 選單（900）與所有提示。 */
+.room3d.is-docked { z-index: 25; }
+.room3d canvas.r3-view { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+.room3d canvas.r3-view.is-hot { cursor: pointer; }
+.room3d canvas.r3-view.is-drag { cursor: grabbing; }
+.room3d canvas.r3-view:focus-visible { box-shadow: inset 0 0 0 2px var(--r3-amber); }
+
+/* 3D 模式自己在電視上顯示進度，原本的讀取畫面保留給螢幕報讀器。 */
+body.room3d-live #game-loading-overlay { opacity: 0; pointer-events: none; }
+/* 雜誌大廳還在底下：不繪製、也不會被 Tab 鍵選到。 */
+body.room3d-live #rom-selector { visibility: hidden; }
+body.room3d-live .ios-install-hint { display: none !important; }
+
+.r3-hud { position: absolute; inset: 0; pointer-events: none; }
+.r3-hud [hidden] { display: none !important; }
+.r3-hud button, .r3-hud input, .r3-card, .r3-search { pointer-events: auto; }
+.r3-hud[data-mode="play"] { pointer-events: auto; touch-action: manipulation; }
+.r3-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.r3-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--r3-line);
+  border-radius: 6px;
+  background: var(--r3-panel);
+  color: var(--r3-paper);
+  font: 600 14px/1 inherit;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms, border-color 140ms, color 140ms;
+}
+.r3-btn:hover { background: #33283a; border-color: rgba(255, 236, 210, 0.4); }
+.r3-btn:active { background: #453550; }
+.r3-btn:focus-visible, .r3-tape:focus-visible, .r3-hit:focus-visible, .r3-search-input:focus-visible { outline: 2px solid var(--r3-amber); outline-offset: 2px; }
+.r3-btn kbd { padding: 3px 5px; border-radius: 3px; background: rgba(255, 236, 210, 0.13); font: 600 11px/1 ui-monospace, Consolas, monospace; }
+.r3-primary { border-color: transparent; background: var(--r3-amber); color: var(--r3-ink); }
+.r3-primary:hover { border-color: transparent; background: #ffc987; }
+.r3-primary:active { background: #eb9d43; }
+.r3-plain { background: transparent; border-color: transparent; padding: 0 10px; }
+.r3-plain.is-on { color: var(--r3-amber); }
+
+.r3-tools {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 14px);
+  right: calc(env(safe-area-inset-right, 0px) + 14px);
+  display: flex;
+  gap: 8px;
+}
+.r3-title {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 14px);
+  left: calc(env(safe-area-inset-left, 0px) + 14px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  text-shadow: 0 1px 8px #000;
+}
+.r3-title strong { font-size: 20px; line-height: 1.2; }
+.r3-title span { font-variant-numeric: tabular-nums; }
+
+/* 主機標籤帶：打標機壓出來的塑膠膠帶。 */
+.r3-tapes {
+  position: absolute;
+  right: 0;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+  left: 0;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.r3-tapes::-webkit-scrollbar { display: none; }
+@media (max-width: 760px) { .r3-tapes { justify-content: flex-start; } }
+.r3-tape {
+  --tape: #1d1b20;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), transparent 16%, transparent 80%, rgba(0, 0, 0, 0.32)), var(--tape);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45);
+  color: #fdfbf6;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.r3-tape b { font-size: 16px; font-weight: 700; letter-spacing: 0.06em; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4), 0 -1px 1px rgba(0, 0, 0, 0.5); }
+.r3-tape small { font-size: 13px; font-variant-numeric: tabular-nums; }
+.r3-tape:hover { transform: translateY(-3px); }
+.r3-tape.is-on { transform: translateY(-5px); box-shadow: 0 0 0 2px var(--r3-paper), 0 8px 16px rgba(0, 0, 0, 0.5); }
+.r3-tape[data-system="nes"] { --tape: #a81e2b; }
+.r3-tape[data-system="snes"] { --tape: #54479f; }
+.r3-tape[data-system="arcade"] { --tape: #b04512; }
+.r3-tape[data-system="gb"] { --tape: #4d6312; }
+.r3-tape[data-system="gg"], .r3-tape[data-system="sms"] { --tape: #0f6d69; }
+.r3-tape[data-system="genesis"] { --tape: #26262c; }
+.r3-tape[data-system="n64"] { --tape: #1b4d9e; }
+
+.r3-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  max-width: min(320px, 80vw);
+  padding: 7px 12px;
+  border-radius: 4px;
+  background: var(--r3-paper);
+  color: var(--r3-ink);
+  text-align: center;
+  will-change: transform;
+}
+.r3-tag b { font-size: 14px; line-height: 1.4; }
+.r3-tag small { color: #5d5148; font-size: 12px; }
+
+.r3-hint {
+  position: absolute;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 86px);
+  left: 16px;
+  margin: 0;
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 1px 6px #000, 0 0 2px #000;
+  opacity: 0;
+  transition: opacity 400ms;
+}
+.r3-hint.is-on { opacity: 1; }
+.r3-hud[data-mode="card"] .r3-hint, .r3-hud[data-mode="busy"] .r3-hint { opacity: 0; }
+
+.r3-card {
+  position: absolute;
+  top: 50%;
+  right: max(4vw, calc(env(safe-area-inset-right, 0px) + 20px));
+  width: min(440px, 42vw);
+  max-height: calc(100% - 40px);
+  padding: 24px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--r3-panel);
+  transform: translateY(-50%);
+  animation: r3-card-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes r3-card-in { from { opacity: 0; transform: translate(24px, -50%); } }
+.r3-card img { float: right; width: 104px; margin: 0 0 12px 16px; border-radius: 3px; }
+.r3-card h2 { margin: 2px 0 12px; font-size: 26px; font-weight: 800; line-height: 1.3; text-wrap: balance; }
+.r3-card-system { margin: 0; color: var(--r3-amber); font-weight: 600; }
+.r3-card dl { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 12px; }
+.r3-card dt { color: #bdae9d; font-size: 12px; }
+.r3-card dd { margin: 0; font-weight: 600; }
+.r3-card-text { clear: right; margin: 0 0 18px; color: #e6dac8; font-size: 15px; line-height: 1.75; }
+.r3-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.r3-card-actions .r3-primary { flex: 1 1 100%; min-height: 52px; font-size: 17px; font-weight: 700; }
+.r3-card-actions .r3-btn:nth-child(2) { flex: 1 1 100%; }
+
+.r3-play {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  display: flex;
+  gap: 8px;
+  transition: opacity 300ms;
+}
+.r3-play.is-idle:not(:focus-within) { opacity: 0; }
+.r3-play.is-idle:not(:focus-within) button { pointer-events: none; }
+
+.r3-search {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 14px);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100% - 24px));
+  max-height: min(640px, calc(100% - 40px));
+  padding: 12px;
+  border-radius: 10px;
+  background: #1a151d;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  transform: translateX(-50%);
+}
+.r3-search-head { display: flex; gap: 6px; }
+.r3-search-input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid var(--r3-line); border-radius: 6px; background: #0e0b10; color: #fff; font: 16px/1 inherit; font-family: inherit; -webkit-user-select: text; user-select: text; }
+.r3-search-input::placeholder { color: #a5988c; }
+.r3-search-list { margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
+.r3-search-list p { margin: 14px 8px; color: #cbbdac; }
+.r3-hit { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.r3-hit:hover, .r3-hit:focus-visible { background: #33283a; }
+.r3-hit img, .r3-hit i { flex: 0 0 36px; width: 36px; height: 48px; border-radius: 2px; background: #3a2f40; object-fit: cover; }
+.r3-hit b, .r3-hit small { display: block; }
+.r3-hit small { color: #bdae9d; }
+
+.r3-curtain {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  background: #0b090d;
+  transition: opacity 900ms;
+}
+.r3-curtain.is-gone { opacity: 0; pointer-events: none; }
+.r3-curtain p { margin: 0; color: #d9cbb8; }
+.r3-curtain strong { color: #fff; font-size: 22px; }
+.r3-curtain-bar { display: flex; gap: 5px; }
+.r3-curtain-bar i { width: 15px; height: 22px; border-radius: 1px; background: #2c2431; transition: background 200ms; }
+.r3-curtain-bar i.is-on { background: var(--r3-pink); box-shadow: 0 0 12px rgba(255, 77, 151, 0.7); }
+
+@media (max-width: 760px) {
+  .r3-tools .r3-btn { width: 44px; padding: 0; }
+  .r3-tools .r3-btn span { display: none; }
+  .r3-title strong { font-size: 17px; }
+  .r3-title { gap: 8px; }
+  .r3-title .r3-back { width: 44px; padding: 0; }
+  .r3-title .r3-back span, .r3-title > span { display: none; }
+  .r3-card {
+    top: auto; right: 0; bottom: 0; left: 0;
+    width: auto;
+    max-height: 56%;
+    padding: 18px 18px calc(env(safe-area-inset-bottom, 0px) + 16px);
+    border-radius: 14px 14px 0 0;
+    transform: none;
+    animation-name: r3-sheet-in;
+  }
+  .r3-card img { width: 72px; }
+  .r3-card h2 { font-size: 21px; }
+  .r3-card-text { display: -webkit-box; margin-bottom: 14px; overflow: hidden; font-size: 14px; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  .r3-play { gap: 6px; }
+  .r3-play .r3-btn { padding: 0 10px; font-size: 13px; }
+  .r3-play kbd, .r3-desktop-only { display: none; }
+}
+@keyframes r3-sheet-in { from { transform: translateY(40%); opacity: 0; } }
+@media (max-height: 460px) and (orientation: landscape) {
+  .r3-card { padding: 14px 16px; }
+  .r3-card h2 { margin-bottom: 6px; font-size: 19px; }
+  .r3-card-text { display: none; }
+  .r3-tapes { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+}
+@media (pointer: coarse) { .r3-play kbd { display: none; } }
+@media (prefers-reduced-motion: reduce) { .r3-card, .r3-tape, .r3-curtain { animation: none; transition-duration: 1ms; } }

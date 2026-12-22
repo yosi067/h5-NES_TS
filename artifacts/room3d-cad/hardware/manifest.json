@@ -1,0 +1,900 @@
+{
+ "units": "mm",
+ "up": "z",
+ "front": "-y",
+ "models": {
+  "fc": {
+   "parts": [
+    {
+     "file": "fc/body.stl",
+     "color": "#efe6d2",
+     "finish": "plastic"
+    },
+    {
+     "file": "fc/trim.stl",
+     "color": "#8e1f2f",
+     "finish": "plastic"
+    },
+    {
+     "file": "fc/keys.stl",
+     "color": "#c3283a",
+     "finish": "plastic",
+     "role": "lever"
+    },
+    {
+     "file": "fc/gold.stl",
+     "color": "#d6b36a",
+     "finish": "metal"
+    },
+    {
+     "file": "fc/dark.stl",
+     "color": "#1d1c20",
+     "finish": "rubber"
+    },
+    {
+     "file": "fc/led.stl",
+     "color": "#ff3b30",
+     "finish": "emissive",
+     "role": "led"
+    }
+   ],
+   "size": [
+    163,
+    217.4,
+    66.2
+   ],
+   "bounds": {
+    "min": [
+     -81.5,
+     -108.9,
+     0
+    ],
+    "max": [
+     81.5,
+     108.5,
+     66.2
+    ]
+   },
+   "triangles": 6452,
+   "anchors": {
+    "slot": {
+     "pos": [
+      0,
+      20,
+      26
+     ],
+     "tiltDeg": 0,
+     "note": "卡匣底部中心；插入深度約 31/70"
+    },
+    "led": [
+     31.7,
+     -108.9,
+     17.5
+    ],
+    "badge": {
+     "center": [
+      0,
+      -108.4,
+      17.5
+     ],
+     "w": 56,
+     "h": 12,
+     "tiltDeg": 0
+    }
+   }
+  },
+  "cart_fc": {
+   "parts": [
+    {
+     "file": "cart_fc/cart_fc.stl",
+     "color": "#d9a520",
+     "finish": "plastic"
+    }
+   ],
+   "size": [
+    110,
+    17,
+    70
+   ],
+   "bounds": {
+    "min": [
+     -55,
+     -8.5,
+     0
+    ],
+    "max": [
+     55,
+     8.5,
+     70
+    ]
+   },
+   "triangles": 416,
+   "anchors": {
+    "label": {
+     "center": [
+      0,
+      -7.8,
+      34
+     ],
+     "w": 94,
+     "h": 40
+    }
+   }
+  },
+  "tv": {
+   "parts": [
+    {
+     "file": "tv/shell.stl",
+     "color": "#3b3e45",
+     "finish": "plastic"
+    },
+    {
+     "file": "tv/bezel.stl",
+     "color": "#17181c",
+     "finish": "gloss"
+    },
+    {
+     "file": "tv/panel.stl",
+     "color": "#202228",
+     "finish": "dark"
+    },
+    {
+     "file": "tv/controls.stl",
+     "color": "#b9bcc2",
+     "finish": "metal"
+    },
+    {
+     "file": "tv/led.stl",
+     "color": "#ff3b30",
+     "finish": "emissive",
+     "role": "led"
+    },
+    {
+     "file": "tv/feet.stl",
+     "color": "#15151a",
+     "finish": "rubber"
+    }
+   ],
+   "size": [
+    1080,
+    576.5,
+    920
+   ],
+   "bounds": {
+    "min": [
+     -540,
+     -296.5,
+     0
+    ],
+    "max": [
+     540,
+     280,
+     920
+    ]
+   },
+   "triangles": 4234,
+   "anchors": {
+    "led": [
+     213,
+     -279,
+     70
+    ],
+    "screen": {
+     "center": [
+      0,
+      -238,
+      495
+     ],
+     "w": 920,
+     "h": 690,
+     "tiltDeg": 0,
+     "cornerRadius": 46,
+     "depthBehind": 88
+    },
+    "badge": {
+     "center": [
+      0,
+      -280.1,
+      119.5
+     ],
+     "w": 90,
+     "h": 9,
+     "tiltDeg": 0
+    }
+   }
+  },
+  "sfc": {
+   "parts": [
+    {
+     "file": "sfc/body.stl",
+     "color": "#d6d7dc",
+     "finish": "plastic"
+    },
+    {
+     "file": "sfc/base.stl",
+     "color": "#9b9dab",
+     "finish": "plastic"
+    },
+    {
+     "file": "sfc/keys.stl",
+     "color": "#5a4a9c",
+     "finish": "plastic",
+     "role": "lever"
+    },
+    {
+     "file": "sfc/dark.stl",
+     "color": "#26262c",
+     "finish": "rubber"
+    },
+    {
+     "file": "sfc/led.stl",
+     "color": "#ff3b30",
+     "finish": "emissive",
+     "role": "led"
+    }
+   ],
+   "size": [
+    202,
+    242,
+    74
+   ],
+   "bounds": {
+    "min": [
+     -101,
+     -121,
+     0
+    ],
+    "max": [
+     101,
+     121,
+     74
+    ]
+   },
+   "triangles": 5612,
+   "anchors": {
+    "slot": {
+     "pos": [
+      0,
+      44,
+      38
+     ],
+     "tiltDeg": 0,
+     "note": "卡匣底部中心；插入深度約 36/86"
+    },
+    "led": [
+     0,
+     -118.1,
+     19.5
+    ]
+   }
+  },
+  "cart_sfc": {
+   "parts": [
+    {
+     "file": "cart_sfc/cart_sfc.stl",
+     "color": "#8c8e9a",
+     "finish": "plastic"
+    }
+   ],
+   "size": [
+    128,
+    20,
+    86
+   ],
+   "bounds": {
+    "min": [
+     -64,
+     -10,
+     0
+    ],
+    "max": [
+     64,
+     10,
+     86
+    ]
+   },
+   "triangles": 680,
+   "anchors": {
+    "label": {
+     "center": [
+      0,
+      -9.3,
+      50
+     ],
+     "w": 88,
+     "h": 50
+    }
+   }
+  },
+  "md": {
+   "parts": [
+    {
+     "file": "md/body.stl",
+     "color": "#191a1f",
+     "finish": "gloss"
+    },
+    {
+     "file": "md/dome.stl",
+     "color": "#24262c",
+     "finish": "gloss"
+    },
+    {
+     "file": "md/accent.stl",
+     "color": "#c4263c",
+     "finish": "plastic"
+    },
+    {
+     "file": "md/dark.stl",
+     "color": "#3d4049",
+     "finish": "dark"
+    },
+    {
+     "file": "md/led.stl",
+     "color": "#ff3b30",
+     "finish": "emissive",
+     "role": "led"
+    }
+   ],
+   "size": [
+    280,
+    212.4,
+    57
+   ],
+   "bounds": {
+    "min": [
+     -140,
+     -106.4,
+     0
+    ],
+    "max": [
+     140,
+     106,
+     57
+    ]
+   },
+   "triangles": 5292,
+   "anchors": {
+    "slot": {
+     "pos": [
+      26,
+      14,
+      25
+     ],
+     "tiltDeg": 0,
+     "note": "卡匣底部中心；插入深度約 32/70"
+    },
+    "led": [
+     -116,
+     -106.4,
+     19
+    ]
+   }
+  },
+  "cart_md": {
+   "parts": [
+    {
+     "file": "cart_md/cart_md.stl",
+     "color": "#23242a",
+     "finish": "gloss"
+    }
+   ],
+   "size": [
+    105,
+    17,
+    70
+   ],
+   "bounds": {
+    "min": [
+     -52.5,
+     -8.5,
+     0
+    ],
+    "max": [
+     52.5,
+     8.5,
+     70
+    ]
+   },
+   "triangles": 528,
+   "anchors": {
+    "label": {
+     "center": [
+      0,
+      -7.8,
+      36
+     ],
+     "w": 82,
+     "h": 46
+    }
+   }
+  },
+  "n64": {
+   "parts": [
+    {
+     "file": "n64/body.stl",
+     "color": "#4a4c52",
+     "finish": "plastic"
+    },
+    {
+     "file": "n64/rings.stl",
+     "color": "#b9bbc2",
+     "finish": "plastic"
+    },
+    {
+     "file": "n64/dark.stl",
+     "color": "#2b2d33",
+     "finish": "rubber"
+    },
+    {
+     "file": "n64/led.stl",
+     "color": "#ff3b30",
+     "finish": "emissive",
+     "role": "led"
+    }
+   ],
+   "size": [
+    260,
+    188,
+    74
+   ],
+   "bounds": {
+    "min": [
+     -130,
+     -94,
+     0
+    ],
+    "max": [
+     130,
+     94,
+     74
+    ]
+   },
+   "triangles": 10148,
+   "anchors": {
+    "slot": {
+     "pos": [
+      0,
+      24,
+      40.8
+     ],
+     "tiltDeg": 0,
+     "note": "卡匣底部中心；插入深度約 33/75"
+    },
+    "led": [
+     0,
+     -88.9,
+     47
+    ]
+   }
+  },
+  "gb": {
+   "parts": [
+    {
+     "file": "gb/body.stl",
+     "color": "#c9c6bb",
+     "finish": "plastic"
+    },
+    {
+     "file": "gb/screen.stl",
+     "color": "#4d505e",
+     "finish": "gloss"
+    },
+    {
+     "file": "gb/dpad.stl",
+     "color": "#1b1b20",
+     "finish": "rubber",
+     "role": "dpad"
+    },
+    {
+     "file": "gb/buttons.stl",
+     "color": "#a3215a",
+     "finish": "plastic"
+    },
+    {
+     "file": "gb/dock.stl",
+     "color": "#2a2c31",
+     "finish": "plastic"
+    },
+    {
+     "file": "gb/plate.stl",
+     "color": "#a9adb5",
+     "finish": "metal"
+    },
+    {
+     "file": "gb/led.stl",
+     "color": "#ff3b30",
+     "finish": "emissive",
+     "role": "led"
+    }
+   ],
+   "size": [
+    90,
+    110,
+    158.6
+   ],
+   "bounds": {
+    "min": [
+     -45,
+     -56,
+     0
+    ],
+    "max": [
+     45,
+     54,
+     158.6
+    ]
+   },
+   "triangles": 4498,
+   "anchors": {
+    "slot": {
+     "pos": [
+      0,
+      29.26,
+      130.91
+     ],
+     "tiltDeg": 12,
+     "note": "卡匣底部中心，沿機身後仰 12 度；插入深度約 24/65"
+    },
+    "led": [
+     -33.6,
+     2.71,
+     119.99
+    ],
+    "screen": {
+     "center": [
+      0,
+      3.58,
+      117.14
+     ],
+     "w": 54,
+     "h": 48.6,
+     "tiltDeg": 12
+    }
+   }
+  },
+  "gg": {
+   "parts": [
+    {
+     "file": "gg/body.stl",
+     "color": "#23252b",
+     "finish": "plastic"
+    },
+    {
+     "file": "gg/screen.stl",
+     "color": "#0e0f12",
+     "finish": "gloss"
+    },
+    {
+     "file": "gg/dpad.stl",
+     "color": "#3b3e47",
+     "finish": "rubber",
+     "role": "dpad"
+    },
+    {
+     "file": "gg/buttons.stl",
+     "color": "#6a6e7a",
+     "finish": "plastic"
+    },
+    {
+     "file": "gg/accent.stl",
+     "color": "#2f6fe0",
+     "finish": "plastic"
+    },
+    {
+     "file": "gg/dock.stl",
+     "color": "#2a2c31",
+     "finish": "plastic"
+    },
+    {
+     "file": "gg/plate.stl",
+     "color": "#a9adb5",
+     "finish": "metal"
+    },
+    {
+     "file": "gg/led.stl",
+     "color": "#ff3b30",
+     "finish": "emissive",
+     "role": "led"
+    }
+   ],
+   "size": [
+    210,
+    110,
+    125.5
+   ],
+   "bounds": {
+    "min": [
+     -105,
+     -56,
+     0
+    ],
+    "max": [
+     105,
+     54,
+     125.5
+    ]
+   },
+   "triangles": 5522,
+   "anchors": {
+    "slot": {
+     "pos": [
+      0,
+      21.1,
+      96.43
+     ],
+     "tiltDeg": 12,
+     "note": "卡匣底部中心，沿機身後仰 12 度；插入深度約 25/68"
+    },
+    "led": [
+     -46.4,
+     -4.39,
+     102.05
+    ],
+    "screen": {
+     "center": [
+      0,
+      -9.21,
+      72.4
+     ],
+     "w": 78,
+     "h": 70.2,
+     "tiltDeg": 12
+    }
+   }
+  },
+  "arcade": {
+   "parts": [
+    {
+     "file": "arcade/side.stl",
+     "color": "#263660",
+     "finish": "plastic"
+    },
+    {
+     "file": "arcade/edge.stl",
+     "color": "#e0343c",
+     "finish": "plastic"
+    },
+    {
+     "file": "arcade/body.stl",
+     "color": "#17181d",
+     "finish": "plastic"
+    },
+    {
+     "file": "arcade/metal.stl",
+     "color": "#2f323b",
+     "finish": "metal"
+    },
+    {
+     "file": "arcade/p1.stl",
+     "color": "#e0343c",
+     "finish": "gloss"
+    },
+    {
+     "file": "arcade/p2.stl",
+     "color": "#2f6fe0",
+     "finish": "gloss"
+    },
+    {
+     "file": "arcade/chrome.stl",
+     "color": "#b9bcc2",
+     "finish": "metal"
+    },
+    {
+     "file": "arcade/led.stl",
+     "color": "#ff3b30",
+     "finish": "emissive",
+     "role": "led"
+    }
+   ],
+   "size": [
+    700,
+    815,
+    1753
+   ],
+   "bounds": {
+    "min": [
+     -350,
+     -427,
+     0
+    ],
+    "max": [
+     350,
+     388,
+     1753
+    ]
+   },
+   "triangles": 11556,
+   "anchors": {
+    "slot": {
+     "pos": [
+      0,
+      -336,
+      598
+     ],
+     "tiltDeg": 8,
+     "note": "卡匣底部中心；插入深度約 57/145。上方是操作台底面，沿卡匣軸向最多抬 75 mm，抬離後請往 -Y 方向移出",
+     "maxLift": 75
+    },
+    "led": [
+     -66,
+     -295.8,
+     375
+    ],
+    "screen": {
+     "center": [
+      0,
+      -114.4,
+      1211.8
+     ],
+     "w": 520,
+     "h": 390,
+     "tiltDeg": 15,
+     "cornerRadius": 16,
+     "depthBehind": 88
+    },
+    "marquee": {
+     "center": [
+      0,
+      -226.2,
+      1640
+     ],
+     "w": 616,
+     "h": 140,
+     "tiltDeg": 0
+    }
+   }
+  },
+  "cart_n64": {
+   "parts": [
+    {
+     "file": "cart_n64/cart_n64.stl",
+     "color": "#8b8e96",
+     "finish": "plastic"
+    }
+   ],
+   "size": [
+    115,
+    18,
+    75
+   ],
+   "bounds": {
+    "min": [
+     -57.5,
+     -9,
+     0
+    ],
+    "max": [
+     57.5,
+     9,
+     75
+    ]
+   },
+   "triangles": 694,
+   "anchors": {
+    "label": {
+     "center": [
+      0,
+      -8.3,
+      41
+     ],
+     "w": 76,
+     "h": 44
+    }
+   }
+  },
+  "cart_gb": {
+   "parts": [
+    {
+     "file": "cart_gb/cart_gb.stl",
+     "color": "#b4b1a6",
+     "finish": "plastic"
+    }
+   ],
+   "size": [
+    57,
+    8,
+    65
+   ],
+   "bounds": {
+    "min": [
+     -28.5,
+     -4,
+     0
+    ],
+    "max": [
+     28.5,
+     4,
+     65
+    ]
+   },
+   "triangles": 428,
+   "anchors": {
+    "label": {
+     "center": [
+      0,
+      -3.5,
+      41
+     ],
+     "w": 43,
+     "h": 34
+    }
+   }
+  },
+  "cart_gg": {
+   "parts": [
+    {
+     "file": "cart_gg/cart_gg.stl",
+     "color": "#25272d",
+     "finish": "plastic"
+    }
+   ],
+   "size": [
+    67,
+    9,
+    68
+   ],
+   "bounds": {
+    "min": [
+     -33.5,
+     -4.5,
+     0
+    ],
+    "max": [
+     33.5,
+     4.5,
+     68
+    ]
+   },
+   "triangles": 616,
+   "anchors": {
+    "label": {
+     "center": [
+      0,
+      -4,
+      44
+     ],
+     "w": 54,
+     "h": 34
+    }
+   }
+  },
+  "cart_arcade": {
+   "parts": [
+    {
+     "file": "cart_arcade/cart_arcade.stl",
+     "color": "#30343f",
+     "finish": "plastic"
+    }
+   ],
+   "size": [
+    190,
+    30,
+    145
+   ],
+   "bounds": {
+    "min": [
+     -95,
+     -15,
+     0
+    ],
+    "max": [
+     95,
+     15,
+     145
+    ]
+   },
+   "triangles": 846,
+   "anchors": {
+    "label": {
+     "center": [
+      0,
+      -14,
+      85
+     ],
+     "w": 134,
+     "h": 62
+    }
+   }
+  }
+ }
+}

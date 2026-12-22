@@ -7,6 +7,7 @@
     "wasm:build": "cd nes-wasm && wasm-pack build --target web --out-dir ../src/wasm",
     "n64:source": "powershell -ExecutionPolicy Bypass -File tools/n64/bootstrap-mupen.ps1",
     "n64:build": "powershell -ExecutionPolicy Bypass -File tools/n64/build-mupen.ps1",
+    "room3d:models": "node tools/room3d/build-models.mjs --hardware artifacts/room3d-cad/hardware --room artifacts/room3d-cad/room",
     "dev": "vite",
     "dev:mobile": "vite --host 0.0.0.0",
     "build": "npm run wasm:build && tsc --noEmit && node -e \"require('fs').rm('dist',{recursive:true,force:true},e=>{if(e)throw e})\" && vite build",
@@ -51,12 +52,14 @@
   },
   "devDependencies": {
     "@types/node": "^20.10.0",
+    "@types/three": "^0.188.0",
     "@typescript-eslint/eslint-plugin": "^6.13.0",
     "@typescript-eslint/parser": "^6.13.0",
     "@vitest/ui": "^1.0.0",
     "eslint": "^8.55.0",
     "jsdom": "^29.1.1",
     "marked": "15.0.12",
+    "meshoptimizer": "^1.1.1",
     "opencc-js": "^1.4.1",
     "playwright-core": "1.49.1",
     "sharp": "^0.35.3",
@@ -80,6 +83,7 @@
     "jsonc-parser": "^3.3.1",
     "jszip": "^3.10.1",
     "mupen64plus-web": "^1.5.7",
-    "rom-patcher": "^3.1.0-b"
+    "rom-patcher": "^3.1.0-b",
+    "three": "^0.188.0"
   }
 }

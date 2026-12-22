@@ -1,0 +1,233 @@
+/**
+ * 把 3D Builds 匯出的零件（STL + manifest.json）編成 3D 收藏室用的模型檔。
+ *
+ *   node tools/room3d/build-models.mjs --hardware <資料夾> --room <資料夾> [--rays 48]
+ *
+ * 產出 public/assets/room3d/models.json 與 models.bin：
+ * - 不會動的零件依材質合併，一種材質只畫一次（手機的繪製次數因此很低）
+ * - 頂點色 RGB = 零件顏色，A = 預先算好的環境遮蔽，執行時不必再算
+ * - 以 meshopt 壓縮
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
+import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
+import { bounds, makeTransform, readStl, tessellate, toIndexed, transformSoup } from './geometry.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean)
+  .map((s) => { const [k, ...v] = s.trim().split(' '); return [k, v.join(' ')]; }));
+const rays = Number(args.rays || 48);
+const outDir = resolve(root, 'public/assets/room3d');
+const placements = JSON.parse(readFileSync(resolve(root, 'src/room3d/placements.json'), 'utf8'));
+
+const readManifest = (dir) => (dir && existsSync(resolve(dir, 'manifest.json'))
+  ? JSON.parse(readFileSync(resolve(dir, 'manifest.json'), 'utf8')) : { models: {} });
+const hardware = readManifest(args.hardware);
+const room = readManifest(args.room);
+
+/** 大面積材質要切細，AO 與烘焙光才有足夠的頂點可存。 */
+const MAX_EDGE = { brick: 0.32, concrete: 0.3, wood: 0.42, darkwood: 0.5, fabric: 0.25 };
+/** 這些角色會自己動、自己發光或貼動態畫面，各自獨立成一個網格。 */
+const SEPARATE_ROLES = /(^|_)(led|lamp|screen|poster|vending|hex|neon|bulb|marquee|glass|rgb)(_|\d|$)/;
+
+const hex = (c) => { const n = parseInt(c.replace('#', '').slice(0, 6), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const toMeters = ([x, y, z]) => [x / 1000, z / 1000, -y / 1000];
+
+/** @type {Array<{key:string, role:string|null, finish:string, color:number[], soup:Float32Array}>} */
+const pieces = [];
+const anchors = {};
+
+await MeshoptEncoder.ready;
+await MeshoptSimplifier.ready;
+
+function simplify(mesh, ratio, error = 0.02) {
+  const target = Math.floor(mesh.index.length / 3 * ratio) * 3;
+  const [index] = MeshoptSimplifier.simplify(mesh.index, mesh.positions, 3, target, error);
+  const soup = new Float32Array(index.length * 3);
+  index.forEach((v, i) => soup.set(mesh.positions.subarray(v * 3, v * 3 + 3), i * 3));
+  return soup;
+}
+
+function mapAnchors(source, apply, scale) {
+  if (Array.isArray(source)) {
+    if (source.length === 3 && source.every((v) => typeof v === 'number')) return apply(toMeters(source));
+    return source.map((item) => mapAnchors(item, apply, scale));
+  }
+  if (source && typeof source === 'object') {
+    const out = {};
+    for (const [key, value] of Object.entries(source)) {
+      const isLength = typeof value === 'number' && !/deg|count|rows|cols|bays|index|cells/i.test(key);
+      out[key] = isLength ? value / 1000 * scale : mapAnchors(value, apply, scale);
+    }
+    return out;
+  }
+  return source;
+}
+
+function addModel(id, dir, model, place) {
+  const soups = model.parts.map((part) => readStl(resolve(dir, part.file)));
+  const all = new Float32Array(soups.reduce((sum, s) => sum + s.length, 0));
+  let at = 0;
+  for (const s of soups) { all.set(s, at); at += s.length; }
+  const box = bounds(all);
+  const { scale = 1, rotY = 0 } = place;
+  const spin = makeTransform({ scale, rotY });
+  const corners = [];
+  for (const x of [box.min[0], box.max[0]]) for (const z of [box.min[2], box.max[2]]) corners.push(spin([x, 0, z]));
+  const minX = Math.min(...corners.map((c) => c[0])), maxX = Math.max(...corners.map((c) => c[0]));
+  const minZ = Math.min(...corners.map((c) => c[2])), maxZ = Math.max(...corners.map((c) => c[2]));
+  const t = [
+    place.backX !== undefined ? place.backX - maxX : place.x - (minX + maxX) / 2,
+    place.y - box.min[1] * scale,
+    place.backZ !== undefined ? place.backZ - minZ : place.z - (minZ + maxZ) / 2,
+  ];
+  const fn = makeTransform({ scale, rotY, t });
+  model.parts.forEach((part, i) => {
+    let soup = soups[i];
+    if (place.simplify) soup = simplify(toIndexed(soup), place.simplify);
+    const tinted = place.tint && /side|panel|body|cabinet|art/i.test(part.file) ? place.tint : part.color;
+    pieces.push({ key: `${id}/${part.file.split('/').pop().replace(/\.stl$/, '')}`, role: part.role || null, finish: part.finish || 'plastic', color: hex(tinted), soup: transformSoup(soup, fn), owner: id });
+  });
+  const world = bounds(transformSoup(all, fn));
+  anchors[id] = { ...mapAnchors(model.anchors || {}, fn, scale), rotY, scale, box: { min: world.min, max: world.max } };
+}
+
+for (const [id, place] of Object.entries(placements.models)) {
+  if (hardware.models[id]) addModel(id, args.hardware, hardware.models[id], place);
+  else console.warn(`尚未匯出：${id}`);
+}
+for (const place of placements.arcades) {
+  if (hardware.models.arcade) addModel(place.id, args.hardware, hardware.models.arcade, place);
+}
+for (const [id, model] of Object.entries(room.models)) {
+  for (const part of model.parts) {
+    let soup = readStl(resolve(args.room, part.file));
+    if (MAX_EDGE[part.finish] && !SEPARATE_ROLES.test(part.role || '')) soup = tessellate(soup, MAX_EDGE[part.finish]);
+    pieces.push({ key: `${id}/${part.file.split('/').pop().replace(/\.stl$/, '')}`, role: part.role || null, finish: part.finish || 'plastic', color: hex(part.color || '#888888'), soup, owner: id });
+  }
+  anchors[id] = mapAnchors(model.anchors || {}, (p) => p, 1);
+}
+
+// ---------- 銲接 ----------
+for (const piece of pieces) Object.assign(piece, toIndexed(piece.soup, piece.finish === 'leather' || piece.finish === 'fabric' ? 50 : 36));
+
+// ---------- 環境遮蔽 ----------
+function buildBvh(tris) {
+  const count = tris.length / 9;
+  const order = new Uint32Array(count).map((_, i) => i);
+  const c = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) for (let a = 0; a < 3; a++) c[i * 3 + a] = (tris[i * 9 + a] + tris[i * 9 + 3 + a] + tris[i * 9 + 6 + a]) / 3;
+  const nodes = [];
+  const build = (from, to) => {
+    const id = nodes.length / 8;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], clo = [...lo], chi = [...hi];
+    for (let i = from; i < to; i++) {
+      const o = order[i];
+      for (let a = 0; a < 3; a++) {
+        for (let v = 0; v < 3; v++) { const p = tris[o * 9 + v * 3 + a]; if (p < lo[a]) lo[a] = p; if (p > hi[a]) hi[a] = p; }
+        const q = c[o * 3 + a]; if (q < clo[a]) clo[a] = q; if (q > chi[a]) chi[a] = q;
+      }
+    }
+    nodes.push(lo[0] - 1e-5, lo[1] - 1e-5, lo[2] - 1e-5, hi[0] + 1e-5, hi[1] + 1e-5, hi[2] + 1e-5, from, to - from);
+    if (to - from <= 6) return id;
+    const axis = [0, 1, 2].sort((a, b) => (chi[b] - clo[b]) - (chi[a] - clo[a]))[0];
+    const slice = order.subarray(from, to).sort((a, b) => c[a * 3 + axis] - c[b * 3 + axis]);
+    void slice;
+    const mid = (from + to) >> 1;
+    build(from, mid);
+    nodes[id * 8 + 6] = build(mid, to);
+    nodes[id * 8 + 7] = 0;
+    return id;
+  };
+  if (count > 0) build(0, count);
+  return { nodes: Float64Array.from(nodes), order };
+}
+
+const occluders = pieces.filter((p) => p.finish !== 'glass' && p.owner !== 'ladder' && !/^neon|(^|_)led/.test(p.role || ''));
+const total = occluders.reduce((sum, p) => sum + p.soup.length, 0);
+const tris = new Float32Array(total);
+{ let at = 0; for (const p of occluders) { tris.set(p.soup, at); at += p.soup.length; } }
+const started = Date.now();
+const { nodes, order } = buildBvh(tris);
+const pointCount = pieces.reduce((sum, p) => sum + p.positions.length / 3, 0);
+const points = new Float32Array(pointCount * 3), normals = new Float32Array(pointCount * 3);
+{ let at = 0; for (const p of pieces) { points.set(p.positions, at); normals.set(p.normals, at); at += p.positions.length; } }
+const threads = 6;
+const chunk = Math.ceil(pointCount / threads);
+const parts = await Promise.all(Array.from({ length: threads }, (_, i) => new Promise((done, fail) => {
+  const from = i * chunk, to = Math.min(pointCount, from + chunk);
+  if (from >= to) return done(new Uint8Array(0));
+  const worker = new Worker(new URL('./ao-worker.mjs', import.meta.url), { workerData: { tris, bvh: nodes, order, points, normals, from, to, rays, maxDist: 1.4 } });
+  worker.once('message', done); worker.once('error', fail);
+})));
+{ const ao = Buffer.concat(parts); let at = 0; for (const p of pieces) { const n = p.positions.length / 3; p.ao = ao.subarray(at, at + n); at += n; } }
+console.log(`AO：${pointCount} 頂點、${total / 9} 三角形，${((Date.now() - started) / 1000).toFixed(1)} 秒`);
+
+// ---------- 合併與壓縮 ----------
+const chunks = [];
+let byteLength = 0;
+const store = (bytes) => { const at = byteLength; chunks.push(Buffer.from(bytes)); byteLength += bytes.length; const pad = (4 - byteLength % 4) % 4; if (pad) { chunks.push(Buffer.alloc(pad)); byteLength += pad; } return [at, bytes.length]; };
+
+function encode(list, withUv) {
+  const vertexCount = list.reduce((sum, p) => sum + p.positions.length / 3, 0);
+  const stride = 16;
+  const data = new Uint8Array(vertexCount * stride);
+  const view = new DataView(data.buffer);
+  const index = new Uint32Array(list.reduce((sum, p) => sum + p.index.length, 0));
+  const merged = new Float32Array(vertexCount * 3);
+  { let at = 0; for (const p of list) { merged.set(p.positions, at); at += p.positions.length; } }
+  const box = bounds(merged);
+  const extent = Math.max(...box.size, 1e-4);
+  let v = 0, i = 0;
+  for (const p of list) {
+    for (const k of p.index) index[i++] = k + v;
+    for (let n = 0; n < p.positions.length / 3; n++, v++) {
+      for (let a = 0; a < 3; a++) {
+        view.setUint16(v * stride + a * 2, Math.round((p.positions[n * 3 + a] - box.min[a]) / extent * 65535), true);
+        view.setInt8(v * stride + 8 + a, Math.round(p.normals[n * 3 + a] * 127));
+        data[v * stride + 12 + a] = p.color[a];
+      }
+      data[v * stride + 15] = p.ao ? p.ao[n] : 255;
+    }
+  }
+  const [remap, unique] = MeshoptEncoder.reorderMesh(index, true, false);
+  const ordered = new Uint8Array(unique * stride);
+  for (let n = 0; n < vertexCount; n++) if (remap[n] !== 0xffffffff) ordered.set(data.subarray(n * stride, n * stride + stride), remap[n] * stride);
+  void withUv;
+  return {
+    v: store(MeshoptEncoder.encodeVertexBuffer(ordered, unique, stride)), vertices: unique,
+    i: store(MeshoptEncoder.encodeIndexBuffer(new Uint8Array(index.buffer), index.length, 4)), indices: index.length,
+    min: box.min, extent,
+  };
+}
+
+const isSeparate = (piece) => SEPARATE_ROLES.test(piece.role || '') || piece.finish === 'glass' || piece.finish === 'emissive' || piece.finish === 'picture' || piece.owner === 'ladder';
+const output = { version: 1, meshes: [], carts: {}, anchors };
+const buckets = new Map();
+for (const piece of pieces) {
+  if (isSeparate(piece)) continue;
+  const list = buckets.get(piece.finish);
+  if (list) list.push(piece); else buckets.set(piece.finish, [piece]);
+}
+for (const [finish, list] of buckets) output.meshes.push({ name: `static:${finish}`, finish, ...encode(list) });
+for (const piece of pieces) {
+  if (!isSeparate(piece)) continue;
+  output.meshes.push({ name: piece.key, role: piece.role || (piece.owner === 'ladder' ? 'ladder' : piece.finish), owner: piece.owner, finish: piece.finish, color: piece.color, ...encode([piece]) });
+}
+for (const [id, model] of Object.entries(hardware.models)) {
+  if (!id.startsWith('cart_')) continue;
+  const list = model.parts.map((part) => {
+    const mesh = toIndexed(readStl(resolve(args.hardware, part.file)), 40);
+    return { ...mesh, color: hex(part.color || '#888888'), role: part.role || null };
+  });
+  const box = bounds(Float32Array.from(list.flatMap((p) => Array.from(p.positions))));
+  output.carts[id.slice(5)] = { ...encode(list), box, anchors: mapAnchors(model.anchors || {}, (p) => p, 1) };
+}
+
+mkdirSync(outDir, { recursive: true });
+writeFileSync(resolve(outDir, 'models.bin'), Buffer.concat(chunks));
+writeFileSync(resolve(outDir, 'models.json'), JSON.stringify(output));
+const triangles = [...output.meshes].reduce((sum, m) => sum + m.indices / 3, 0);
+console.log(`${output.meshes.length} 個網格、${Math.round(triangles)} 三角形，models.bin ${(byteLength / 1024).toFixed(0)} KB`);
