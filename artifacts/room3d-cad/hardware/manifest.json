@@ -125,22 +125,32 @@
    "parts": [
     {
      "file": "tv/shell.stl",
-     "color": "#3b3e45",
+     "color": "#2b2d33",
      "finish": "plastic"
     },
     {
+     "file": "tv/frame.stl",
+     "color": "#8b909a",
+     "finish": "steel"
+    },
+    {
      "file": "tv/bezel.stl",
-     "color": "#17181c",
+     "color": "#0e0f12",
      "finish": "gloss"
     },
     {
-     "file": "tv/panel.stl",
-     "color": "#202228",
+     "file": "tv/lip.stl",
+     "color": "#17181b",
+     "finish": "rubber"
+    },
+    {
+     "file": "tv/grille.stl",
+     "color": "#1c1d21",
      "finish": "dark"
     },
     {
      "file": "tv/controls.stl",
-     "color": "#b9bcc2",
+     "color": "#c3c7cf",
      "finish": "metal"
     },
     {
@@ -150,52 +160,61 @@
      "role": "led"
     },
     {
-     "file": "tv/feet.stl",
-     "color": "#15151a",
-     "finish": "rubber"
+     "file": "tv/jack_yellow.stl",
+     "color": "#e8b92e",
+     "finish": "plastic"
+    },
+    {
+     "file": "tv/jack_white.stl",
+     "color": "#e9e7df",
+     "finish": "plastic"
+    },
+    {
+     "file": "tv/jack_red.stl",
+     "color": "#c62f35",
+     "finish": "plastic"
     }
    ],
    "size": [
-    1080,
-    576.5,
-    920
+    1296,
+    589.4,
+    988
    ],
    "bounds": {
     "min": [
-     -540,
-     -296.5,
+     -648,
+     -301.4,
      0
     ],
     "max": [
-     540,
-     280,
-     920
+     648,
+     288,
+     988
     ]
    },
-   "triangles": 4234,
+   "triangles": 21340,
    "anchors": {
     "led": [
-     213,
-     -279,
-     70
+     519,
+     -290,
+     112
     ],
     "screen": {
      "center": [
       0,
       -238,
-      495
+      565
      ],
      "w": 920,
      "h": 690,
      "tiltDeg": 0,
-     "cornerRadius": 46,
-     "depthBehind": 88
+     "cornerRadius": 42
     },
     "badge": {
      "center": [
       0,
-      -280.1,
-      119.5
+      -301.2,
+      156.5
      ],
      "w": 90,
      "h": 9,
@@ -471,33 +490,48 @@
    "parts": [
     {
      "file": "gb/body.stl",
-     "color": "#c9c6bb",
+     "color": "#cbc7bb",
      "finish": "plastic"
     },
     {
-     "file": "gb/screen.stl",
-     "color": "#4d505e",
+     "file": "gb/lens.stl",
+     "color": "#474859",
      "finish": "gloss"
     },
     {
+     "file": "gb/inner.stl",
+     "color": "#17181c",
+     "finish": "dark"
+    },
+    {
      "file": "gb/dpad.stl",
-     "color": "#1b1b20",
+     "color": "#1c1c21",
      "finish": "rubber",
      "role": "dpad"
     },
     {
      "file": "gb/buttons.stl",
-     "color": "#a3215a",
+     "color": "#a01f58",
      "finish": "plastic"
+    },
+    {
+     "file": "gb/stripe.stl",
+     "color": "#2d3a86",
+     "finish": "plastic"
+    },
+    {
+     "file": "gb/rubber.stl",
+     "color": "#7b7983",
+     "finish": "rubber"
     },
     {
      "file": "gb/dock.stl",
-     "color": "#2a2c31",
+     "color": "#26282d",
      "finish": "plastic"
     },
     {
-     "file": "gb/plate.stl",
-     "color": "#a9adb5",
+     "file": "gb/metal.stl",
+     "color": "#b4b8c0",
      "finish": "metal"
     },
     {
@@ -508,71 +542,144 @@
     }
    ],
    "size": [
+    92.4,
     90,
-    110,
-    158.6
+    159.1
    ],
    "bounds": {
     "min": [
-     -45,
-     -56,
+     -46.2,
+     -42,
      0
     ],
     "max": [
-     45,
-     54,
-     158.6
+     46.2,
+     48,
+     159.1
     ]
    },
-   "triangles": 4498,
+   "triangles": 19070,
    "anchors": {
     "slot": {
      "pos": [
       0,
-      29.26,
-      130.91
+      25.89,
+      115.06
      ],
      "tiltDeg": 12,
-     "note": "卡匣底部中心，沿機身後仰 12 度；插入深度約 24/65"
+     "note": "卡匣底部中心，沿機身後仰 12 度；插入深度約 40/65"
     },
     "led": [
-     -33.6,
-     2.71,
-     119.99
+     -33,
+     3.21,
+     120.9
     ],
     "screen": {
      "center": [
       0,
-      3.58,
-      117.14
+      4.96,
+      116.65
      ],
-     "w": 54,
-     "h": 48.6,
+     "w": 51,
+     "h": 45.9,
+     "tiltDeg": 12,
+     "cornerRadius": 0.9
+    },
+    "lens": {
+     "center": [
+      0,
+      2.88,
+      117.91
+     ],
+     "w": 80,
+     "h": 59,
      "tiltDeg": 12
-    }
+    },
+    "prints": [
+     {
+      "id": "a",
+      "center": [
+       37.12,
+       -10.82,
+       55.88
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 24
+     },
+     {
+      "id": "b",
+      "center": [
+       19.12,
+       -12.48,
+       48.06
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 24
+     },
+     {
+      "id": "start",
+      "center": [
+       4.29,
+       -16.42,
+       29.5
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 25
+     },
+     {
+      "id": "select",
+      "center": [
+       -12.21,
+       -16.42,
+       29.5
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 25
+     },
+     {
+      "id": "name",
+      "center": [
+       -21,
+       -4.85,
+       83.97
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 0
+     },
+     {
+      "id": "battery",
+      "center": [
+       -33,
+       2.5,
+       116.15
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 0
+     }
+    ]
    }
   },
   "gg": {
    "parts": [
     {
      "file": "gg/body.stl",
-     "color": "#23252b",
+     "color": "#25272d",
      "finish": "plastic"
     },
     {
-     "file": "gg/screen.stl",
-     "color": "#0e0f12",
+     "file": "gg/lens.stl",
+     "color": "#0f1014",
      "finish": "gloss"
     },
     {
      "file": "gg/dpad.stl",
-     "color": "#3b3e47",
+     "color": "#474a55",
      "finish": "rubber",
      "role": "dpad"
     },
     {
      "file": "gg/buttons.stl",
-     "color": "#6a6e7a",
+     "color": "#777b88",
      "finish": "plastic"
     },
     {
@@ -581,13 +688,23 @@
      "finish": "plastic"
     },
     {
-     "file": "gg/dock.stl",
-     "color": "#2a2c31",
+     "file": "gg/warm.stl",
+     "color": "#e0503c",
      "finish": "plastic"
     },
     {
-     "file": "gg/plate.stl",
-     "color": "#a9adb5",
+     "file": "gg/rubber.stl",
+     "color": "#4a4d57",
+     "finish": "rubber"
+    },
+    {
+     "file": "gg/dock.stl",
+     "color": "#1d1f24",
+     "finish": "plastic"
+    },
+    {
+     "file": "gg/metal.stl",
+     "color": "#b4b8c0",
      "finish": "metal"
     },
     {
@@ -598,48 +715,111 @@
     }
    ],
    "size": [
-    210,
-    110,
-    125.5
+    210.1,
+    92,
+    125.1
    ],
    "bounds": {
     "min": [
-     -105,
-     -56,
+     -105.1,
+     -43,
      0
     ],
     "max": [
-     105,
-     54,
-     125.5
+     105.1,
+     49,
+     125.1
     ]
    },
-   "triangles": 5522,
+   "triangles": 23038,
    "anchors": {
     "slot": {
      "pos": [
       0,
-      21.1,
-      96.43
+      18.03,
+      82
      ],
      "tiltDeg": 12,
-     "note": "卡匣底部中心，沿機身後仰 12 度；插入深度約 25/68"
+     "note": "卡匣底部中心，沿機身後仰 12 度；插入深度約 40/68"
     },
     "led": [
-     -46.4,
-     -4.39,
-     102.05
+     -46.6,
+     -6.64,
+     94.35
     ],
     "screen": {
      "center": [
       0,
-      -9.21,
-      72.4
+      -8.44,
+      72.85
      ],
-     "w": 78,
-     "h": 70.2,
+     "w": 80,
+     "h": 72,
+     "tiltDeg": 12,
+     "cornerRadius": 1.2
+    },
+    "lens": {
+     "center": [
+      0,
+      -11.19,
+      71.49
+     ],
+     "w": 106,
+     "h": 88,
      "tiltDeg": 12
-    }
+    },
+    "prints": [
+     {
+      "id": "a",
+      "center": [
+       94.03,
+       -11.83,
+       59.8
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 29.2
+     },
+     {
+      "id": "b",
+      "center": [
+       77.03,
+       -13.81,
+       50.51
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 29.2
+     },
+     {
+      "id": "start",
+      "center": [
+       79,
+       -5.08,
+       91.56
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 0
+     },
+     {
+      "id": "name",
+      "center": [
+       0,
+       -19.36,
+       33.05
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 0
+     },
+     {
+      "id": "battery",
+      "center": [
+       -46.6,
+       -7.3,
+       89.79
+      ],
+      "tiltDeg": 12,
+      "spinDeg": 0
+     }
+    ]
    }
   },
   "arcade": {

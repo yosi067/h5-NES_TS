@@ -1,5 +1,7 @@
 /**
- * 映像管螢幕：把遊戲畫布畫在電視／街機的開口裡（弧面、掃描線、開關機動畫、雜訊與文字）。
+ * 遊戲螢幕：把遊戲畫布畫在模型的開口裡。
+ * - 映像管（電視、街機）：弧面、掃描線、開關機動畫、雜訊
+ * - 液晶（掌機）：平面、像素格線、淡入淡出，關機時是液晶底色
  */
 import * as THREE from 'three';
 import type { ModelAnchors } from './models';
@@ -7,6 +9,10 @@ import { makeCanvas } from './textures';
 
 /** live：畫進場景（只給倒影用）；mask：在房間畫面上挖洞；direct：疊進洞裡，顏色不經色調映射。 */
 export type ScreenMode = 'live' | 'mask' | 'direct';
+export type ScreenKind = 'crt' | 'lcd';
+
+/** 液晶的底色與文字配色。 */
+export interface LcdLook { panel: string; ink: string; back: string }
 
 const vertexShader = /* glsl */`
 varying vec2 vUv;
@@ -33,6 +39,9 @@ uniform float uOsd;
 uniform float uTime;
 uniform float uGain;
 uniform int uMode;
+uniform float uLcd;
+uniform vec3 uPanel;
+uniform float uAmbient;
 varying vec2 vUv;
 varying vec3 vView;
 varying vec3 vNormalW;
@@ -58,8 +67,38 @@ vec3 sampleGame( vec2 uv ) {
   return textureLod( tGame, at / uSource, max( 0.0, log2( largest ) ) ).rgb;
 }
 
+void output_( vec3 color, vec3 glass ) {
+  if ( uMode == 2 ) {
+    float mask = clamp( texture2D( tMask, gl_FragCoord.xy / uResolution ).a, 0.0, 1.0 );
+    gl_FragColor = vec4( color + glass, 1.0 - mask );
+  } else {
+    gl_FragColor = vec4( toLinear( clamp( color, 0.0, 1.0 ) ) * uGain + glass * 0.4, 1.0 );
+  }
+}
+
+// 液晶：沒有弧面與掃描線，放大時看得到像素之間的細縫。
+void lcd() {
+  vec2 uv = ( vUv - 0.5 ) / uFit + 0.5;
+  float inside = step( abs( uv.x - 0.5 ), 0.5 ) * step( abs( uv.y - 0.5 ), 0.5 );
+  vec3 idle = uPanel * uAmbient;
+  vec2 dots = uv * uSource;
+  vec2 density = 1.0 / max( fwidth( dots ), vec2( 1e-4 ) );
+  vec2 gap = smoothstep( vec2( 0.5 ) - 1.1 / density, vec2( 0.5 ), abs( fract( dots ) - 0.5 ) );
+  float grid = 1.0 - 0.16 * max( gap.x, gap.y ) * smoothstep( 3.0, 5.0, min( density.x, density.y ) );
+  vec3 game = mix( idle * 0.5, sampleGame( uv ) * grid, inside );
+  vec4 osd = texture2D( tOsd, vUv );
+  vec3 on = mix( mix( uPanel * 0.9, game, uSignal ), osd.rgb, osd.a * uOsd );
+  vec3 color = mix( idle, on, smoothstep( 0.0, 0.8, uPower ) );
+  // 面板比外框低一點，上緣與左緣有淡淡的陰影。
+  color *= 1.0 - 0.22 * ( 1.0 - smoothstep( 0.0, 0.035, 1.0 - vUv.y ) ) - 0.14 * ( 1.0 - smoothstep( 0.0, 0.03, vUv.x ) );
+  float fresnel = pow( 1.0 - clamp( dot( normalize( vView ), normalize( vNormalW ) ), 0.0, 1.0 ), 4.0 );
+  float streak = smoothstep( 0.42, 0.0, abs( vUv.x * 0.7 + vUv.y - 1.5 ) );
+  output_( color, vec3( 0.03, 0.035, 0.045 ) * streak * ( 0.4 + uAmbient ) + vec3( 0.05, 0.06, 0.08 ) * fresnel );
+}
+
 void main() {
   if ( uMode == 1 ) { gl_FragColor = vec4( 0.0 ); return; }
+  if ( uLcd > 0.5 ) { lcd(); return; }
 
   vec2 p = vUv - 0.5;
   p *= 1.0 + dot( p, p ) * 0.035;
@@ -96,12 +135,7 @@ void main() {
   float streak = smoothstep( 0.5, 0.0, abs( vUv.x * 0.8 + vUv.y - 1.45 ) ) * smoothstep( 0.5, 1.0, vUv.y );
   vec3 glass = vec3( 0.035, 0.045, 0.075 ) * streak + vec3( 0.05, 0.06, 0.09 ) * fresnel + vec3( 0.006, 0.007, 0.009 );
 
-  if ( uMode == 2 ) {
-    float mask = clamp( texture2D( tMask, gl_FragCoord.xy / uResolution ).a, 0.0, 1.0 );
-    gl_FragColor = vec4( color + glass, 1.0 - mask );
-  } else {
-    gl_FragColor = vec4( toLinear( clamp( color, 0.0, 1.0 ) ) * uGain + glass * 0.4, 1.0 );
-  }
+  output_( color, glass );
 }`;
 
 export class CrtScreen {
@@ -120,25 +154,38 @@ export class CrtScreen {
   private osdText = '';
   private source: HTMLCanvasElement | null = null;
   private texture: THREE.Texture | null = null;
+  /** 貼圖目前配置的尺寸。 */
+  private readonly uploaded = new THREE.Vector2();
   private powerTarget = 0;
   private signalTarget = 0;
 
-  constructor(anchor: ModelAnchors) {
+  readonly kind: ScreenKind;
+  private readonly osdHeight: number;
+  private readonly colors: { ink: string; faint: string; back: string };
+
+  constructor(anchor: ModelAnchors, lcd: LcdLook | null = null) {
     const plane = anchor.screen!;
+    this.kind = lcd ? 'lcd' : 'crt';
+    this.colors = lcd ? { ink: lcd.ink, faint: `${lcd.ink}2e`, back: lcd.back } : { ink: '#7dffb0', faint: 'rgba(125,255,176,.16)', back: 'rgba(6,10,28,.94)' };
     this.width = plane.w;
     this.height = plane.h;
     const rotY = THREE.MathUtils.degToRad(anchor.rotY ?? 0);
     const tilt = THREE.MathUtils.degToRad(plane.tiltDeg ?? 0);
 
-    const geometry = new THREE.PlaneGeometry(plane.w * 1.03, plane.h * 1.03, 24, 18);
+    const margin = lcd ? 1 : 1.03;
+    const geometry = new THREE.PlaneGeometry(plane.w * margin, plane.h * margin, lcd ? 1 : 24, lcd ? 1 : 18);
     const position = geometry.getAttribute('position');
-    const bulge = Math.min(plane.w, plane.h) * 0.05;
+    // 弧面的四角最深；不能比管口後板更深，否則會被模型擋住。
+    const depth = plane.depthBehind ?? 0.06;
+    const bulge = lcd ? 0 : Math.min(Math.min(plane.w, plane.h) * 0.05, Math.max(0.004, depth - 0.008) * 0.8);
+    const recess = Math.min(0.012, Math.max(0.001, depth - 0.005 - bulge));
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i) / plane.w * 2, y = position.getY(i) / plane.h * 2;
       position.setZ(i, bulge * (1 - (x * x + y * y) * 0.5));
     }
     geometry.computeVertexNormals();
-    const [osdCanvas, osdContext] = makeCanvas(640, 480);
+    const [osdCanvas, osdContext] = makeCanvas(640, Math.round(640 * plane.h / plane.w));
+    this.osdHeight = osdCanvas.height;
     this.osdCanvas = osdCanvas;
     this.osdContext = osdContext;
     this.osdTexture = new THREE.CanvasTexture(osdCanvas);
@@ -151,6 +198,9 @@ export class CrtScreen {
         uSource: { value: new THREE.Vector2(256, 224) }, uFit: { value: new THREE.Vector2(1, 1) },
         uResolution: { value: new THREE.Vector2(1, 1) },
         uPower: { value: 0 }, uSignal: { value: 0 }, uOsd: { value: 0 }, uTime: { value: 0 }, uGain: { value: 1.25 }, uMode: { value: 0 },
+        uLcd: { value: lcd ? 1 : 0 }, uAmbient: { value: 0.5 },
+        // 直接輸出的畫面用螢幕色彩，不轉成線性。
+        uPanel: { value: new THREE.Color().setStyle(lcd?.panel ?? '#000000', THREE.LinearSRGBColorSpace) },
       },
     });
     this.mesh = new THREE.Mesh(geometry, material);
@@ -161,7 +211,7 @@ export class CrtScreen {
     this.mesh.updateMatrixWorld();
     this.normal = new THREE.Vector3(0, 0, 1).transformDirection(this.mesh.matrixWorld);
     // 往機身裡退一點，讓外框自然蓋住弧面邊緣。
-    this.mesh.position.addScaledVector(this.normal, -(bulge + 0.012));
+    this.mesh.position.addScaledVector(this.normal, lcd ? 0.0002 : -(bulge + recess));
     this.mesh.updateMatrixWorld();
     this.center = new THREE.Vector3(...plane.center);
   }
@@ -172,6 +222,7 @@ export class CrtScreen {
       this.texture?.dispose();
       this.texture = null;
       this.source = canvas;
+      this.uploaded.set(0, 0);
       if (canvas) {
         this.texture = new THREE.CanvasTexture(canvas);
         this.texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -193,13 +244,18 @@ export class CrtScreen {
   /** 畫布內容更新了。尺寸改變時（核心切換解析度）必須重建貼圖。 */
   refresh(): void {
     if (!this.texture || !this.source) return;
-    const size = this.mesh.material.uniforms.uSource.value as THREE.Vector2;
-    if (size.x !== this.source.width || size.y !== this.source.height) {
+    const { width, height } = this.source;
+    // 貼圖的大小在第一次上傳時就固定了；畫布改變尺寸後若沿用，新畫面只會填滿其中一角。
+    if (this.uploaded.x !== width || this.uploaded.y !== height) {
       this.texture.dispose();
-      size.set(this.source.width, this.source.height);
+      this.uploaded.set(width, height);
+      this.mesh.material.uniforms.uSource.value.set(width, height);
     }
     this.texture.needsUpdate = true;
   }
+
+  /** 房間越暗，沒通電的液晶越暗。 */
+  setAmbient(value: number): void { this.mesh.material.uniforms.uAmbient.value = value; }
 
   setPower(on: boolean, instant = false): void {
     this.powerTarget = on ? 1 : 0;
@@ -217,26 +273,28 @@ export class CrtScreen {
     if (key === this.osdText) return;
     this.osdText = key;
     const c = this.osdContext;
-    c.clearRect(0, 0, 640, 480);
+    const h = this.osdHeight, middle = h / 2;
+    c.clearRect(0, 0, 640, h);
     this.mesh.material.uniforms.uOsd.value = title ? 1 : 0;
     if (title) {
-      c.fillStyle = 'rgba(6,10,28,.94)';
-      c.fillRect(0, 0, 640, 480);
+      c.fillStyle = this.colors.back;
+      c.fillRect(0, 0, 640, h);
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillStyle = '#7dffb0';
+      c.fillStyle = this.colors.ink;
       let fs = progress === null && title.length < 14 ? 78 : 46;
       c.font = `700 ${fs}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
       fs = Math.min(fs, fs * 540 / c.measureText(title).width);
       c.font = `700 ${fs}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
-      c.fillText(title, 320, 200);
+      c.fillText(title, 320, middle - 40);
       c.font = '500 27px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
-      c.fillStyle = 'rgba(125,255,176,.78)';
-      c.fillText(detail, 320, 262);
+      c.globalAlpha = 0.78;
+      c.fillText(detail, 320, middle + 22);
+      c.globalAlpha = 1;
       if (progress !== null) {
         for (let i = 0; i < 20; i++) {
-          c.fillStyle = i < Math.round(progress / 5) ? '#7dffb0' : 'rgba(125,255,176,.16)';
-          c.fillRect(120 + i * 20, 308, 15, 20);
+          c.fillStyle = i < Math.round(progress / 5) ? this.colors.ink : this.colors.faint;
+          c.fillRect(120 + i * 20, middle + 68, 15, 20);
         }
       }
     }

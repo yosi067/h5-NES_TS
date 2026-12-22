@@ -37,6 +37,10 @@ const toMeters = ([x, y, z]) => [x / 1000, z / 1000, -y / 1000];
 
 /** @type {Array<{key:string, role:string|null, finish:string, color:number[], soup:Float32Array}>} */
 const pieces = [];
+/** 玩的時候會放大到整個畫面的機器：各自成一組，座標精度才夠細。 */
+const CLOSE_UP = new Set(['gb', 'gg']);
+/** 由網頁重複擺放的小物，保留自己的座標。 */
+const isProp = (id) => /^(can|bottle)_/.test(id);
 const anchors = {};
 
 await MeshoptEncoder.ready;
@@ -66,6 +70,36 @@ function mapAnchors(source, apply, scale) {
   return source;
 }
 
+/** 螢幕開口後面到機身後板還有多深（公尺）；網頁用它決定弧面玻璃能彎多少。 */
+function roomBehind(soup, screen, rotYDeg) {
+  const tilt = (screen.tiltDeg || 0) * Math.PI / 180, turn = rotYDeg * Math.PI / 180;
+  const rotate = ([x, y, z]) => {
+    const y1 = y * Math.cos(tilt) + z * Math.sin(tilt), z1 = -y * Math.sin(tilt) + z * Math.cos(tilt);
+    return [x * Math.cos(turn) + z1 * Math.sin(turn), y1, -x * Math.sin(turn) + z1 * Math.cos(turn)];
+  };
+  const dir = rotate([0, 0, -1]);
+  let nearest = 0.2;
+  for (const u of [-0.92, 0, 0.92]) for (const v of [-0.92, 0, 0.92]) {
+    const o = rotate([u * screen.w / 2, v * screen.h / 2, 0]).map((n, a) => n + screen.center[a]);
+    for (let t = 0; t < soup.length; t += 9) {
+      const e1 = [soup[t + 3] - soup[t], soup[t + 4] - soup[t + 1], soup[t + 5] - soup[t + 2]];
+      const e2 = [soup[t + 6] - soup[t], soup[t + 7] - soup[t + 1], soup[t + 8] - soup[t + 2]];
+      const h = [dir[1] * e2[2] - dir[2] * e2[1], dir[2] * e2[0] - dir[0] * e2[2], dir[0] * e2[1] - dir[1] * e2[0]];
+      const det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+      if (Math.abs(det) < 1e-12) continue;
+      const q = [o[0] - soup[t], o[1] - soup[t + 1], o[2] - soup[t + 2]];
+      const a = (q[0] * h[0] + q[1] * h[1] + q[2] * h[2]) / det;
+      if (a < 0 || a > 1) continue;
+      const k = [q[1] * e1[2] - q[2] * e1[1], q[2] * e1[0] - q[0] * e1[2], q[0] * e1[1] - q[1] * e1[0]];
+      const b = (dir[0] * k[0] + dir[1] * k[1] + dir[2] * k[2]) / det;
+      if (b < 0 || a + b > 1) continue;
+      const far = (e2[0] * k[0] + e2[1] * k[1] + e2[2] * k[2]) / det;
+      if (far > 1e-4 && far < nearest) nearest = far;
+    }
+  }
+  return Math.round(nearest * 1e4) / 1e4;
+}
+
 function addModel(id, dir, model, place) {
   const soups = model.parts.map((part) => readStl(resolve(dir, part.file)));
   const all = new Float32Array(soups.reduce((sum, s) => sum + s.length, 0));
@@ -92,6 +126,8 @@ function addModel(id, dir, model, place) {
   });
   const world = bounds(transformSoup(all, fn));
   anchors[id] = { ...mapAnchors(model.anchors || {}, fn, scale), rotY, scale, box: { min: world.min, max: world.max } };
+  const { screen } = anchors[id];
+  if (screen) screen.depthBehind = roomBehind(transformSoup(all, fn), screen, rotY);
 }
 
 for (const [id, place] of Object.entries(placements.models)) {
@@ -102,6 +138,7 @@ for (const place of placements.arcades) {
   if (hardware.models.arcade) addModel(place.id, args.hardware, hardware.models.arcade, place);
 }
 for (const [id, model] of Object.entries(room.models)) {
+  if (isProp(id)) continue;
   for (const part of model.parts) {
     let soup = readStl(resolve(args.room, part.file));
     if (MAX_EDGE[part.finish] && !SEPARATE_ROLES.test(part.role || '')) soup = tessellate(soup, MAX_EDGE[part.finish]);
@@ -204,14 +241,15 @@ function encode(list, withUv) {
 }
 
 const isSeparate = (piece) => SEPARATE_ROLES.test(piece.role || '') || piece.finish === 'glass' || piece.finish === 'emissive' || piece.finish === 'picture' || piece.owner === 'ladder';
-const output = { version: 1, meshes: [], carts: {}, anchors };
+const output = { version: 1, meshes: [], carts: {}, props: {}, anchors };
 const buckets = new Map();
 for (const piece of pieces) {
   if (isSeparate(piece)) continue;
-  const list = buckets.get(piece.finish);
-  if (list) list.push(piece); else buckets.set(piece.finish, [piece]);
+  const key = CLOSE_UP.has(piece.owner) ? `${piece.owner}:${piece.finish}` : piece.finish;
+  const list = buckets.get(key);
+  if (list) list.push(piece); else buckets.set(key, [piece]);
 }
-for (const [finish, list] of buckets) output.meshes.push({ name: `static:${finish}`, finish, ...encode(list) });
+for (const [key, list] of buckets) output.meshes.push({ name: `static:${key}`, finish: list[0].finish, ...encode(list) });
 for (const piece of pieces) {
   if (!isSeparate(piece)) continue;
   output.meshes.push({ name: piece.key, role: piece.role || (piece.owner === 'ladder' ? 'ladder' : piece.finish), owner: piece.owner, finish: piece.finish, color: piece.color, ...encode([piece]) });
@@ -224,6 +262,14 @@ for (const [id, model] of Object.entries(hardware.models)) {
   });
   const box = bounds(Float32Array.from(list.flatMap((p) => Array.from(p.positions))));
   output.carts[id.slice(5)] = { ...encode(list), box, anchors: mapAnchors(model.anchors || {}, (p) => p, 1) };
+}
+
+for (const [id, model] of Object.entries(room.models)) {
+  if (!isProp(id)) continue;
+  // 顏色只用來分辨瓶蓋（黑）與容器（白），實際顏色由網頁印上去。
+  const list = model.parts.map((part) => ({ ...toIndexed(readStl(resolve(args.room, part.file)), 40), color: /cap/i.test(part.file + (part.role || '')) ? [0, 0, 0] : [255, 255, 255] }));
+  const box = bounds(Float32Array.from(list.flatMap((p) => Array.from(p.positions))));
+  output.props[id] = { ...encode(list), box, anchors: mapAnchors(model.anchors || {}, (p) => p, 1) };
 }
 
 mkdirSync(outDir, { recursive: true });

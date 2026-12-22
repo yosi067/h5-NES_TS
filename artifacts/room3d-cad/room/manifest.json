@@ -1240,79 +1240,6 @@
   "decor": {
    "parts": [
     {
-     "file": "decor/vending.stl",
-     "color": "#b22a30",
-     "finish": "gloss",
-     "triangles": 210,
-     "bounds": {
-      "min": [
-       4900,
-       -1560,
-       60
-      ],
-      "max": [
-       5700,
-       -640,
-       1850
-      ]
-     }
-    },
-    {
-     "file": "decor/vending_glow.stl",
-     "color": "#bfe9ff",
-     "finish": "emissive",
-     "role": "vending",
-     "triangles": 246,
-     "bounds": {
-      "min": [
-       4892,
-       -1512,
-       655
-      ],
-      "max": [
-       5344,
-       -688,
-       1797
-      ]
-     }
-    },
-    {
-     "file": "decor/bottles_teal.stl",
-     "color": "#1fa7a0",
-     "finish": "gloss",
-     "triangles": 4320,
-     "bounds": {
-      "min": [
-       5047,
-       -1473,
-       676
-      ],
-      "max": [
-       5223,
-       -927,
-       1580
-      ]
-     }
-    },
-    {
-     "file": "decor/amber.stl",
-     "color": "#e0a02c",
-     "finish": "gloss",
-     "triangles": 5498,
-     "bounds": {
-      "min": [
-       -738,
-       -1473,
-       676
-      ],
-      "max": [
-       5223,
-       3993,
-       3202
-      ]
-     }
-    },
-    {
      "file": "decor/hex_cyan.stl",
      "color": "#38dcff",
      "finish": "emissive",
@@ -1449,35 +1376,17 @@
      "file": "decor/black.stl",
      "color": "#202226",
      "finish": "steel",
-     "triangles": 1698,
+     "triangles": 1524,
      "bounds": {
       "min": [
        -5048,
        -3350,
-       0
+       1219
       ],
       "max": [
        5750,
        4000,
        3074
-      ]
-     }
-    },
-    {
-     "file": "decor/glass.stl",
-     "color": "#a9c3d0",
-     "finish": "glass",
-     "triangles": 30,
-     "bounds": {
-      "min": [
-       4900,
-       -1499,
-       651
-      ],
-      "max": [
-       4905,
-       -901,
-       1609
       ]
      }
     },
@@ -1496,6 +1405,24 @@
        2318,
        3996,
        3144
+      ]
+     }
+    },
+    {
+     "file": "decor/amber.stl",
+     "color": "#e0a02c",
+     "finish": "gloss",
+     "triangles": 1178,
+     "bounds": {
+      "min": [
+       -738,
+       3783,
+       1213
+      ],
+      "max": [
+       2260,
+       3993,
+       3202
       ]
      }
     },
@@ -1627,43 +1554,6 @@
       ]
      }
     ],
-    "vending": {
-     "center": [
-      4902,
-      -1200,
-      1130
-     ],
-     "width": 600,
-     "height": 960,
-     "facing": [
-      -1,
-      0,
-      0
-     ],
-     "sign": {
-      "center": [
-       4904,
-       -1100,
-       1740
-      ],
-      "width": 824,
-      "height": 114
-     },
-     "body": {
-      "x": [
-       4900,
-       5700
-      ],
-      "y": [
-       -1560,
-       -640
-      ],
-      "z": [
-       0,
-       1850
-      ]
-     }
-    },
     "hex": [
      {
       "center": [
@@ -1762,6 +1652,668 @@
      ]
     },
     "shelfTop": 2850
+   }
+  },
+  "vending": {
+   "parts": [
+    {
+     "file": "vending/body.stl",
+     "color": "#eef0ec",
+     "finish": "plastic",
+     "triangles": 2662,
+     "bounds": {
+      "min": [
+       4932,
+       -1600,
+       40
+      ],
+      "max": [
+       5710,
+       -600,
+       1828
+      ]
+     }
+    },
+    {
+     "file": "vending/trim.stl",
+     "color": "#23262c",
+     "finish": "gloss",
+     "triangles": 1334,
+     "bounds": {
+      "min": [
+       4933,
+       -1546,
+       212
+      ],
+      "max": [
+       5024,
+       -654,
+       1798
+      ]
+     }
+    },
+    {
+     "file": "vending/metal.stl",
+     "color": "#c4c8ce",
+     "finish": "metal",
+     "triangles": 2700,
+     "bounds": {
+      "min": [
+       4890,
+       -1538,
+       8
+      ],
+      "max": [
+       5658,
+       -584,
+       1790
+      ]
+     }
+    },
+    {
+     "file": "vending/dark.stl",
+     "color": "#16171b",
+     "finish": "dark",
+     "triangles": 1366,
+     "bounds": {
+      "min": [
+       4924,
+       -1596,
+       0
+      ],
+      "max": [
+       5676,
+       -604,
+       1822
+      ]
+     }
+    },
+    {
+     "file": "vending/rails.stl",
+     "color": "#dfe4e7",
+     "finish": "plastic",
+     "triangles": 132,
+     "bounds": {
+      "min": [
+       4975,
+       -1523,
+       804
+      ],
+      "max": [
+       5168,
+       -677,
+       1425
+      ]
+     }
+    },
+    {
+     "file": "vending/buttons.stl",
+     "color": "#58b4ff",
+     "finish": "emissive",
+     "role": "vend_btn",
+     "triangles": 2202,
+     "bounds": {
+      "min": [
+       4923,
+       -1518,
+       526
+      ],
+      "max": [
+       5022,
+       -696,
+       1386
+      ]
+     }
+    },
+    {
+     "file": "vending/glow.stl",
+     "color": "#eaf6ff",
+     "finish": "emissive",
+     "role": "vending",
+     "triangles": 50,
+     "bounds": {
+      "min": [
+       5170,
+       -1523,
+       795
+      ],
+      "max": [
+       5176,
+       -677,
+       1645
+      ]
+     }
+    },
+    {
+     "file": "vending/sign.stl",
+     "color": "#f4fbff",
+     "finish": "emissive",
+     "role": "vend_sign",
+     "triangles": 60,
+     "bounds": {
+      "min": [
+       4943,
+       -1520,
+       1664
+      ],
+      "max": [
+       4963,
+       -680,
+       1774
+      ]
+     }
+    },
+    {
+     "file": "vending/pane.stl",
+     "color": "#cfe2ea",
+     "finish": "glass",
+     "triangles": 46,
+     "bounds": {
+      "min": [
+       4951,
+       -1523,
+       795
+      ],
+      "max": [
+       4955,
+       -677,
+       1645
+      ]
+     }
+    }
+   ],
+   "anchors": {
+    "sign": {
+     "center": [
+      4943,
+      -1100,
+      1719
+     ],
+     "width": 836,
+     "height": 106,
+     "facing": [
+      -1,
+      0,
+      0
+     ]
+    },
+    "window": {
+     "center": [
+      4951,
+      -1100,
+      1220
+     ],
+     "width": 836,
+     "height": 840,
+     "facing": [
+      -1,
+      0,
+      0
+     ]
+    },
+    "display": {
+     "center": [
+      4936.5,
+      -1418,
+      708
+     ],
+     "width": 166,
+     "height": 36,
+     "facing": [
+      -1,
+      0,
+      0
+     ]
+    },
+    "rails": [
+     {
+      "center": [
+       4997.95,
+       -1100,
+       848.56
+      ],
+      "width": 838,
+      "height": 30,
+      "facing": [
+       -0.90546,
+       0,
+       0.42443000000000003
+      ],
+      "tiltDeg": 25.11
+     },
+     {
+      "center": [
+       5013.95,
+       -1100,
+       1125.56
+      ],
+      "width": 838,
+      "height": 30,
+      "facing": [
+       -0.90546,
+       0,
+       0.42443000000000003
+      ],
+      "tiltDeg": 25.11
+     },
+     {
+      "center": [
+       5029.95,
+       -1100,
+       1402.56
+      ],
+      "width": 838,
+      "height": 30,
+      "facing": [
+       -0.90546,
+       0,
+       0.42443000000000003
+      ],
+      "tiltDeg": 25.11
+     }
+    ],
+    "art": {
+     "center": [
+      4943,
+      -972,
+      609
+     ],
+     "width": 612,
+     "height": 274,
+     "facing": [
+      -1,
+      0,
+      0
+     ],
+     "note": "optional: shallow blank panel above the pick-up, for a poster or price notice"
+    },
+    "drinks": [
+     {
+      "kind": "can_slim",
+      "pos": [
+       5043.5,
+       -715.5,
+       864
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5043.5,
+       -777.14,
+       864
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5043.5,
+       -838.77,
+       864
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5043.5,
+       -900.41,
+       864
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5043.5,
+       -962.05,
+       864
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5050,
+       -1030.18,
+       864
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5050,
+       -1104.82,
+       864
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5050,
+       -1179.45,
+       864
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5050,
+       -1254.09,
+       864
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5050,
+       -1328.73,
+       864
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5050,
+       -1403.36,
+       864
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5050,
+       -1478,
+       864
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5066,
+       -722,
+       1141
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5066,
+       -797.82,
+       1141
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5066,
+       -873.64,
+       1141
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5066,
+       -949.45,
+       1141
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5066,
+       -1025.27,
+       1141
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5066,
+       -1101.09,
+       1141
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5059.5,
+       -1170.41,
+       1141
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5059.5,
+       -1233.23,
+       1141
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5059.5,
+       -1296.05,
+       1141
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5059.5,
+       -1358.86,
+       1141
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5059.5,
+       -1421.68,
+       1141
+      ]
+     },
+     {
+      "kind": "can_slim",
+      "pos": [
+       5059.5,
+       -1484.5,
+       1141
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5082,
+       -722,
+       1418
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5082,
+       -797.6,
+       1418
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5082,
+       -873.2,
+       1418
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5082,
+       -948.8,
+       1418
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5082,
+       -1024.4,
+       1418
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5082,
+       -1100,
+       1418
+      ]
+     },
+     {
+      "kind": "bottle_pet",
+      "pos": [
+       5082,
+       -1175.6,
+       1418
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5082,
+       -1251.2,
+       1418
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5082,
+       -1326.8,
+       1418
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5082,
+       -1402.4,
+       1418
+      ]
+     },
+     {
+      "kind": "can_350",
+      "pos": [
+       5082,
+       -1478,
+       1418
+      ]
+     }
+    ]
+   }
+  },
+  "can_350": {
+   "parts": [
+    {
+     "file": "can_350/body.stl",
+     "color": "#c9ced4",
+     "finish": "metal",
+     "triangles": 656,
+     "bounds": {
+      "min": [
+       -33,
+       -32.8,
+       0
+      ],
+      "max": [
+       33,
+       33,
+       122
+      ]
+     }
+    }
+   ],
+   "anchors": {
+    "label": {
+     "zMin": 14,
+     "zMax": 106,
+     "diameter": 66
+    }
+   }
+  },
+  "can_slim": {
+   "parts": [
+    {
+     "file": "can_slim/body.stl",
+     "color": "#c9ced4",
+     "finish": "metal",
+     "triangles": 680,
+     "bounds": {
+      "min": [
+       -26.5,
+       -26.5,
+       0
+      ],
+      "max": [
+       26.5,
+       26.4,
+       133
+      ]
+     }
+    }
+   ],
+   "anchors": {
+    "label": {
+     "zMin": 13,
+     "zMax": 117,
+     "diameter": 53
+    }
+   }
+  },
+  "bottle_pet": {
+   "parts": [
+    {
+     "file": "bottle_pet/body.stl",
+     "color": "#dcebee",
+     "finish": "gloss",
+     "triangles": 724,
+     "bounds": {
+      "min": [
+       -33,
+       -33,
+       0
+      ],
+      "max": [
+       33,
+       33,
+       196.5
+      ]
+     }
+    },
+    {
+     "file": "bottle_pet/cap.stl",
+     "color": "#f4f4f0",
+     "finish": "plastic",
+     "triangles": 170,
+     "bounds": {
+      "min": [
+       -15,
+       -15,
+       196.5
+      ],
+      "max": [
+       15,
+       15,
+       210
+      ]
+     }
+    }
+   ],
+   "anchors": {
+    "label": {
+     "zMin": 80,
+     "zMax": 150,
+     "diameter": 66
+    }
    }
   }
  },

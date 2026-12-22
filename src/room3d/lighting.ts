@@ -22,8 +22,8 @@ export interface Mood {
 
 export const MOODS: Mood[] = [
   { key: 'neon', label: '霓虹夜', exposure: 1.0, ambient: 0.5, environment: 0.62, groups: { window: 1, shelf: 0.8, lounge: 0.55, neonA: 1, neonB: 1, neonC: 1, hex: 1, desk: 1, vending: 1, led: 1 } },
-  { key: 'loft', label: '暖光', exposure: 1.12, ambient: 1.25, environment: 0.95, groups: { window: 0.5, shelf: 1.9, lounge: 3.4, neonA: 0.5, neonB: 0.4, neonC: 0.5, hex: 0.35, desk: 0.6, vending: 0.7, led: 0.9 } },
-  { key: 'cinema', label: '電影院', exposure: 0.95, ambient: 0.1, environment: 0.2, groups: { window: 0.4, shelf: 0.14, lounge: 0.06, neonA: 0.3, neonB: 0.3, neonC: 0.25, hex: 0.3, desk: 0.3, vending: 0.35, led: 0.55 } },
+  { key: 'loft', label: '暖光', exposure: 1.12, ambient: 1.25, environment: 0.95, groups: { window: 0.5, shelf: 1.9, lounge: 3.4, neonA: 0.5, neonB: 0.4, neonC: 0.5, hex: 0.35, desk: 0.6, vending: 0.9, led: 0.9 } },
+  { key: 'cinema', label: '電影院', exposure: 0.95, ambient: 0.1, environment: 0.2, groups: { window: 0.4, shelf: 0.14, lounge: 0.06, neonA: 0.3, neonB: 0.3, neonC: 0.25, hex: 0.3, desk: 0.3, vending: 0.5, led: 0.55 } },
 ];
 
 /** 發光零件的角色 → 顏色、強度與所屬燈組。 */
@@ -37,7 +37,11 @@ export const EMITTERS: Record<string, { color: string; intensity: number; group:
   media_led: { color: '#ff7a3c', intensity: 2.6, group: 'led' },
   led_strip: { color: '#ffb066', intensity: 2.4, group: 'led' },
   track_lamp: { color: '#ffe2ba', intensity: 5, group: 'shelf' },
-  vending: { color: '#d9f3ff', intensity: 1.5, group: 'vending' },
+  // 燈箱面積大，超過光暈門檻（1.05）會把前面的飲料洗白。
+  vending: { color: '#f3faff', intensity: 0.86, group: 'vending' },
+  vend_sign: { color: '#ffffff', intensity: 1, group: 'vending' },
+  vend_price: { color: '#ffffff', intensity: 0.55, group: 'vending' },
+  vend_btn: { color: '#4cc3ff', intensity: 2.2, group: 'vending' },
   screen: { color: '#ffffff', intensity: 1.5, group: 'desk' },
   marquee: { color: '#ffffff', intensity: 1.7, group: 'neonC' },
   rgb: { color: '#ff3fd0', intensity: 2.6, group: 'desk' },
@@ -106,6 +110,15 @@ export class RoomLighting {
     this.tvLight.target.position.copy(center).addScaledVector(normal, 3);
     this.tvLight.target.position.y -= 0.7;
     this.tvLight.target.updateMatrixWorld();
+    this.tvLight.angle = 1.25;
+  }
+
+  /** 玩掌機時改當閱讀燈：從左上方照著機身，液晶才看得清楚。 */
+  aimLamp(center: THREE.Vector3, normal: THREE.Vector3): void {
+    this.tvLight.position.copy(center).addScaledVector(normal, 0.6).add(new THREE.Vector3(-0.35, 0.5, 0));
+    this.tvLight.target.position.copy(center).add(new THREE.Vector3(0, -0.04, 0));
+    this.tvLight.target.updateMatrixWorld();
+    this.tvLight.angle = 0.42;
   }
 
   /** 登記要接受烘焙光的網格（世界座標）。 */

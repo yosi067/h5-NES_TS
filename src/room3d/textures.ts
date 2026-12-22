@@ -332,28 +332,6 @@ export function marqueeTexture(size: number): THREE.CanvasTexture {
   return toTexture(canvas, true, false);
 }
 
-export function vendingTexture(size: number): THREE.CanvasTexture {
-  const w = Math.round(size * 0.72), h = size;
-  const [canvas, ctx] = makeCanvas(w, h);
-  const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, '#eaf9ff'); g.addColorStop(1, '#9fdcff');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#0c4a86';
-  ctx.fillRect(0, 0, w, h * 0.11);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `900 ${h * 0.078}px ${DISPLAY_FONT}`;
-  ctx.fillText('1UP 涼水', w / 2, h * 0.053);
-  // 飲料瓶是模型本身，這裡只畫背光板與層板的陰影。
-  for (let row = 1; row < 5; row++) {
-    ctx.fillStyle = 'rgba(8,40,80,.16)';
-    ctx.fillRect(0, h * (0.17 + row * 0.166), w, h * 0.012);
-  }
-  return toTexture(canvas, true, false);
-}
-
 /** 書桌螢幕：示波器風格的 8 位元音樂編輯畫面。 */
 export function monitorTexture(size: number): THREE.CanvasTexture {
   const w = size, h = Math.round(size * 0.42);

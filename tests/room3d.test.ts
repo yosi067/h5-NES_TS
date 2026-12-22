@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { SystemKey } from '../src/app/types';
 import { chooseQuality, ResolutionGovernor } from '../src/room3d/quality';
@@ -44,6 +45,34 @@ describe('卡帶牆排列', () => {
     const below = neighbour(zone, 0, 0, -1);
     expect(zone.slots[below].y).toBeLessThan(zone.slots[0].y);
     expect(neighbour(zone, below, 0, 1)).toBe(0);
+  });
+});
+
+describe('編譯後的模型', () => {
+  const models = JSON.parse(readFileSync('public/assets/room3d/models.json', 'utf8'));
+
+  it('電視、街機與兩台掌機都有自己的螢幕，並量出開口深度', () => {
+    for (const id of ['tv', 'arcade', 'gb', 'gg']) {
+      expect(models.anchors[id].screen.w, id).toBeGreaterThan(0);
+      expect(models.anchors[id].screen.depthBehind, id).toBeGreaterThanOrEqual(0);
+    }
+    // 映像管要留空間給弧面玻璃。
+    expect(models.anchors.tv.screen.depthBehind).toBeGreaterThan(0.02);
+  });
+
+  it('掌機的液晶比例與原機相同（10:9），且獨立成組以保留細節', () => {
+    for (const id of ['gb', 'gg']) {
+      expect(models.anchors[id].screen.w / models.anchors[id].screen.h).toBeCloseTo(160 / 144, 1);
+      expect(models.meshes.some((mesh: { name: string }) => mesh.name.startsWith(`static:${id}:`))).toBe(true);
+    }
+  });
+
+  it('販賣機陳列的每種飲料都有模型', () => {
+    const { drinks, sign, rails } = models.anchors.vending;
+    expect(drinks.length).toBeGreaterThanOrEqual(30);
+    for (const drink of drinks) expect(models.props[drink.kind], drink.kind).toBeDefined();
+    expect(sign.width).toBeGreaterThan(sign.height);
+    expect(rails.length).toBeGreaterThan(0);
   });
 });
 

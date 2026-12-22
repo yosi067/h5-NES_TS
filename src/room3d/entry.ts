@@ -122,7 +122,7 @@ function mountLobbyBanner(): void {
   button.id = 'room3d-banner';
   button.type = 'button';
   button.className = 'room3d-banner';
-  button.innerHTML = '<b>走進 3D 收藏室</b><span>從架上拿卡帶，插進主機，在電視上玩</span>';
+  button.innerHTML = '<b>走進 3D 收藏室</b><span>從架上拿卡帶，插進主機，直接開玩</span>';
   button.addEventListener('click', () => { void openRoom3d(); });
   header.insertAdjacentElement('afterend', button);
 }
@@ -134,8 +134,8 @@ function mountReturnButton(): void {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'stage-btn room3d-return';
-    button.title = '回到 3D 電視（F8）';
-    button.innerHTML = '<span class="stage-btn-glyph">▣</span><span class="stage-btn-label">3D 電視</span><kbd>F8</kbd>';
+    button.title = '回到 3D 畫面（F8）';
+    button.innerHTML = '<span class="stage-btn-glyph">▣</span><span class="stage-btn-label">3D 畫面</span><kbd>F8</kbd>';
     button.addEventListener('click', () => { button.blur(); app?.toggleHandheld(); });
     hud.prepend(button);
   }
@@ -148,7 +148,7 @@ function mountToolsToggle(): void {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'stage-action room3d-toggle';
-  button.innerHTML = '<span class="room3d-when-tv">切換成掌機模式</span><span class="room3d-when-handheld">回到 3D 電視</span>';
+  button.innerHTML = '<span class="room3d-when-tv">切換成掌機模式</span><span class="room3d-when-handheld">回到 3D 畫面</span>';
   button.addEventListener('click', () => {
     document.querySelector<HTMLButtonElement>('.mobile-tools-head-actions [aria-label="關閉功能選單"]')?.click();
     app?.toggleHandheld();

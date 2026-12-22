@@ -165,6 +165,10 @@ function copyRomsPlugin() {
 
 // 在開發模式下正確處理 Vite 不認識的 ROM 二進位請求。
 // (Vite 不認識這些副檔名，會誤觸 SPA fallback 回傳 index.html)
+// 所有遊戲檔都要列在這裡：Vite 的靜態檔案服務不會還原檔名裡的 %2B（+），
+// 漏掉的副檔名只要檔名帶「+」就會拿到網頁而不是遊戲。
+const ROM_FILE = /\.(nes|gb|gbc|gg|sms|smc|sfc|fig|md|gen|smd|z64|n64|v64|zip)$/;
+
 function serveRomBinaryPlugin() {
   return {
     name: 'serve-rom-binary',
@@ -172,7 +176,7 @@ function serveRomBinaryPlugin() {
       server.middlewares.use((req: any, res: any, next: any) => {
         const url = decodeURIComponent(req.url || '');
         const lower = url.toLowerCase();
-        if (lower.startsWith('/roms/') && (lower.endsWith('.smc') || lower.endsWith('.sfc') || lower.endsWith('.fig') || lower.endsWith('.z64') || lower.endsWith('.n64') || lower.endsWith('.v64') || lower.endsWith('.zip'))) {
+        if (lower.startsWith('/roms/') && ROM_FILE.test(lower)) {
           const filePath = resolve(__dirname, url.slice(1)); // 去掉開頭的 /
           if (existsSync(filePath)) {
             const data = readFileSync(filePath);

@@ -6,17 +6,26 @@ import * as THREE from 'three';
 import type { SystemKey } from '../app/types';
 import { EMITTERS, type Mood, RoomLighting } from './lighting';
 import { createFinishes } from './materials';
-import { addFacingUv, addWorldUv, type ModelAnchors, type RoomMesh, type RoomModels } from './models';
+import { displayTexture, Drinks, priceTexture, signTexture } from './drinks';
+import { addHandheldPrints } from './handheld-prints';
+import { addFacingUv, addWorldUv, type FacingAnchor, type ModelAnchors, type RoomMesh, type RoomModels, type Vec3 } from './models';
 import { CART_MODEL } from './cartridges';
 import type { QualityProfile } from './quality';
 import { FloorReflection } from './reflection';
-import { CrtScreen } from './screen';
-import { cityTexture, MARQUEE_COUNT, marqueeTexture, monitorTexture, POSTER_COUNT, posterTexture, vendingTexture } from './textures';
+import { CrtScreen, type LcdLook } from './screen';
+import { cityTexture, MARQUEE_COUNT, marqueeTexture, monitorTexture, POSTER_COUNT, posterTexture } from './textures';
 
 export interface Pickable { system: SystemKey | null; id: string; box: THREE.Box3 }
 
 /** 電視光的基準強度；凍結與即時兩種畫法共用。 */
 export const TV_LIGHT = 8;
+/** 玩掌機時的閱讀燈。 */
+export const LAMP_LIGHT = 2.2;
+
+const LCD: Record<string, LcdLook> = {
+  gb: { panel: '#8d9a63', ink: '#1f2a16', back: '#8d9a63' },
+  gg: { panel: '#1b2027', ink: '#8fe3ff', back: '#0a1024' },
+};
 
 type Facing = 'z' | '-x' | 'x';
 
@@ -45,6 +54,8 @@ export class RoomScene {
   readonly anchors: Record<string, ModelAnchors>;
   readonly tv: CrtScreen;
   readonly arcade: CrtScreen | null;
+  /** 掌機自己的液晶螢幕。 */
+  readonly handhelds = new Map<string, CrtScreen>();
   readonly screens: CrtScreen[] = [];
   readonly pickables: Pickable[] = [];
   readonly reflection: FloorReflection | null;
@@ -57,6 +68,7 @@ export class RoomScene {
   private readonly blank: THREE.WebGLRenderTarget;
   private environment: THREE.WebGLRenderTarget | THREE.WebGLCubeRenderTarget | null = null;
   private readonly city: THREE.MeshBasicMaterial;
+  private drinks: Drinks | null = null;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, models: RoomModels, private readonly quality: QualityProfile) {
     this.anchors = models.anchors;
@@ -87,6 +99,14 @@ export class RoomScene {
       screen.setOsd('INSERT COIN', id === 'arcade_b' ? '1 PLAYER  /  2 PLAYERS' : 'CREDIT 00');
     }
     this.lighting.aimTv(this.tv.center, this.tv.normal);
+    // 掌機放在最後：近看時會疊在電視前面。
+    for (const [id, look] of Object.entries(LCD)) {
+      if (!this.anchors[id]?.screen) continue;
+      this.handhelds.set(id, this.addScreen(this.anchors[id], look));
+      const prints = addHandheldPrints(id, this.anchors[id]);
+      if (prints) { this.textures.set(`prints:${id}`, prints.material.map!); this.scene.add(prints); }
+    }
+    this.stockVending(models);
     ['arcade', 'arcade_b', 'arcade_c'].forEach((id, row) => this.addMarquee(this.anchors[id], row));
 
     for (const [system, id] of Object.entries(CART_MODEL)) {
@@ -106,8 +126,38 @@ export class RoomScene {
     }
   }
 
-  private addScreen(anchor: ModelAnchors): CrtScreen {
-    const screen = new CrtScreen(anchor);
+  /** 遊戲要顯示在哪個螢幕：街機在機台、掌機在自己身上，其餘用電視。 */
+  screenOf(console: string): CrtScreen {
+    return (console === 'arcade' ? this.arcade : this.handhelds.get(console)) ?? this.tv;
+  }
+
+  /** 販賣機：招牌、價格條、金額顯示與陳列的飲料。 */
+  private stockVending(models: RoomModels): void {
+    const anchor = this.anchors.vending as { sign?: FacingAnchor; display?: FacingAnchor; window?: FacingAnchor; rails?: FacingAnchor[]; drinks?: Array<{ kind: string; pos: Vec3 }> } | undefined;
+    if (!anchor) return;
+    const size = this.quality.textureSize;
+    const picture = (plane: FacingAnchor | undefined, key: string, role: string, create: (ratio: number) => THREE.Texture) => {
+      if (!plane) return;
+      const material = new THREE.MeshBasicMaterial({ map: this.picture(key, () => create(plane.width / plane.height)) });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(plane.width, plane.height), material);
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.set(-THREE.MathUtils.degToRad(plane.tiltDeg ?? 0), Math.atan2(plane.facing[0], plane.facing[2]), 0);
+      mesh.position.set(...plane.center);
+      mesh.updateMatrixWorld();
+      mesh.position.addScaledVector(new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld), 0.0015);
+      this.emitters.push({ material, role, tint: null });
+      this.scene.add(mesh);
+    };
+    picture(anchor.sign, 'vend-sign', 'vend_sign', (ratio) => signTexture(size, ratio));
+    picture(anchor.display, 'vend-display', 'vend_sign', () => displayTexture());
+    anchor.rails?.forEach((rail) => picture(rail, 'vend-price', 'vend_price', (ratio) => priceTexture(size, ratio)));
+    const facing = anchor.window?.facing ?? [-1, 0, 0];
+    this.drinks = new Drinks(models.props, anchor.drinks ?? [], Math.atan2(facing[0], facing[2]), size >= 1024 ? 256 : 160);
+    for (const mesh of this.drinks.meshes) this.scene.add(mesh);
+  }
+
+  private addScreen(anchor: ModelAnchors, lcd: LcdLook | null = null): CrtScreen {
+    const screen = new CrtScreen(anchor, lcd);
     this.screens.push(screen);
     this.scene.add(screen.mesh);
     return screen;
@@ -164,13 +214,12 @@ export class RoomScene {
       return new THREE.Mesh(geometry, material);
     }
 
-    const emitter = /vending/.test(role) ? 'vending' : /marquee/.test(role) ? 'marquee' : /screen/.test(role) ? 'screen'
-      : EMITTERS[role] ? role : /^(neon_[abc]|hex|bulb|rgb|shelf_led|media_led|track_lamp)/.exec(role)?.[1] ?? (finish === 'emissive' ? 'led_strip' : '');
+    const emitter = EMITTERS[role] ? role : /marquee/.test(role) ? 'marquee' : /screen/.test(role) ? 'screen'
+      : /^(neon_[abc]|hex|bulb|rgb|shelf_led|media_led|track_lamp)/.exec(role)?.[1] ?? (finish === 'emissive' ? 'led_strip' : '');
     if (emitter) {
       const material = new THREE.MeshBasicMaterial();
-      if (emitter === 'vending' || emitter === 'screen' || emitter === 'marquee') {
+      if (emitter === 'screen' || emitter === 'marquee') {
         addFacingUv(geometry, facingOf(geometry));
-        if (emitter === 'vending') material.map = this.picture('vending', () => vendingTexture(size));
         if (emitter === 'screen') material.map = this.picture('monitor', () => monitorTexture(size));
         if (emitter === 'marquee') {
           const row = source.owner === 'arcade_b' ? 1 : source.owner === 'arcade_c' ? 2 : 0;
@@ -202,6 +251,8 @@ export class RoomScene {
       material.color.set(tint ?? emitter.color).multiplyScalar(Math.max(0.05, emitter.intensity * mood.groups[emitter.group]));
     }
     this.city.color.setScalar(0.35 + 1.25 * mood.groups.window);
+    this.drinks?.setGlow(mood.groups.vending);
+    for (const screen of this.handhelds.values()) screen.setAmbient(Math.min(1, 0.22 + mood.ambient * 0.35));
     this.renderer.shadowMap.needsUpdate = true;
 
     // 反射環境直接取自房間本身，金屬和塑膠上看得到真正的霓虹。
@@ -224,7 +275,8 @@ export class RoomScene {
   }
 
   setLed(id: string, on: boolean): void {
-    this.leds.get(id)?.color.set(on ? '#ff2a18' : '#2a0705').multiplyScalar(on ? 6 : 1);
+    // 掌機會貼近看，電源燈太亮會把旁邊的畫面染紅。
+    this.leds.get(id)?.color.set(on ? '#ff2a18' : '#2a0705').multiplyScalar(!on ? 1 : this.handhelds.has(id) ? 2.2 : 6);
   }
 
   dispose(): void {
@@ -240,6 +292,7 @@ export class RoomScene {
     }
     for (const texture of this.textures.values()) texture.dispose();
     for (const screen of this.screens) screen.dispose();
+    this.drinks?.dispose();
     this.reflection?.dispose();
     this.environment?.dispose();
     this.blank.dispose();

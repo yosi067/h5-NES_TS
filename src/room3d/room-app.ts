@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { lobbyPrefs } from '../app/preferences';
 import { runtime } from '../app/runtime';
+import { isNativeCoreActive } from '../backends/active';
 import type { RomInfo, SystemKey } from '../app/types';
 import { MACHINES, LOBBY_MARIO_ROM_FILE, detectRomSystem, getRomCoverUrl, getRomDisplayName } from '../catalog/machines';
 import { getRomMagazineMeta } from '../data/rom-metadata';
@@ -25,7 +26,7 @@ import { MOODS } from './lighting';
 import { loadRoomModels, type RoomModels } from './models';
 import { Pipeline } from './pipeline';
 import { chooseQuality, QUALITY, type QualityProfile, type QualityTier, ResolutionGovernor } from './quality';
-import { type Pickable, RoomScene, TV_LIGHT } from './room-scene';
+import { type Pickable, LAMP_LIGHT, RoomScene, TV_LIGHT } from './room-scene';
 import type { CrtScreen } from './screen';
 import { sfx } from './sfx';
 import { layoutShelf, neighbour, SHELF, type ShelfZone, slotAt } from './shelf-layout';
@@ -337,6 +338,7 @@ export class RoomApp {
   }
 
   private playPose(): Pose {
+    if (this.onHandheld) return this.handheldPose();
     const { center, normal, width, height } = this.active;
     const fov = 34;
     const fill = this.root.classList.contains('is-docked') ? [0.99, 0.9, 0.7][this.viewIndex] : [0.95, 0.72, 0.4][this.viewIndex];
@@ -347,6 +349,29 @@ export class RoomApp {
     position.z = Math.min(position.z, 3.8);
     position.x = Math.max(position.x, -5.4);
     return { position, target: center.clone(), fov };
+  }
+
+  /** 遊戲顯示在掌機自己的螢幕上。 */
+  private get onHandheld(): boolean { return this.active.kind === 'lcd'; }
+
+  /** 玩掌機的視角：只看螢幕、拿在手上的距離、整台放在桌上。 */
+  private handheldPose(): Pose {
+    const { center, normal, width, height } = this.active;
+    const fov = 30;
+    const box = this.room.anchors[this.console]?.box;
+    const docked = this.root.classList.contains('is-docked');
+    if (this.viewIndex === 2 && box) {
+      const w = box.max[0] - box.min[0], h = box.max[1] - box.min[1];
+      const target = new THREE.Vector3((box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, center.z);
+      const position = target.clone().addScaledVector(normal, fitDistance(w * 1.16, h * 1.16, fov, this.aspect));
+      return { position, target, fov };
+    }
+    const fill = (docked ? [0.97, 0.8] : [0.93, 0.6])[Math.min(1, this.viewIndex)];
+    const target = center.clone();
+    const distance = fitDistance(width / fill, height / fill, fov, this.aspect);
+    // 標準距離往下帶一點，看得到十字鍵與按鈕。
+    if (this.viewIndex === 1 && !docked) target.y -= height * 0.16;
+    return { position: target.clone().addScaledVector(normal, distance), target, fov };
   }
 
   private consolePose(at: THREE.Vector3): Pose {
@@ -610,8 +635,11 @@ export class RoomApp {
 
   private powerOn(): void {
     this.room.setLed(this.console, true);
-    this.active = this.console === 'arcade' && this.room.arcade ? this.room.arcade : this.room.tv;
-    this.room.lighting.aimTv(this.active.center, this.active.normal);
+    this.active = this.room.screenOf(this.console);
+    // 掌機的液晶不會照亮房間，改開一盞閱讀燈。
+    if (this.onHandheld) this.room.lighting.aimLamp(this.active.center, this.active.normal);
+    else this.room.lighting.aimTv(this.active.center, this.active.normal);
+    if (this.active !== this.room.tv) { this.room.tv.setOsd(''); this.room.tv.setPower(false); }
     this.active.setSource(null, 4 / 3);
     this.active.setSignal(false, true);
     this.active.setPower(false, true);
@@ -648,7 +676,8 @@ export class RoomApp {
     if (direct) {
       this.flow++;
       this.discardHero();
-      this.console = document.body.classList.contains('arcade-mode') ? 'arcade' : '';
+      const core = isNativeCoreActive() ? runtime.nes?.getCoreType() : null;
+      this.console = document.body.classList.contains('arcade-mode') ? 'arcade' : core === 'gb' || core === 'gg' ? core : '';
       this.powerOn();
     }
     this.state = 'play';
@@ -662,7 +691,7 @@ export class RoomApp {
     if (direct) void this.rig.goTo(this.playPose(), this.seconds(1.4));
     this.applyHandheld();
     this.options.onPlay();
-    if (!this.handheld) this.hud.showHint(this.touch ? '點一下電視會出現控制列' : 'F8 切換掌機模式，M 開選單，Esc 退出卡帶', 6);
+    if (!this.handheld) this.hud.showHint(this.touch ? '點一下畫面會出現控制列' : 'F8 切換掌機模式，M 開選單，Esc 退出卡帶', 6);
   }
 
   toggleHandheld(): void {
@@ -693,7 +722,7 @@ export class RoomApp {
   private cycleView(): void {
     this.viewIndex = (this.viewIndex + 1) % 3;
     this.write(VIEW_KEY, String(this.viewIndex));
-    this.hud.showHint(['貼近電視', '標準距離', '坐在沙發上'][this.viewIndex], 1.6);
+    this.hud.showHint((this.onHandheld ? ['只看螢幕', '拿在手上', '放在桌上'] : ['貼近電視', '標準距離', '坐在沙發上'])[this.viewIndex], 1.6);
     void this.rig.goTo(this.playPose(), this.seconds(0.9));
   }
 
@@ -889,14 +918,21 @@ export class RoomApp {
     if (!this.pipeline.frozen && this.stillFor > 0.25) {
       this.pipeline.freeze(scene, this.rig.camera, {
         active: this.active,
-        setTvLight: (on) => { lighting.tvLight.color.setRGB(1, 1, 1); lighting.tvLight.intensity = on ? TV_LIGHT : 0; },
+        setTvLight: (on) => {
+          if (this.onHandheld) { this.lamp(); return; }
+          lighting.tvLight.color.setRGB(1, 1, 1);
+          lighting.tvLight.intensity = on ? TV_LIGHT : 0;
+        },
       });
     }
     if (this.pipeline.frozen) {
-      this.pipeline.renderFrozen(this.rig.camera, this.active, glow, time);
+      this.pipeline.renderFrozen(this.rig.camera, this.active, this.onHandheld ? 0 : glow, time);
     } else {
-      lighting.tvLight.color.copy(this.tone);
-      lighting.tvLight.intensity = TV_LIGHT * glow;
+      if (this.onHandheld) this.lamp();
+      else {
+        lighting.tvLight.color.copy(this.tone);
+        lighting.tvLight.intensity = TV_LIGHT * glow;
+      }
       this.pipeline.renderLive(scene, this.rig.camera, time);
     }
 
@@ -909,6 +945,12 @@ export class RoomApp {
       this.stats = { ...this.stats, frames: 0, frozen: 0, since: now };
     }
     if (!resting && !document.hidden && this.governor.sample(gap) !== null) this.resize();
+  }
+
+  private lamp(): void {
+    const { tvLight } = this.room.lighting;
+    tvLight.color.set('#ffe6c4');
+    tvLight.intensity = LAMP_LIGHT * this.active.power;
   }
 
   private setMood(index: number, silent = false): void {

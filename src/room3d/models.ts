@@ -16,7 +16,10 @@ interface EncodedMesh {
   extent: number;
 }
 
-export interface PlaneAnchor { center: Vec3; w: number; h: number; tiltDeg?: number; cornerRadius?: number }
+export interface PlaneAnchor { center: Vec3; w: number; h: number; tiltDeg?: number; cornerRadius?: number; depthBehind?: number }
+
+export interface FacingAnchor { center: Vec3; width: number; height: number; facing: Vec3; tiltDeg?: number }
+export interface PrintAnchor { id: string; center: Vec3; tiltDeg?: number; spinDeg?: number }
 
 export interface ModelAnchors {
   slot?: { pos: Vec3; tiltDeg?: number; maxLift?: number };
@@ -24,6 +27,8 @@ export interface ModelAnchors {
   screen?: PlaneAnchor;
   marquee?: PlaneAnchor;
   label?: PlaneAnchor;
+  lens?: PlaneAnchor;
+  prints?: PrintAnchor[];
   rotY?: number;
   scale?: number;
   box?: { min: Vec3; max: Vec3 };
@@ -34,6 +39,7 @@ interface ModelsJson {
   version: number;
   meshes: Array<EncodedMesh & { name: string; role?: string; owner?: string; finish: string; color?: Vec3 }>;
   carts: Record<string, EncodedMesh & { box: { min: Vec3; max: Vec3; size: Vec3 }; anchors: ModelAnchors }>;
+  props?: Record<string, EncodedMesh & { box: { min: Vec3; max: Vec3; size: Vec3 }; anchors: ModelAnchors }>;
   anchors: Record<string, ModelAnchors>;
 }
 
@@ -54,9 +60,13 @@ export interface CartModel {
   label: PlaneAnchor;
 }
 
+/** 重複擺放的小物（飲料）：以自己的原點為準。 */
+export interface PropModel { geometry: THREE.BufferGeometry; size: Vec3; min: Vec3; anchors: ModelAnchors }
+
 export interface RoomModels {
   meshes: RoomMesh[];
   carts: Record<string, CartModel>;
+  props: Record<string, PropModel>;
   anchors: Record<string, ModelAnchors>;
 }
 
@@ -152,6 +162,8 @@ export async function loadRoomModels(onProgress?: (ratio: number) => void): Prom
   for (const [id, cart] of Object.entries(json.carts)) {
     carts[id] = { geometry: decode(bin, cart), size: cart.box.size, min: cart.box.min, label: cart.anchors.label! };
   }
+  const props: Record<string, PropModel> = {};
+  for (const [id, prop] of Object.entries(json.props ?? {})) props[id] = { geometry: decode(bin, prop), size: prop.box.size, min: prop.box.min, anchors: prop.anchors };
   onProgress?.(1);
-  return { meshes, carts, anchors: json.anchors };
+  return { meshes, carts, props, anchors: json.anchors };
 }
