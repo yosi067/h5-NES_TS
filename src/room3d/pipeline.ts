@@ -4,13 +4,19 @@
  * - live：房間即時渲染 → 光暈 → 色調映射 → 疊上映像管畫面。
  * - frozen：玩遊戲時鏡頭不動，房間只算一次並存成兩張圖（「電視關」與「電視光造成的增量」），
  *   之後每一幀只做一次全螢幕合成加上電視畫面，效能幾乎全留給模擬器，
- *   而房間仍會隨遊戲畫面的顏色即時變亮變暗。
+ *   而房間仍會隨遊戲畫面的顏色緩緩變化（顏色先經過平滑，不會跟著閃爍）。
  */
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { QualityProfile } from './quality';
-import type { CrtScreen } from './screen';
+import type { ScreenMode } from './screen';
+
+/** 疊在成品上的螢幕：電視、街機、掌機與書桌上的電腦螢幕。 */
+export interface OverlayScreen {
+  readonly mesh: THREE.Mesh;
+  setMode(mode: ScreenMode, mask?: THREE.Texture, width?: number, height?: number): void;
+}
 
 const quadVertex = /* glsl */`
 varying vec2 vUv;
@@ -19,11 +25,8 @@ void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }`;
 const finalFragment = /* glsl */`
 uniform sampler2D tBase;
 uniform sampler2D tGlow;
-uniform sampler2D tGame;
-uniform vec4 uScreenRect;
-uniform float uGlow;
+uniform vec3 uTint;
 uniform float uExposure;
-uniform float uTime;
 uniform float uVignette;
 uniform float uFade;
 varying vec2 vUv;
@@ -40,17 +43,13 @@ float hash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 
 
 void main() {
   vec3 color = texture2D( tBase, vUv ).rgb;
-  if ( uGlow > 0.0 ) {
-    vec2 at = clamp( ( vUv - uScreenRect.xy ) / max( uScreenRect.zw, vec2( 1e-3 ) ), 0.12, 0.88 );
-    vec3 tint = textureLod( tGame, at, 6.0 ).rgb * 0.55 + textureLod( tGame, vec2( 0.5 ), 12.0 ).rgb * 0.45;
-    tint = pow( tint, vec3( 2.0 ) );
-    color += texture2D( tGlow, vUv ).rgb * tint * uGlow;
-  }
+  color += texture2D( tGlow, vUv ).rgb * uTint;
   color = aces( color * uExposure * 1.55 );
   color = mix( color * 12.92, 1.055 * pow( color, vec3( 1.0 / 2.4 ) ) - 0.055, step( 0.0031308, color ) );
   vec2 c = vUv - 0.5;
   color *= 1.0 - uVignette * smoothstep( 0.32, 0.86, length( c * vec2( 1.12, 1.0 ) ) );
-  color += ( hash( vUv * 917.0 + uTime ) - 0.5 ) * 0.018;
+  // 固定的細微顆粒，只用來消除漸層色階；不隨時間變化，畫面才不會跳動。
+  color += ( hash( vUv * 917.0 ) - 0.5 ) * 0.01;
   gl_FragColor = vec4( color * uFade, 1.0 );
 }`;
 
@@ -63,13 +62,6 @@ void main() {
   vec4 color = texture2D( tBase, vUv );
   gl_FragColor = vec4( max( color.rgb - texture2D( tSub, vUv ).rgb * uSub, vec3( 0.0 ) ), color.a );
 }`;
-
-export interface FreezeHooks {
-  /** 電視光開或關（白色、固定強度）。 */
-  setTvLight(on: boolean): void;
-  /** 打在房間上的光來自哪一台螢幕。 */
-  active: CrtScreen;
-}
 
 export class Pipeline {
   frozen = false;
@@ -88,11 +80,12 @@ export class Pipeline {
   private base: THREE.WebGLRenderTarget | null = null;
   private glow: THREE.WebGLRenderTarget | null = null;
   private mask: THREE.WebGLRenderTarget | null = null;
+  private glowing = false;
   private readonly overlay = new THREE.Scene();
   /** 每次重畫房間之前要先做的事（地板倒影）。 */
   beforeScene: ((scene: THREE.Scene, camera: THREE.PerspectiveCamera) => void) | null = null;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, quality: QualityProfile, private readonly screens: CrtScreen[]) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, quality: QualityProfile, private readonly screens: OverlayScreen[]) {
     renderer.autoClear = true;
     this.black.needsUpdate = true;
     this.scene = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: quality.samples });
@@ -107,15 +100,20 @@ export class Pipeline {
     this.finalMaterial = new THREE.ShaderMaterial({
       vertexShader: quadVertex, fragmentShader: finalFragment, depthTest: false, depthWrite: false,
       uniforms: {
-        tBase: { value: null }, tGlow: { value: this.black }, tGame: { value: this.black },
-        uScreenRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uGlow: { value: 0 }, uExposure: { value: 1 },
-        uTime: { value: 0 }, uVignette: { value: 0.4 }, uFade: { value: 1 },
+        tBase: { value: null }, tGlow: { value: this.black }, uTint: { value: new THREE.Color(0, 0, 0) },
+        uExposure: { value: 1 }, uVignette: { value: 0.4 }, uFade: { value: 1 },
       },
     });
     this.copyMaterial = new THREE.ShaderMaterial({
       vertexShader: quadVertex, fragmentShader: copyFragment, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
       uniforms: { tBase: { value: null }, tSub: { value: this.black }, uSub: { value: 0 } },
     });
+  }
+
+  setBloom([strength, threshold]: [number, number]): void {
+    if (!this.bloom) return;
+    this.bloom.strength = strength;
+    this.bloom.threshold = threshold;
   }
 
   setSize(cssWidth: number, cssHeight: number, pixelRatio: number): void {
@@ -140,10 +138,9 @@ export class Pipeline {
     this.bloom?.render(this.renderer, this.scene, this.scene, 0, false);
   }
 
-  private present(time: number): void {
+  private present(): void {
     const u = this.finalMaterial.uniforms;
     u.uExposure.value = this.exposure;
-    u.uTime.value = time % 10;
     u.uVignette.value = this.vignette;
     u.uFade.value = this.fade;
     this.quad.material = this.finalMaterial;
@@ -173,13 +170,13 @@ export class Pipeline {
     await ready;
   }
 
-  renderLive(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number): void {
+  renderLive(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     this.renderScene(scene, camera);
     this.applyBloom();
     const u = this.finalMaterial.uniforms;
     u.tBase.value = this.scene.texture;
-    u.uGlow.value = 0;
-    this.present(time);
+    u.uTint.value.setRGB(0, 0, 0);
+    this.present();
     this.drawScreens(camera, this.scene.texture);
   }
 
@@ -193,43 +190,39 @@ export class Pipeline {
     this.quad.render(this.renderer);
   }
 
-  /** 把目前鏡頭的房間存成圖；之後只要呼叫 renderFrozen。 */
-  freeze(scene: THREE.Scene, camera: THREE.PerspectiveCamera, hooks: FreezeHooks): void {
+  /**
+   * 把目前鏡頭的房間存成圖；之後只要呼叫 renderFrozen。
+   * setTvLight：遊戲中電視光會變化，要另外存一張；沒給就照現在的光整張存起來。
+   */
+  freeze(scene: THREE.Scene, camera: THREE.PerspectiveCamera, setTvLight: ((on: boolean) => void) | null): void {
     const make = (type: THREE.TextureDataType) => new THREE.WebGLRenderTarget(this.width, this.height, { type, depthBuffer: false });
     this.base ??= make(THREE.HalfFloatType);
     this.glow ??= make(THREE.HalfFloatType);
     this.mask ??= make(THREE.UnsignedByteType);
     for (const target of [this.base, this.glow, this.mask]) target.setSize(this.width, this.height);
+    this.glowing = Boolean(setTvLight);
 
-    hooks.setTvLight(false);
+    setTvLight?.(false);
     this.renderScene(scene, camera);
     this.copyTo(this.mask, null);
     this.applyBloom();
     this.copyTo(this.base, null);
-    hooks.setTvLight(true);
+    this.frozen = true;
+    if (!setTvLight) return;
+    setTvLight(true);
     this.renderScene(scene, camera);
     this.applyBloom();
     this.copyTo(this.glow, this.base.texture);
-
-    const box = new THREE.Box3().setFromObject(hooks.active.mesh);
-    const min = new THREE.Vector2(1, 1), max = new THREE.Vector2(0, 0);
-    for (let i = 0; i < 8; i++) {
-      const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera);
-      min.min(new THREE.Vector2(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5));
-      max.max(new THREE.Vector2(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5));
-    }
-    this.finalMaterial.uniforms.uScreenRect.value.set(min.x, min.y, max.x - min.x, max.y - min.y);
-    this.frozen = true;
   }
 
-  renderFrozen(camera: THREE.Camera, screen: CrtScreen, glow: number, time: number): void {
+  /** @param tint 螢幕打在房間上的光色（已平滑）。 */
+  renderFrozen(camera: THREE.Camera, tint: THREE.Color): void {
     if (!this.base || !this.glow || !this.mask) return;
     const u = this.finalMaterial.uniforms;
     u.tBase.value = this.base.texture;
-    u.tGlow.value = this.glow.texture;
-    u.tGame.value = screen.gameTexture;
-    u.uGlow.value = glow;
-    this.present(time);
+    u.tGlow.value = this.glowing ? this.glow.texture : this.black;
+    u.uTint.value.copy(tint);
+    this.present();
 
     this.drawScreens(camera, this.mask.texture);
   }

@@ -1,34 +1,16 @@
 /**
  * 3D 收藏室的入口。這個檔案會進主程式，所以保持很小；Three.js 與模型只在真的要用時才下載。
  *
- * - 電腦：預設開啟 3D，可隨時回到雜誌大廳
- * - 手機／平板：預設雜誌大廳，首頁提供進入按鈕
- * - 網址 ?lobby=3d 或 ?lobby=classic 可強制指定
+ * 打開網頁一律是雜誌大廳，點了首頁的入口才開始載入 3D。
+ * 網址加上 ?lobby=3d 可以直接進房間（自己加的書籤用）。
  */
+import { pageAssetUrl } from './asset-url';
 import { setLobbyCrtPreviewPacer } from '../lobby/crt-preview';
 import { showToast } from '../ui/dialogs';
 import type { RoomApp } from './room-app';
 
-const MODE_KEY = 'h5emu.lobby-mode.v1';
-type LobbyMode = '3d' | 'classic';
-
 let app: RoomApp | null = null;
 let opening = false;
-
-function readMode(): LobbyMode | null {
-  const query = new URLSearchParams(window.location.search).get('lobby');
-  if (query === '3d' || query === 'classic') return query;
-  try {
-    const saved = window.localStorage.getItem(MODE_KEY);
-    return saved === '3d' || saved === 'classic' ? saved : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveMode(mode: LobbyMode): void {
-  try { window.localStorage.setItem(MODE_KEY, mode); } catch { /* 無法保存時只影響下次預設 */ }
-}
 
 function supportsRoom(): boolean {
   try {
@@ -73,13 +55,13 @@ function showCurtain(): { progress(ratio: number, text: string): void; lift(): v
 }
 
 function exitToClassic(broken = false): void {
-  if (!broken) saveMode('classic');
   if (!app) return;
   app.classicSelected = true;
   app.suspend();
   if (!broken) return;
   app.dispose();
   app = null;
+  document.body.classList.remove('room3d-ready');
 }
 
 export async function openRoom3d(): Promise<void> {
@@ -87,7 +69,6 @@ export async function openRoom3d(): Promise<void> {
   if (app) {
     app.classicSelected = false;
     app.start();
-    saveMode('3d');
     return;
   }
   opening = true;
@@ -97,9 +78,10 @@ export async function openRoom3d(): Promise<void> {
   setLobbyCrtPreviewPacer(() => {});
   try {
     const { RoomApp: Room } = await import('./room-app');
-    app = await Room.create({ onProgress: curtain.progress, onExit: exitToClassic, onPlay: mountToolsToggle });
+    app = await Room.create({ onProgress: curtain.progress, onExit: exitToClassic, onPlay: mountToolsToggle, onReturn: () => { void openRoom3d(); } });
     app.start();
-    saveMode('3d');
+    document.body.classList.add('room3d-ready');
+    mountToolsToggle();
     if (import.meta.env.DEV) (window as unknown as { room3d: RoomApp }).room3d = app;
   } catch (error) {
     console.error('3D 收藏室啟動失敗:', error);
@@ -107,7 +89,7 @@ export async function openRoom3d(): Promise<void> {
     document.body.classList.remove('room3d-live');
     app = null;
     setLobbyCrtPreviewPacer(null);
-    showToast('3D 收藏室無法啟動，已改用雜誌大廳');
+    showToast('3D 收藏室無法啟動，請繼續使用雜誌大廳');
   } finally {
     curtain.lift();
     opening = false;
@@ -122,9 +104,16 @@ function mountLobbyBanner(): void {
   button.id = 'room3d-banner';
   button.type = 'button';
   button.className = 'room3d-banner';
-  button.innerHTML = '<b>走進 3D 收藏室</b><span>從架上拿卡帶，插進主機，直接開玩</span>';
+  button.innerHTML = '<span class="room3d-banner-copy"><b>走進 3D 收藏室</b><span>從架上拿卡帶，插進主機，直接開玩</span></span><span class="room3d-banner-go">進入房間</span>';
+  button.style.setProperty('--room3d-photo', `url("${pageAssetUrl('assets/room3d/banner.webp')}")`);
   button.addEventListener('click', () => { void openRoom3d(); });
   header.insertAdjacentElement('afterend', button);
+}
+
+/** 在 3D 與掌機畫面之間切換；從雜誌大廳開的遊戲也可以換到房間裡繼續玩。 */
+function switchView(): void {
+  if (!app) return;
+  if (app.classicSelected) void openRoom3d(); else app.toggleHandheld();
 }
 
 /** 桌機掌機模式中「回到 3D 電視」的按鈕：放在既有工具列最前面，其他按鈕位置不變。 */
@@ -136,7 +125,7 @@ function mountReturnButton(): void {
     button.className = 'stage-btn room3d-return';
     button.title = '回到 3D 畫面（F8）';
     button.innerHTML = '<span class="stage-btn-glyph">▣</span><span class="stage-btn-label">3D 畫面</span><kbd>F8</kbd>';
-    button.addEventListener('click', () => { button.blur(); app?.toggleHandheld(); });
+    button.addEventListener('click', () => { button.blur(); switchView(); });
     hud.prepend(button);
   }
 }
@@ -151,7 +140,7 @@ function mountToolsToggle(): void {
   button.innerHTML = '<span class="room3d-when-tv">切換成掌機模式</span><span class="room3d-when-handheld">回到 3D 畫面</span>';
   button.addEventListener('click', () => {
     document.querySelector<HTMLButtonElement>('.mobile-tools-head-actions [aria-label="關閉功能選單"]')?.click();
-    app?.toggleHandheld();
+    switchView();
   });
   body.prepend(button);
 }
@@ -160,7 +149,5 @@ export function setupRoom3dEntry(): void {
   if (!supportsRoom()) return;
   mountLobbyBanner();
   mountReturnButton();
-  const touch = !document.body.classList.contains('desktop-ui');
-  const mode = readMode() ?? (touch ? 'classic' : '3d');
-  if (mode === '3d') void openRoom3d();
+  if (new URLSearchParams(window.location.search).get('lobby') === '3d') void openRoom3d();
 }

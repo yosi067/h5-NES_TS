@@ -28,6 +28,33 @@ export function bounds(soup) {
   return { min, max, size: max.map((v, a) => v - min[a]), center: max.map((v, a) => (v + min[a]) / 2) };
 }
 
+/** 依相連的頂點把零件拆成一塊一塊。 */
+export function splitPieces(soup) {
+  const parent = new Map();
+  const find = (a) => { while (parent.get(a) !== a) { parent.set(a, parent.get(parent.get(a))); a = parent.get(a); } return a; };
+  const count = soup.length / 9, first = new Array(count);
+  for (let t = 0; t < count; t++) {
+    let root = null;
+    for (let v = 0; v < 3; v++) {
+      const key = [0, 1, 2].map((a) => Math.round(soup[t * 9 + v * 3 + a] * 1e5)).join();
+      if (!parent.has(key)) parent.set(key, key);
+      const r = find(key);
+      if (root === null) { root = r; first[t] = key; } else parent.set(r, root);
+    }
+  }
+  const groups = new Map();
+  for (let t = 0; t < count; t++) {
+    const root = find(first[t]);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(t);
+  }
+  return [...groups.values()].map((list) => {
+    const out = new Float32Array(list.length * 9);
+    list.forEach((t, i) => out.set(soup.subarray(t * 9, t * 9 + 9), i * 9));
+    return out;
+  });
+}
+
 /** 縮放 → 繞 Y 旋轉 → 平移。 */
 export function makeTransform({ scale = 1, rotY = 0, t = [0, 0, 0] }) {
   const c = Math.cos(rotY * Math.PI / 180);

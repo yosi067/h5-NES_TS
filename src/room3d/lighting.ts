@@ -7,24 +7,65 @@
 import * as THREE from 'three';
 import type { QualityProfile } from './quality';
 
-export type MoodKey = 'neon' | 'loft' | 'cinema';
+export type MoodKey = 'day' | 'dusk' | 'neon' | 'loft' | 'cinema';
+export type Sky = 'day' | 'dusk' | 'night';
 
-type GroupKey = 'window' | 'shelf' | 'lounge' | 'neonA' | 'neonB' | 'neonC' | 'hex' | 'desk' | 'vending' | 'led';
+type GroupKey = 'window' | 'sky' | 'shelf' | 'lounge' | 'neonA' | 'neonB' | 'neonC' | 'hex' | 'desk' | 'vending' | 'led';
 
 export interface Mood {
   key: MoodKey;
   label: string;
+  /** 燈光選單上的色塊（由上到下）。 */
+  swatch: [string, string];
   exposure: number;
+  /** 光暈的強度與門檻：天亮時只有真正的光源才有光暈。 */
+  bloom: [strength: number, threshold: number];
   ambient: number;
   environment: number;
+  sky: Sky;
+  /** 從窗外照進來的光：太陽或月光。距離不影響亮度。 */
+  sun: { from: Vec3; to: Vec3; color: string; power: number };
+  /** 天花板與地面反射的環境色。 */
+  hemisphere: [string, string];
+  /** 窗邊補光的顏色。 */
+  windowTint: string;
+  /** 沒在玩遊戲時，電視照在房間裡的固定光；不跟著示範畫面變化，房間才不會閃。 */
+  tv: string;
   groups: Record<GroupKey, number>;
+  /** 電腦燈條的顏色；使用者可以自己換。 */
+  deskTint?: string;
 }
 
+type Vec3 = [number, number, number];
+const MOON = { from: [-9.2, 5.2, 2.2] as Vec3, to: [-1.2, 0, -1.4] as Vec3, color: '#7f9dff', power: 4 };
+const NIGHT: Pick<Mood, 'sky' | 'hemisphere' | 'windowTint' | 'tv'> = { sky: 'night', hemisphere: ['#8f9dff', '#5a3524'], windowTint: '#4d6dff', tv: '#33466f' };
+
 export const MOODS: Mood[] = [
-  { key: 'neon', label: '霓虹夜', exposure: 1.0, ambient: 0.5, environment: 0.62, groups: { window: 1, shelf: 0.8, lounge: 0.55, neonA: 1, neonB: 1, neonC: 1, hex: 1, desk: 1, vending: 1, led: 1 } },
-  { key: 'loft', label: '暖光', exposure: 1.12, ambient: 1.25, environment: 0.95, groups: { window: 0.5, shelf: 1.9, lounge: 3.4, neonA: 0.5, neonB: 0.4, neonC: 0.5, hex: 0.35, desk: 0.6, vending: 0.9, led: 0.9 } },
-  { key: 'cinema', label: '電影院', exposure: 0.95, ambient: 0.1, environment: 0.2, groups: { window: 0.4, shelf: 0.14, lounge: 0.06, neonA: 0.3, neonB: 0.3, neonC: 0.25, hex: 0.3, desk: 0.3, vending: 0.5, led: 0.55 } },
+  {
+    key: 'day', label: '白天', swatch: ['#8fc6ee', '#f6ead2'], exposure: 1.3, bloom: [0.1, 2.6], ambient: 3.1, environment: 0.9, sky: 'day',
+    sun: { from: [-9.4, 6.4, 3.4], to: [-1.6, 0, -0.9], color: '#fff1d8', power: 7 }, hemisphere: ['#e4efff', '#b08a68'], windowTint: '#d6e8ff', tv: '#1b2230',
+    groups: { window: 1.9, sky: 1, shelf: 0.5, lounge: 0.12, neonA: 0.3, neonB: 0.3, neonC: 0.3, hex: 0.45, desk: 0.6, vending: 0.8, led: 0.3 },
+  },
+  {
+    key: 'dusk', label: '黃昏', swatch: ['#f08a4b', '#5b3a6e'], exposure: 1.08, bloom: [0.26, 1.5], ambient: 1.05, environment: 0.75, sky: 'dusk',
+    sun: { from: [-10, 3.7, 3.6], to: [1.2, 0.75, -3.4], color: '#ff9a4a', power: 11 }, hemisphere: ['#ffc6a0', '#7a4a3a'], windowTint: '#ff9d66', tv: '#2a2a40',
+    groups: { window: 1.1, sky: 0.36, shelf: 0.6, lounge: 1.2, neonA: 0.55, neonB: 0.55, neonC: 0.6, hex: 0.55, desk: 0.75, vending: 0.95, led: 0.55 },
+  },
+  { ...NIGHT, key: 'neon', label: '霓虹夜', swatch: ['#ff4f98', '#2a2f7a'], exposure: 1.0, bloom: [0.42, 1.05], ambient: 0.5, environment: 0.62, sun: MOON, groups: { window: 1, sky: 0, shelf: 0.7, lounge: 0.55, neonA: 1, neonB: 1, neonC: 1, hex: 1, desk: 1, vending: 1, led: 0.8 } },
+  { ...NIGHT, key: 'loft', label: '暖光', swatch: ['#ffc46b', '#6b3a1f'], exposure: 1.05, bloom: [0.36, 1.05], ambient: 1.25, environment: 0.85, sun: { ...MOON, power: 2 }, groups: { window: 0.5, sky: 0, shelf: 1.25, lounge: 3.2, neonA: 0.5, neonB: 0.4, neonC: 0.5, hex: 0.35, desk: 0.6, vending: 0.9, led: 0.75 } },
+  { ...NIGHT, key: 'cinema', label: '電影院', swatch: ['#2b2f45', '#0c0d14'], exposure: 0.95, bloom: [0.36, 1.05], ambient: 0.1, environment: 0.2, sun: { ...MOON, power: 1.7 }, groups: { window: 0.4, sky: 0, shelf: 0.14, lounge: 0.06, neonA: 0.3, neonB: 0.3, neonC: 0.25, hex: 0.3, desk: 0.3, vending: 0.5, led: 0.45 } },
 ];
+
+/** 使用者親手開關的燈；沒動過的照情境走。 */
+export type SwitchKey = 'neonA' | 'neonB' | 'neonC' | 'lounge';
+export function withSwitches(mood: Mood, switches: Partial<Record<SwitchKey, boolean>>, deskTint?: string): Mood {
+  const groups = { ...mood.groups };
+  for (const [key, on] of Object.entries(switches) as Array<[SwitchKey, boolean]>) {
+    const full = key === 'lounge' ? 2.2 : 1;
+    groups[key] = on ? Math.max(groups[key], full) : 0.02;
+  }
+  return { ...mood, groups, deskTint };
+}
 
 /** 發光零件的角色 → 顏色、強度與所屬燈組。 */
 export const EMITTERS: Record<string, { color: string; intensity: number; group: GroupKey }> = {
@@ -42,7 +83,6 @@ export const EMITTERS: Record<string, { color: string; intensity: number; group:
   vend_sign: { color: '#ffffff', intensity: 1, group: 'vending' },
   vend_price: { color: '#ffffff', intensity: 0.55, group: 'vending' },
   vend_btn: { color: '#4cc3ff', intensity: 2.2, group: 'vending' },
-  screen: { color: '#ffffff', intensity: 1.5, group: 'desk' },
   marquee: { color: '#ffffff', intensity: 1.7, group: 'neonC' },
   rgb: { color: '#ff3fd0', intensity: 2.6, group: 'desk' },
 };
@@ -68,35 +108,39 @@ const BAKED: BakedLight[] = [
   { p: [4.0, 0.7, -0.6], color: '#ffc9a0', power: 1.8, soft: 0.5, group: 'neonC' },
   { p: [-5.3, 2.0, -1.6], color: '#4d6dff', power: 7, soft: 1.1, group: 'window' },
   { p: [-5.3, 2.0, 1.2], color: '#4d6dff', power: 7, soft: 1.1, group: 'window' },
+  // 白天的天光在室內來回反射：幾個很柔的大光源，讓房間深處也是亮的。
+  { p: [-3.6, 2.2, 0.4], color: '#ffffff', power: 9, soft: 1.8, group: 'sky' },
+  { p: [0.2, 2.0, 0.8], color: '#fff4e4', power: 8, soft: 1.8, group: 'sky' },
+  { p: [3.4, 1.9, 0.2], color: '#ffeeda', power: 7, soft: 1.8, group: 'sky' },
 ];
 
 export class RoomLighting {
   readonly group = new THREE.Group();
   /** 電視照亮房間的光；顏色與強度跟著遊戲畫面走。 */
   readonly tvLight = new THREE.SpotLight('#9fc4ff', 0, 9, 1.25, 1, 1.0);
-  mood: Mood = MOODS[0];
+  mood: Mood = MOODS[2];
 
   private readonly hemisphere = new THREE.HemisphereLight('#8f9dff', '#5a3524', 0.3);
-  private readonly moon = new THREE.SpotLight('#7f9dff', 0, 16, 0.62, 0.5, 1.4);
+  /** 窗外的主光：夜裡是月光，白天與黃昏是太陽。 */
+  private readonly sun = new THREE.SpotLight('#7f9dff', 0, 0, 0.62, 0.5, 0);
   private readonly shelfSpot = new THREE.SpotLight('#ffd3a0', 0, 10, 0.92, 0.9, 1.4);
   private readonly loungeSpot = new THREE.SpotLight('#ffc182', 0, 7, 0.95, 0.9, 1.5);
   private readonly baked: THREE.BufferGeometry[] = [];
 
   constructor(quality: QualityProfile) {
-    this.moon.position.set(-9.2, 5.2, 2.2);
-    this.moon.target.position.set(-1.2, 0, -1.4);
     this.shelfSpot.position.set(2.4, 3.02, 0.9);
     this.shelfSpot.target.position.set(2.8, 1.35, -3.9);
     this.loungeSpot.position.set(-2.85, 2.9, -0.9);
     this.loungeSpot.target.position.set(-2.85, 0, -0.85);
-    const shadowed = [this.shelfSpot, this.moon, this.loungeSpot].slice(0, quality.shadowLights);
-    for (const light of [this.moon, this.shelfSpot, this.loungeSpot]) {
+    // 窗外的光一定要有影子，否則會穿牆；只夠一盞時先給它。
+    const shadowed = [this.sun, this.shelfSpot, this.loungeSpot].slice(0, quality.shadowLights);
+    for (const light of [this.sun, this.shelfSpot, this.loungeSpot]) {
       this.group.add(light, light.target);
       if (!shadowed.includes(light)) continue;
       light.castShadow = true;
       light.shadow.mapSize.setScalar(quality.shadowSize);
       light.shadow.camera.near = 0.3;
-      light.shadow.camera.far = 16;
+      light.shadow.camera.far = 18;
       light.shadow.bias = -0.0004;
       light.shadow.normalBias = 0.02;
       light.shadow.radius = 3;
@@ -130,7 +174,13 @@ export class RoomLighting {
     this.mood = mood;
     const g = mood.groups;
     this.hemisphere.intensity = mood.ambient;
-    this.moon.intensity = 85 * g.window;
+    this.hemisphere.color.set(mood.hemisphere[0]);
+    this.hemisphere.groundColor.set(mood.hemisphere[1]);
+    this.sun.position.set(...mood.sun.from);
+    this.sun.target.position.set(...mood.sun.to);
+    this.sun.target.updateMatrixWorld();
+    this.sun.color.set(mood.sun.color);
+    this.sun.intensity = mood.sun.power;
     this.shelfSpot.intensity = 21 * g.shelf;
     this.loungeSpot.intensity = 20 * g.lounge;
     for (const geometry of this.baked) this.bake(geometry);
@@ -159,7 +209,7 @@ export class RoomLighting {
       this.cache = {
         mood: this.mood,
         lights: BAKED.map((light) => {
-          color.set(light.color).multiplyScalar(light.power * this.mood.groups[light.group]);
+          color.set(light.group === 'window' ? this.mood.windowTint : light.group === 'desk' ? this.mood.deskTint ?? light.color : light.color).multiplyScalar(light.power * this.mood.groups[light.group]);
           return { ...light, rgb: [color.r, color.g, color.b] };
         }).filter((light) => Math.max(...light.rgb) > 0.01),
       };

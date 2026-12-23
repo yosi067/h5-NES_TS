@@ -1,7 +1,8 @@
 /** 鏡頭：定點之間平順移動，加上拖曳環顧與輕微的視差。 */
 import * as THREE from 'three';
 
-export interface Pose { position: THREE.Vector3; target: THREE.Vector3; fov: number }
+/** shift：把畫面中心移開幾個像素（移軸鏡頭），主體可以不在正中央又不變形。 */
+export interface Pose { position: THREE.Vector3; target: THREE.Vector3; fov: number; shift?: { x: number; y: number } }
 
 export const pose = (p: [number, number, number], t: [number, number, number], fov: number): Pose => ({
   position: new THREE.Vector3(...p), target: new THREE.Vector3(...t), fov,
@@ -30,6 +31,9 @@ export class CameraRig {
   private done: (() => void) | null = null;
   private readonly pointer = new THREE.Vector2();
   private readonly smooth = new THREE.Vector4();
+  private readonly shift = new THREE.Vector2();
+  /** 完整視窗與實際繪製的範圍（像素）。繪製範圍改變時畫面只是裁切，不會跳動。 */
+  private frame = { w: 1, h: 1, x: 0, y: 0, width: 1, height: 1 };
 
   get moving(): boolean { return this.elapsed < this.duration; }
   get destination(): Pose { return this.to; }
@@ -38,7 +42,7 @@ export class CameraRig {
 
   goTo(next: Pose, seconds: number): Promise<void> {
     this.done?.();
-    this.from = { position: this.current.position.clone(), target: this.current.target.clone(), fov: this.current.fov };
+    this.from = { position: this.current.position.clone(), target: this.current.target.clone(), fov: this.current.fov, shift: { x: this.shift.x, y: this.shift.y } };
     this.to = next;
     this.elapsed = 0;
     this.duration = Math.max(0.0001, seconds);
@@ -53,10 +57,16 @@ export class CameraRig {
     this.elapsed = this.duration;
   }
 
+  setFrame(w: number, h: number, x: number, y: number, width: number, height: number): void {
+    this.frame = { w, h, x, y, width, height };
+    this.camera.aspect = w / h;
+  }
+
   /** @returns 鏡頭這一幀是否有移動。 */
   update(dt: number): boolean {
     const before = this.camera.matrixWorld.elements.slice(8, 15);
-    const beforeFov = this.camera.fov;
+    const beforeFov = this.camera.fov, beforeX = this.shift.x, beforeY = this.shift.y;
+    const goalShift = this.to.shift ?? { x: 0, y: 0 };
     if (this.moving) {
       this.elapsed = Math.min(this.duration, this.elapsed + dt);
       const t = this.elapsed / this.duration;
@@ -64,16 +74,21 @@ export class CameraRig {
       this.current.position.lerpVectors(this.from.position, this.to.position, e);
       this.current.target.lerpVectors(this.from.target, this.to.target, e);
       this.current.fov = THREE.MathUtils.lerp(this.from.fov, this.to.fov, e);
+      const start = this.from.shift ?? { x: 0, y: 0 };
+      this.shift.set(THREE.MathUtils.lerp(start.x, goalShift.x, e), THREE.MathUtils.lerp(start.y, goalShift.y, e));
       if (!this.moving) { const done = this.done; this.done = null; done?.(); }
     } else {
       const k = 1 - Math.exp(-dt * 11);
       this.current.position.lerp(this.to.position, k);
       this.current.target.lerp(this.to.target, k);
       this.current.fov += (this.to.fov - this.current.fov) * k;
+      this.shift.x += (goalShift.x - this.shift.x) * k;
+      this.shift.y += (goalShift.y - this.shift.y) * k;
       if (this.current.position.distanceToSquared(this.to.position) < 1e-9) {
         this.current.position.copy(this.to.position);
         this.current.target.copy(this.to.target);
         this.current.fov = this.to.fov;
+        this.shift.set(goalShift.x, goalShift.y);
       }
     }
     this.yaw = THREE.MathUtils.clamp(this.yaw, -this.yawLimit, this.yawLimit);
@@ -95,9 +110,11 @@ export class CameraRig {
     this.camera.position.y += this.smooth.w;
     this.camera.lookAt(offset.add(this.current.position));
     this.camera.fov = this.current.fov;
-    this.camera.updateProjectionMatrix();
+    const { w, h, x, y, width, height } = this.frame;
+    // setViewOffset 會一併更新投影矩陣。
+    this.camera.setViewOffset(w, h, x - this.shift.x, y - this.shift.y, width, height);
     this.camera.updateMatrixWorld();
     const after = this.camera.matrixWorld.elements;
-    return this.moving || beforeFov !== this.camera.fov || before.some((v, i) => Math.abs(v - after[8 + i]) > 1e-6);
+    return this.moving || beforeFov !== this.camera.fov || beforeX !== this.shift.x || beforeY !== this.shift.y || before.some((v, i) => Math.abs(v - after[8 + i]) > 1e-6);
   }
 }

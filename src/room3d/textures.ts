@@ -3,6 +3,7 @@
  * 形狀一律來自 3D Builds 的模型；這裡只負責表面圖案。
  */
 import * as THREE from 'three';
+import type { Sky } from './lighting';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -154,10 +155,10 @@ export function woodTexture(size: number): Surface {
   });
 }
 
-export const LEATHER_METERS = 0.5;
+export const LEATHER_METERS = 0.13;
 export function leatherTexture(size: number): Surface {
   const random = mulberry(41);
-  const n = 26;
+  const n = 32;
   const px = Array.from({ length: n * n }, () => [random(), random()]);
   const wear = tileNoise(size, 3, 4, 42);
   return surface(size, 1.9, (x, y, i) => {
@@ -170,7 +171,7 @@ export function leatherTexture(size: number): Surface {
       if (d < first) { second = first; first = d; } else if (d < second) second = d;
     }
     const crease = THREE.MathUtils.smoothstep(second - first, 0.02, 0.2);
-    const v = (0.78 + crease * 0.16 + (wear[i] - 0.5) * 0.5) * 215;
+    const v = (0.84 + crease * 0.1 + (wear[i] - 0.5) * 0.5) * 215;
     return [v, v * 0.97, v * 0.93, crease * 0.6, 0.36 + (1 - crease) * 0.25 + wear[i] * 0.18];
   });
 }
@@ -188,53 +189,75 @@ export function rugTexture(size: number): Surface {
   });
 }
 
-/** 窗外夜景：三層樓群、零星亮燈與屋頂招牌。 */
-export function cityTexture(size: number): THREE.CanvasTexture {
+interface Skyline { sky: Array<[number, string]>; bodies: [string, string, string]; lit: number; windows: string[]; signs: string[]; sun?: { x: number; y: number; r: number; color: string } }
+const SKYLINES: Record<Sky, Skyline> = {
+  night: { sky: [[0, '#070a1c'], [0.5, '#1a1b46'], [0.78, '#54306b'], [1, '#a14a63']], bodies: ['#221f4a', '#141433', '#0a0b1d'], lit: 1, windows: ['#ffd58a', '#ffe9bd', '#9fd4ff', '#ff9fc9'], signs: ['#ff3d9a', '#2fe6ff', '#ff8a2b'] },
+  dusk: { sky: [[0, '#3f4a86'], [0.34, '#a8678f'], [0.58, '#f08f5c'], [0.8, '#ffc878'], [1, '#ffe0a2']], bodies: ['#a2627a', '#6d4367', '#3a2747'], lit: 0.55, windows: ['#ffdf9a', '#ffd070', '#ffe9c4'], signs: ['#ff6f9a', '#ffb35c'], sun: { x: 0.62, y: 0.6, r: 0.07, color: '#fff0c0' } },
+  day: { sky: [[0, '#5fa6de'], [0.5, '#a5d0ee'], [0.8, '#dcecf3'], [1, '#f3f2e8']], bodies: ['#b4c7d4', '#93a9b9', '#74899a'], lit: 0.9, windows: ['#d8e8f2', '#6d8496', '#c3d8e6'], signs: ['#d8694f', '#3f8fb5', '#e0b25a'] },
+};
+
+/** 窗外的城市：三層樓群，依時段換天色、亮燈與招牌。 */
+export function cityTexture(size: number, time: Sky): THREE.CanvasTexture {
   const w = size * 2, h = size;
   const [canvas, ctx] = makeCanvas(w, h);
+  const look = SKYLINES[time];
   const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#070a1c');
-  sky.addColorStop(0.5, '#1a1b46');
-  sky.addColorStop(0.78, '#54306b');
-  sky.addColorStop(1, '#a14a63');
+  for (const [stop, color] of look.sky) sky.addColorStop(stop, color);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
   const random = mulberry(77);
   for (let i = 0; i < 90; i++) {
-    ctx.fillStyle = `rgba(210,220,255,${random() * 0.5})`;
-    ctx.fillRect(random() * w, random() * h * 0.45, 1.4, 1.4);
+    const alpha = random() * 0.5, x = random() * w, y = random() * h * 0.45;
+    if (time !== 'night') continue;
+    ctx.fillStyle = `rgba(210,220,255,${alpha})`;
+    ctx.fillRect(x, y, 1.4, 1.4);
+  }
+  if (look.sun) {
+    const { x, y, r, color } = look.sun;
+    const glow = ctx.createRadialGradient(w * x, h * y, h * r * 0.4, w * x, h * y, h * r * 5);
+    glow.addColorStop(0, color); glow.addColorStop(0.2, 'rgba(255,214,140,.7)'); glow.addColorStop(1, 'rgba(255,190,120,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+  }
+  if (time !== 'night') {
+    // 幾朵橫向的薄雲。
+    const cloud = mulberry(9);
+    for (let i = 0; i < 9; i++) {
+      const cx = cloud() * w, cy = h * (0.08 + cloud() * 0.32), length = w * (0.05 + cloud() * 0.09);
+      ctx.fillStyle = time === 'day' ? 'rgba(255,255,255,.5)' : 'rgba(255,196,160,.3)';
+      for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.ellipse(cx + (k - 3) * length * 0.26, cy + Math.sin(k * 2.1) * h * 0.006, length * 0.3, h * (0.008 + cloud() * 0.014), 0, 0, Math.PI * 2); ctx.fill(); }
+    }
   }
   const layers = [
-    { base: 0.42, spread: 0.22, body: '#221f4a', lit: 0.16, width: 0.05 },
-    { base: 0.52, spread: 0.3, body: '#141433', lit: 0.3, width: 0.07 },
-    { base: 0.68, spread: 0.28, body: '#0a0b1d', lit: 0.36, width: 0.1 },
+    { base: 0.42, spread: 0.22, lit: 0.16, width: 0.05 },
+    { base: 0.52, spread: 0.3, lit: 0.3, width: 0.07 },
+    { base: 0.68, spread: 0.28, lit: 0.36, width: 0.1 },
   ];
-  const windows = ['#ffd58a', '#ffe9bd', '#9fd4ff', '#ff9fc9'];
-  for (const layer of layers) {
+  layers.forEach((layer, depth) => {
     let x = -20;
     while (x < w) {
       const bw = w * layer.width * (0.5 + random() * 0.9);
       const top = h * (layer.base + (random() - 0.35) * layer.spread);
-      ctx.fillStyle = layer.body;
+      ctx.fillStyle = look.bodies[depth];
       ctx.fillRect(x, top, bw, h - top);
       if (random() > 0.7) ctx.fillRect(x + bw * 0.45, top - h * 0.05, 2, h * 0.05);
       const cell = Math.max(5, h * 0.012);
       for (let wy = top + cell; wy < h; wy += cell * 1.9) for (let wx = x + cell * 0.7; wx < x + bw - cell; wx += cell * 1.5) {
-        if (random() > layer.lit) continue;
+        if (random() > layer.lit * look.lit) continue;
         ctx.globalAlpha = 0.35 + random() * 0.6;
-        ctx.fillStyle = windows[Math.floor(random() * windows.length)];
+        ctx.fillStyle = look.windows[Math.floor(random() * look.windows.length)];
         ctx.fillRect(wx, wy, cell * 0.72, cell);
       }
       ctx.globalAlpha = 1;
       if (random() > 0.74) {
-        ctx.shadowBlur = h * 0.03;
-        ctx.shadowColor = ctx.fillStyle = ['#ff3d9a', '#2fe6ff', '#ff8a2b'][Math.floor(random() * 3)];
+        ctx.shadowBlur = time === 'night' ? h * 0.03 : 0;
+        ctx.shadowColor = ctx.fillStyle = look.signs[Math.floor(random() * look.signs.length)];
         ctx.fillRect(x + bw * 0.12, top + h * 0.03, bw * 0.1, h * 0.11);
         ctx.shadowBlur = 0;
       }
       x += bw * 0.96;
     }
-  }
+  });
   return toTexture(canvas, true, false);
 }
 
@@ -329,33 +352,5 @@ export function marqueeTexture(size: number): THREE.CanvasTexture {
     ctx.fillText(text, w / 2, y + h * 0.53);
     ctx.restore();
   });
-  return toTexture(canvas, true, false);
-}
-
-/** 書桌螢幕：示波器風格的 8 位元音樂編輯畫面。 */
-export function monitorTexture(size: number): THREE.CanvasTexture {
-  const w = size, h = Math.round(size * 0.42);
-  const [canvas, ctx] = makeCanvas(w, h);
-  ctx.fillStyle = '#0a0d1a';
-  ctx.fillRect(0, 0, w, h);
-  const random = mulberry(21);
-  const lanes = ['#ff4f9a', '#ffd35c', '#4fe3ff', '#8dff9a'];
-  for (let lane = 0; lane < 4; lane++) {
-    const y = h * (0.12 + lane * 0.2);
-    ctx.fillStyle = 'rgba(255,255,255,.05)';
-    ctx.fillRect(w * 0.03, y, w * 0.6, h * 0.16);
-    ctx.fillStyle = lanes[lane];
-    for (let k = 0; k < 22; k++) if (random() > 0.35) ctx.fillRect(w * (0.035 + k * 0.027), y + h * 0.02 + random() * h * 0.11, w * 0.022, h * 0.02);
-  }
-  ctx.strokeStyle = '#4fe3ff';
-  ctx.lineWidth = h * 0.012;
-  ctx.beginPath();
-  for (let k = 0; k <= 120; k++) ctx.lineTo(w * (0.67 + k * 0.0025), h * (0.32 + (Math.sin(k * 0.31) > 0 ? -1 : 1) * 0.12 * (0.5 + 0.5 * Math.sin(k * 0.05))));
-  ctx.stroke();
-  for (let k = 0; k < 14; k++) {
-    ctx.fillStyle = k % 4 ? '#7a4dff' : '#ff4f9a';
-    const bar = h * (0.05 + random() * 0.26);
-    ctx.fillRect(w * (0.67 + k * 0.0215), h * 0.9 - bar, w * 0.015, bar);
-  }
   return toTexture(canvas, true, false);
 }

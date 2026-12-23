@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import type { ModelAnchors, PropModel, Vec3 } from './models';
+import { limitBrightness } from './materials';
 import { makeCanvas } from './textures';
 
 interface Flavor { name: string; sub: string; base: string; band: string; ink: string; liquid?: string; cap?: string }
@@ -33,6 +34,21 @@ const FLAVORS: Record<string, Flavor[]> = {
   ],
 };
 const KINDS = Object.keys(FLAVORS);
+/** 價格條上由左到右的金額。 */
+const PRICES = [20, 20, 25, 25, 25, 30, 30, 25, 20, 35, 35];
+
+/** 一瓶飲料的種類；存檔時只記這兩個值。 */
+export interface DrinkId { kind: string; flavor: number }
+
+/** 販賣機裡的一個出貨位置。 */
+export interface DrinkSpot extends DrinkId { name: string; sub: string; price: number; position: THREE.Vector3; mesh: THREE.InstancedMesh; index: number }
+
+export function isDrink(value: unknown): value is DrinkId {
+  const item = value as DrinkId | null;
+  return Boolean(item && FLAVORS[item.kind]?.[item.flavor]);
+}
+
+export const drinkName = (item: DrinkId): string => FLAVORS[item.kind][item.flavor].name;
 const COLUMNS = 5;
 /** 圖集每格最上面留一條瓶蓋的顏色。 */
 const SIDE = 0.92;
@@ -79,10 +95,15 @@ function paintCell(c: CanvasRenderingContext2D, x: number, y: number, w: number,
 
 export class Drinks {
   readonly meshes: THREE.InstancedMesh[] = [];
+  readonly spots: DrinkSpot[] = [];
   private readonly material: THREE.MeshStandardMaterial;
   private readonly texture: THREE.CanvasTexture;
+  private readonly props: Record<string, PropModel>;
+  private readonly pose = new THREE.Object3D();
 
-  constructor(props: Record<string, PropModel>, places: Array<{ kind: string; pos: Vec3 }>, facing: number, cell: number) {
+  constructor(props: Record<string, PropModel>, places: Array<{ kind: string; pos: Vec3 }>, private readonly facing: number, cell: number) {
+    this.props = props;
+    const across = places.map((place) => place.pos[2]), left = Math.min(...across), span = Math.max(...across) - left || 1;
     const [canvas, c] = makeCanvas(cell * COLUMNS, cell * KINDS.length);
     KINDS.forEach((kind, row) => {
       const prop = props[kind];
@@ -98,6 +119,7 @@ export class Drinks {
     this.material.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader.replace('#include <common>', 'attribute vec2 aCell;\n#include <common>')
         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aCell;\nvEmissiveMapUv = vMapUv;');
+      limitBrightness(shader, 0.75);
     };
     this.material.customProgramCacheKey = () => 'room3d-drinks';
 
@@ -116,19 +138,47 @@ export class Drinks {
       geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       const cells = new Float32Array(spots.length * 2);
       const mesh = new THREE.InstancedMesh(geometry, this.material, spots.length);
-      const at = new THREE.Object3D();
       // 相鄰兩格同口味，像真的販賣機一樣成對陳列。
       spots.forEach((spot, i) => {
-        at.position.set(...spot.pos);
-        at.rotation.y = facing + Math.sin(i * 12.9898) * 0.05;
-        at.updateMatrix();
-        mesh.setMatrixAt(i, at.matrix);
-        cells[i * 2] = (Math.floor(i / 2) % COLUMNS) / COLUMNS;
+        const flavor = Math.floor(i / 2) % COLUMNS;
+        const { name, sub } = FLAVORS[kind][flavor];
+        const place: DrinkSpot = { kind, flavor, name, sub, position: new THREE.Vector3(...spot.pos), mesh, index: i, price: PRICES[Math.min(PRICES.length - 1, Math.floor((spot.pos[2] - left) / span * PRICES.length))] };
+        this.spots.push(place);
+        this.move(place, 0, 0);
+        cells[i * 2] = flavor / COLUMNS;
       });
       geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 2));
       mesh.computeBoundingSphere();
       this.meshes.push(mesh);
     });
+  }
+
+  /** 把陳列的飲料往前推、往下掉；scale 0 代表已經出貨。 */
+  move(spot: DrinkSpot, forward: number, down: number, scale = 1): void {
+    const { pose } = this;
+    pose.position.copy(spot.position);
+    pose.position.x -= forward;
+    pose.position.y -= down;
+    pose.rotation.y = this.facing + Math.sin(spot.index * 12.9898) * 0.05;
+    pose.scale.setScalar(Math.max(1e-4, scale));
+    pose.updateMatrix();
+    spot.mesh.setMatrixAt(spot.index, pose.matrix);
+    spot.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  height(kind: string): number { return this.props[kind].size[1]; }
+
+  /** 拿出來單獨擺放的一瓶。沿用同一個著色器，第一次出現時才不會卡頓。 */
+  single({ kind, flavor }: DrinkId): THREE.InstancedMesh {
+    const source = this.props[kind].geometry, geometry = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'color', 'uv']) geometry.setAttribute(name, source.getAttribute(name));
+    geometry.setIndex(source.getIndex());
+    geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array([flavor / COLUMNS, 0]), 2));
+    const mesh = new THREE.InstancedMesh(geometry, this.material, 1);
+    mesh.setMatrixAt(0, new THREE.Matrix4());
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    return mesh;
   }
 
   /** 櫃內燈管的亮度。 */
@@ -171,16 +221,15 @@ export function priceTexture(size: number, ratio: number): THREE.CanvasTexture {
   const [canvas, c] = makeCanvas(w, h);
   c.fillStyle = '#f4f7f9';
   c.fillRect(0, 0, w, h);
-  const prices = [20, 20, 25, 25, 25, 30, 30, 25, 20, 35, 35];
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  prices.forEach((price, i) => {
-    const x = w * (i + 0.5) / prices.length;
+  PRICES.forEach((price, i) => {
+    const x = w * (i + 0.5) / PRICES.length;
     c.fillStyle = '#1d232c';
-    c.font = `800 ${Math.min(h * 0.62, w / prices.length * 0.42)}px ${FONT}`;
+    c.font = `800 ${Math.min(h * 0.62, w / PRICES.length * 0.42)}px ${FONT}`;
     c.fillText(`$${price}`, x, h * 0.52);
     c.fillStyle = 'rgba(20,30,45,.18)';
-    c.fillRect(w * i / prices.length, h * 0.12, 1.5, h * 0.76);
+    c.fillRect(w * i / PRICES.length, h * 0.12, 1.5, h * 0.76);
   });
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -190,15 +239,21 @@ export function priceTexture(size: number, ratio: number): THREE.CanvasTexture {
 
 /** 投幣口旁的金額顯示。 */
 export function displayTexture(): THREE.CanvasTexture {
-  const [canvas, c] = makeCanvas(128, 64);
+  const [canvas] = makeCanvas(128, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  writeDisplay(texture, '25');
+  return texture;
+}
+
+export function writeDisplay(texture: THREE.Texture, text: string): void {
+  const canvas = texture.image as HTMLCanvasElement, c = canvas.getContext('2d')!;
   c.fillStyle = '#120406';
   c.fillRect(0, 0, 128, 64);
   c.fillStyle = '#ff3b2e';
   c.textAlign = 'right';
   c.textBaseline = 'middle';
   c.font = '700 44px Consolas, "Courier New", monospace';
-  c.fillText('25', 112, 34);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  c.fillText(text, 112, 34);
+  texture.needsUpdate = true;
 }

@@ -20,8 +20,8 @@
 .room3d[hidden] { display: none !important; }
 /* 遊戲中搬進遊戲外殼裡：蓋住原本畫面，但在選單抽屜（29、30）之下。 */
 #gameboy-shell > .room3d { z-index: 25; }
-/* 手機直向：只佔原本螢幕框的範圍，層級低於 ☰ 選單（900）與所有提示。 */
-.room3d.is-docked { z-index: 25; }
+/* 手機：只佔原本螢幕框的範圍（位置由程式量好），層級低於 ☰ 選單（900）與所有提示。 */
+.room3d.is-docked { z-index: 25; right: auto; bottom: auto; }
 .room3d canvas.r3-view { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
 .room3d canvas.r3-view.is-hot { cursor: pointer; }
 .room3d canvas.r3-view.is-drag { cursor: grabbing; }
@@ -58,7 +58,7 @@ body.room3d-live .ios-install-hint { display: none !important; }
 }
 .r3-btn:hover { background: #33283a; border-color: rgba(255, 236, 210, 0.4); }
 .r3-btn:active { background: #453550; }
-.r3-btn:focus-visible, .r3-tape:focus-visible, .r3-hit:focus-visible, .r3-search-input:focus-visible { outline: 2px solid var(--r3-amber); outline-offset: 2px; }
+.r3-btn:focus-visible, .r3-hit:focus-visible, .r3-search-input:focus-visible { outline: 2px solid var(--r3-amber); outline-offset: 2px; }
 .r3-btn kbd { padding: 3px 5px; border-radius: 3px; background: rgba(255, 236, 210, 0.13); font: 600 11px/1 ui-monospace, Consolas, monospace; }
 .r3-primary { border-color: transparent; background: var(--r3-amber); color: var(--r3-ink); }
 .r3-primary:hover { border-color: transparent; background: #ffc987; }
@@ -86,49 +86,145 @@ body.room3d-live .ios-install-hint { display: none !important; }
 .r3-title strong { font-size: 20px; line-height: 1.2; }
 .r3-title span { font-variant-numeric: tabular-nums; }
 
-/* 主機標籤帶：打標機壓出來的塑膠膠帶。 */
-.r3-tapes {
+/* 房間裡可以走過去的地方。 */
+.r3-places {
+  position: absolute;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 150px);
+  left: 50%;
+  display: flex;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+.r3-place { padding: 0 14px 0 11px; border-radius: 22px; }
+.r3-place.is-on { border-color: var(--r3-amber); color: var(--r3-amber); }
+.r3-hud[data-mode="spot"] .r3-places { bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); }
+
+/* 主機展示列：一整排打了燈的層板，每一台都是房間裡那台的照片。 */
+.r3-dock {
   position: absolute;
   right: 0;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+  bottom: 0;
   left: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(var(--count, 7), minmax(0, 132px));
   justify-content: center;
-  gap: 10px;
-  padding: 6px 16px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding: 44px max(8px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) max(8px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(180deg, transparent, rgba(12, 9, 13, 0.72) 42%, rgba(12, 9, 13, 0.94));
 }
-.r3-tapes::-webkit-scrollbar { display: none; }
-@media (max-width: 760px) { .r3-tapes { justify-content: flex-start; } }
-.r3-tape {
-  --tape: #1d1b20;
-  display: inline-flex;
-  flex: 0 0 auto;
+.r3-console {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 9px;
-  min-height: 44px;
-  padding: 0 15px;
+  min-width: 0;
+  padding: 0;
   border: 0;
-  border-radius: 2px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), transparent 16%, transparent 80%, rgba(0, 0, 0, 0.32)), var(--tape);
-  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45);
-  color: #fdfbf6;
+  background: none;
+  color: #efe4d3;
   font-family: inherit;
   cursor: pointer;
-  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.r3-tape b { font-size: 16px; font-weight: 700; letter-spacing: 0.06em; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4), 0 -1px 1px rgba(0, 0, 0, 0.5); }
-.r3-tape small { font-size: 13px; font-variant-numeric: tabular-nums; }
-.r3-tape:hover { transform: translateY(-3px); }
-.r3-tape.is-on { transform: translateY(-5px); box-shadow: 0 0 0 2px var(--r3-paper), 0 8px 16px rgba(0, 0, 0, 0.5); }
-.r3-tape[data-system="nes"] { --tape: #a81e2b; }
-.r3-tape[data-system="snes"] { --tape: #54479f; }
-.r3-tape[data-system="arcade"] { --tape: #b04512; }
-.r3-tape[data-system="gb"] { --tape: #4d6312; }
-.r3-tape[data-system="gg"], .r3-tape[data-system="sms"] { --tape: #0f6d69; }
-.r3-tape[data-system="genesis"] { --tape: #26262c; }
-.r3-tape[data-system="n64"] { --tape: #1b4d9e; }
+.r3-console i {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  /* 照片後面一片柔光，深色的主機才看得出輪廓。 */
+  background:
+    var(--shots) calc(var(--shot) * 100% / 6) 0 / 700% 100% no-repeat,
+    radial-gradient(56% 52% at 50% 62%, rgba(255, 220, 182, 0.3), rgba(255, 200, 150, 0.1) 55%, transparent);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 220ms;
+}
+/* 層板與底下的燈條；相鄰的按鈕接成一整條。 */
+.r3-console::before {
+  order: 1;
+  align-self: stretch;
+  height: 12px;
+  margin-bottom: 4px;
+  border-top: 4px solid #7a4e2e;
+  background: linear-gradient(180deg, rgba(255, 180, 92, 0.5), rgba(255, 180, 92, 0.1) 55%, transparent);
+  content: "";
+  transition: background 220ms;
+}
+.r3-console-name { display: flex; order: 2; align-items: baseline; gap: 6px; white-space: nowrap; }
+.r3-console b { font-size: 14px; font-weight: 700; line-height: 1.3; }
+.r3-console small { color: #b9a994; font-size: 12px; font-variant-numeric: tabular-nums; }
+.r3-console .is-short { display: none; }
+.r3-console:hover i, .r3-console:focus-visible i { filter: brightness(1.12); transform: translateY(-4px); }
+.r3-console:focus-visible { outline: 2px solid var(--r3-amber); outline-offset: 2px; border-radius: 4px; }
+.r3-console.is-on i { filter: brightness(1.18); }
+.r3-console.is-on::before { background: linear-gradient(180deg, #ffb45c, rgba(255, 180, 92, 0.16) 60%, transparent); }
+.r3-console.is-on b { color: var(--r3-amber); }
+
+/* 浮動面板：燈光、音樂、飲料。 */
+.r3-panel {
+  position: absolute;
+  z-index: 2;
+  padding: 12px;
+  border: 1px solid var(--r3-line);
+  border-radius: 10px;
+  background: rgba(20, 16, 22, 0.94);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+.r3-moods, .r3-music { top: calc(env(safe-area-inset-top, 0px) + 66px); right: calc(env(safe-area-inset-right, 0px) + 14px); }
+.r3-moods { display: flex; gap: 6px; }
+.r3-mood { display: grid; justify-items: center; gap: 7px; width: 62px; padding: 6px 0; border: 0; border-radius: 7px; background: none; color: inherit; font: 600 13px/1.3 inherit; font-family: inherit; cursor: pointer; }
+.r3-mood i { width: 42px; height: 42px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); }
+.r3-mood:hover { background: #33283a; }
+.r3-mood.is-on { color: var(--r3-amber); }
+.r3-mood.is-on i { box-shadow: 0 0 0 2px #17131a, 0 0 0 4px var(--r3-amber); }
+.r3-mood:focus-visible { outline: 2px solid var(--r3-amber); outline-offset: -2px; }
+
+.r3-music { width: 304px; }
+.r3-music-copy { display: flex; align-items: baseline; gap: 10px; margin: 2px 4px 10px; }
+.r3-music-copy b { color: var(--track, var(--r3-amber)); font-size: 17px; }
+.r3-music-copy small, .r3-offer-copy small { color: #c4b6a5; font-size: 13px; }
+.r3-music-row { display: flex; align-items: center; gap: 6px; }
+.r3-round { flex: 0 0 44px; width: 44px; padding: 0; border-radius: 50%; }
+.r3-round span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.r3-volume { flex: 1; min-width: 0; height: 44px; margin: 0 4px 0 6px; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; touch-action: none; }
+.r3-volume::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--track, #ffb45c) var(--level, 60%), #4a3f50 var(--level, 60%)); }
+.r3-volume::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--track, #ffb45c) var(--level, 60%), #4a3f50 var(--level, 60%)); }
+.r3-volume::-webkit-slider-thumb { width: 18px; height: 18px; margin-top: -6.5px; border: 0; border-radius: 50%; background: #fff; -webkit-appearance: none; appearance: none; }
+.r3-volume::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; }
+.r3-volume:focus-visible { outline: 2px solid var(--r3-amber); border-radius: 6px; }
+.r3-music.is-docked, .r3-offer {
+  top: auto;
+  right: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 78px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.r3-offer { display: flex; align-items: center; gap: 22px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 12px 12px 12px 20px; }
+.r3-offer-copy { display: grid; white-space: nowrap; }
+.r3-offer-copy b { font-size: 18px; line-height: 1.35; }
+.r3-offer-row { display: flex; gap: 8px; }
+.r3-btn.is-off svg { opacity: 0.45; }
+
+/* 換燈光時蓋在上面慢慢淡掉的前一張畫面。 */
+.r3-veil { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
+
+/* 手機遊戲中的「3D／掌機」切換鈕，外觀和 ☰ 一致。 */
+.room3d-quick {
+  position: fixed;
+  z-index: 900;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 10px;
+  background: rgba(10, 10, 14, 0.55);
+  color: #fff;
+  font: 700 13px/1 system-ui, sans-serif;
+  opacity: 0.8;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.room3d-quick[hidden] { display: none; }
+.room3d-quick:active { opacity: 1; }
+.room3d-quick svg { width: 19px; height: 19px; }
 
 .r3-tag {
   position: absolute;
@@ -149,7 +245,7 @@ body.room3d-live .ios-install-hint { display: none !important; }
 .r3-hint {
   position: absolute;
   right: 16px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 86px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 206px);
   left: 16px;
   margin: 0;
   color: #fff;
@@ -160,6 +256,9 @@ body.room3d-live .ios-install-hint { display: none !important; }
 }
 .r3-hint.is-on { opacity: 1; }
 .r3-hud[data-mode="card"] .r3-hint, .r3-hud[data-mode="busy"] .r3-hint { opacity: 0; }
+.r3-hud[data-mode="shelf"] .r3-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 152px); }
+.r3-hud[data-mode="spot"] .r3-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 204px); }
+.r3-hud[data-mode="play"] .r3-hint { bottom: 18px; }
 
 .r3-card {
   position: absolute;
@@ -195,6 +294,7 @@ body.room3d-live .ios-install-hint { display: none !important; }
   transition: opacity 300ms;
 }
 .r3-play.is-idle:not(:focus-within) { opacity: 0; }
+body:not(.desktop-ui) .r3-play .r3-desktop-only, body:not(.desktop-ui) .r3-play kbd { display: none; }
 .r3-play.is-idle:not(:focus-within) button { pointer-events: none; }
 
 .r3-search {
@@ -245,6 +345,23 @@ body.room3d-live .ios-install-hint { display: none !important; }
   .r3-title strong { font-size: 17px; }
   .r3-title { gap: 8px; }
   .r3-title .r3-back { width: 44px; padding: 0; }
+  .r3-tools { gap: 6px; }
+  .r3-dock { padding-top: 30px; }
+  .r3-console b { font-size: 13px; }
+  .r3-console small { font-size: 11px; }
+  .r3-console-name { gap: 4px; }
+  .r3-console .is-long { display: none; }
+  .r3-console .is-short { display: inline; }
+  .r3-places { bottom: calc(env(safe-area-inset-bottom, 0px) + 112px); }
+  .r3-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 168px); }
+  .r3-hud[data-mode="shelf"] .r3-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 112px); }
+  .r3-hud[data-mode="spot"] .r3-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 206px); }
+  .r3-moods { right: 12px; left: 12px; justify-content: space-between; }
+  .r3-mood { flex: 1; width: auto; }
+  .r3-music { right: 12px; left: 12px; width: auto; }
+  .r3-music.is-docked, .r3-offer { right: 12px; left: 12px; transform: none; }
+  .r3-offer { flex-wrap: wrap; justify-content: space-between; gap: 10px 14px; padding: 12px 14px; }
+  .r3-offer-row { flex: 1; justify-content: flex-end; }
   .r3-title .r3-back span, .r3-title > span { display: none; }
   .r3-card {
     top: auto; right: 0; bottom: 0; left: 0;
@@ -267,7 +384,19 @@ body.room3d-live .ios-install-hint { display: none !important; }
   .r3-card { padding: 14px 16px; }
   .r3-card h2 { margin-bottom: 6px; font-size: 19px; }
   .r3-card-text { display: none; }
-  .r3-tapes { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  .r3-tools .r3-btn { width: 44px; padding: 0; }
+  .r3-tools .r3-btn span { display: none; }
+  .r3-dock { grid-template-columns: repeat(var(--count, 7), minmax(0, 84px)); padding-top: 22px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  .r3-console b { font-size: 13px; }
+  .r3-console .is-long { display: none; }
+  .r3-console .is-short { display: inline; }
+  .r3-console::before { margin-bottom: 2px; }
+  .r3-places { top: calc(env(safe-area-inset-top, 0px) + 14px); bottom: auto; left: calc(env(safe-area-inset-left, 0px) + 14px); transform: none; }
+  .r3-hud[data-mode="spot"] .r3-places { bottom: auto; left: 50%; transform: translateX(-50%); }
+  .r3-hud[data-mode="spot"] .r3-title strong, .r3-hud[data-mode="spot"] .r3-title > span { display: none; }
+  .r3-hint, .r3-hud[data-mode="shelf"] .r3-hint { bottom: 112px; }
+  .r3-hud[data-mode="spot"] .r3-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 124px); }
+  .r3-music.is-docked, .r3-offer { bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); }
 }
 @media (pointer: coarse) { .r3-play kbd { display: none; } }
-@media (prefers-reduced-motion: reduce) { .r3-card, .r3-tape, .r3-curtain { animation: none; transition-duration: 1ms; } }
+@media (prefers-reduced-motion: reduce) { .r3-card, .r3-console i, .r3-curtain { animation: none; transition-duration: 1ms; } }

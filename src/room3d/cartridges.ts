@@ -176,6 +176,43 @@ interface Batch {
   dirty: boolean;
 }
 
+/** 模型底部插卡口凹槽的底面範圍；找不到凹槽就回傳 null。 */
+function connectorFloor(geometry: THREE.BufferGeometry, bottom: number): { x0: number; x1: number; z0: number; z1: number; y: number } | null {
+  const p = geometry.getAttribute('position'), n = geometry.getAttribute('normal');
+  const floor = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, y: 0 };
+  let count = 0;
+  for (let i = 0; i < p.count; i++) {
+    const deep = p.getY(i) - bottom;
+    if (n.getY(i) > -0.95 || deep < 0.0012 || deep > 0.02) continue;
+    floor.x0 = Math.min(floor.x0, p.getX(i)); floor.x1 = Math.max(floor.x1, p.getX(i));
+    floor.z0 = Math.min(floor.z0, p.getZ(i)); floor.z1 = Math.max(floor.z1, p.getZ(i));
+    floor.y = p.getY(i);
+    count++;
+  }
+  return count > 2 && floor.x1 - floor.x0 > 0.01 ? floor : null;
+}
+
+/** 插卡口裡的電路板邊緣與金手指。 */
+let contacts: THREE.CanvasTexture | null = null;
+function contactTexture(): THREE.CanvasTexture {
+  if (contacts) return contacts;
+  const [canvas, c] = makeCanvas(1024, 96);
+  c.fillStyle = '#14110f';
+  c.fillRect(0, 0, 1024, 96);
+  c.fillStyle = '#1d4a35';
+  c.fillRect(26, 26, 972, 44);
+  for (let i = 0; i < 30; i++) {
+    const gold = c.createLinearGradient(0, 28, 0, 68);
+    gold.addColorStop(0, '#f6d987'); gold.addColorStop(0.5, '#d3a23f'); gold.addColorStop(1, '#8f6420');
+    c.fillStyle = gold;
+    c.fillRect(40 + i * 31.8, 28, 21, 40);
+  }
+  contacts = new THREE.CanvasTexture(canvas);
+  contacts.colorSpace = THREE.SRGBColorSpace;
+  contacts.anisotropy = 8;
+  return contacts;
+}
+
 export interface HeroCart {
   group: THREE.Group;
   size: THREE.Vector3;
@@ -183,6 +220,10 @@ export interface HeroCart {
 }
 
 const LEAN = -0.075;
+/** 架上的卡帶一次看到上百片，反光會變成滿牆閃爍的亮點；只留一點點。拿在手上的那片多一些，才看得出塑膠質感。 */
+const WALL_GLOSS = 0.1, HERO_GLOSS = 0.35;
+/** 白色卡帶照到陽光也不能亮到看不清標籤。 */
+const CEILING = 0.8;
 
 function hash(text: string): number {
   let h = 2166136261;
@@ -196,7 +237,7 @@ export function shellColor(rom: RomInfo, system: SystemKey): string {
 }
 
 function patchAtlasUv(material: THREE.MeshStandardMaterial): void {
-  patchBakedLight(material);
+  patchBakedLight(material, WALL_GLOSS, CEILING);
   const base = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     base.call(material, shader, renderer);
@@ -273,9 +314,9 @@ export class CartridgeWall {
     labelGeometry.setAttribute('aBake', bake);
     labelGeometry.setAttribute('aRect', rect);
 
-    const bodyMaterial = new THREE.MeshStandardMaterial({ roughness: 0.58 });
-    patchBakedLight(bodyMaterial);
-    const labelMaterial = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.72 });
+    const bodyMaterial = new THREE.MeshStandardMaterial({ roughness: 0.85 });
+    patchBakedLight(bodyMaterial, WALL_GLOSS, CEILING);
+    const labelMaterial = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.95 });
     patchAtlasUv(labelMaterial);
     const body = new THREE.InstancedMesh(bodyGeometry, bodyMaterial, count);
     const label = new THREE.InstancedMesh(labelGeometry, labelMaterial, count);
@@ -300,7 +341,7 @@ export class CartridgeWall {
   /** 換情境燈後，重新計算每張卡帶收到的層板燈與霓虹光。 */
   relight(): void {
     const color = new THREE.Color();
-    const led = this.lighting.mood.groups.led;
+    const led = this.lighting.mood.groups.led * 0.5;
     for (const batch of this.batches.values()) {
       const bake = batch.body.geometry.getAttribute('aBake') as THREE.InstancedBufferAttribute;
       batch.zone.slots.forEach((slot, i) => {
@@ -410,20 +451,20 @@ export class CartridgeWall {
       return new THREE.BufferAttribute(data, 4);
     };
     const bodyGeometry = whiteGeometry(model.geometry);
-    bodyGeometry.setAttribute('aBake', constant(bodyGeometry.getAttribute('position').count, 1.15));
-    const bodyMaterial = new THREE.MeshStandardMaterial({ color: shellColor(rom, system), roughness: 0.4 });
-    patchBakedLight(bodyMaterial);
+    bodyGeometry.setAttribute('aBake', constant(bodyGeometry.getAttribute('position').count, 0.75));
+    const bodyMaterial = new THREE.MeshStandardMaterial({ color: shellColor(rom, system), roughness: 0.55 });
+    patchBakedLight(bodyMaterial, HERO_GLOSS, CEILING);
     const labelGeometry = new THREE.PlaneGeometry(model.label.w, model.label.h);
     labelGeometry.translate(model.label.center[0], model.label.center[1], model.label.center[2] + 0.0006);
-    labelGeometry.setAttribute('aBake', constant(4, 1.25));
+    labelGeometry.setAttribute('aBake', constant(4, 0.8));
     const width = 768, height = Math.round(width / (model.label.w / model.label.h));
     const [canvas, context] = makeCanvas(width, height);
     drawLabel(context, 0, 0, width, height, rom, system, null);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
-    const labelMaterial = new THREE.MeshStandardMaterial({ map, roughness: 0.6 });
-    patchBakedLight(labelMaterial);
+    const labelMaterial = new THREE.MeshStandardMaterial({ map, roughness: 0.85 });
+    patchBakedLight(labelMaterial, HERO_GLOSS, CEILING);
     void loadCover(rom).then((art) => {
       if (!art) return;
       drawLabel(context, 0, 0, width, height, rom, system, art);
@@ -431,6 +472,17 @@ export class CartridgeWall {
     });
     const inner = new THREE.Group();
     inner.add(new THREE.Mesh(bodyGeometry, bodyMaterial), new THREE.Mesh(labelGeometry, labelMaterial));
+    const floor = connectorFloor(bodyGeometry, model.min[1]);
+    const extras: Array<{ dispose(): void }> = [];
+    if (floor) {
+      const edge = new THREE.PlaneGeometry(floor.x1 - floor.x0, floor.z1 - floor.z0).rotateX(Math.PI / 2);
+      edge.translate((floor.x0 + floor.x1) / 2, floor.y - 0.0004, (floor.z0 + floor.z1) / 2);
+      edge.setAttribute('aBake', constant(4, 0.8));
+      const gold = new THREE.MeshStandardMaterial({ map: contactTexture(), roughness: 0.85 });
+      patchBakedLight(gold, HERO_GLOSS, CEILING);
+      inner.add(new THREE.Mesh(edge, gold));
+      extras.push(edge, gold);
+    }
     // 以底部中心為原點，插進卡槽時直接對齊。
     inner.position.set(0, -model.min[1], 0);
     group.add(inner);
@@ -439,7 +491,7 @@ export class CartridgeWall {
       size: new THREE.Vector3(...model.size),
       dispose() {
         group.removeFromParent();
-        for (const item of [bodyGeometry, labelGeometry, bodyMaterial, labelMaterial, map]) item.dispose();
+        for (const item of [bodyGeometry, labelGeometry, bodyMaterial, labelMaterial, map, ...extras]) item.dispose();
       },
     };
   }

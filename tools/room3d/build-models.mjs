@@ -13,7 +13,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
-import { bounds, makeTransform, readStl, tessellate, toIndexed, transformSoup } from './geometry.mjs';
+import { bounds, makeTransform, readStl, splitPieces, tessellate, toIndexed, transformSoup } from './geometry.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean)
@@ -42,6 +42,39 @@ const CLOSE_UP = new Set(['gb', 'gg']);
 /** 由網頁重複擺放的小物，保留自己的座標。 */
 const isProp = (id) => /^(can|bottle)_/.test(id);
 const anchors = {};
+
+/**
+ * 會動的部位：從模型裡挑出既有的零件，各自成組（形狀不變，只是分開存）。座標是房間座標（公尺）。
+ * pick(這一塊的範圍, 檔名) 決定整塊要不要動；above 用在連成一體的零件，只取這個高度以上的面。
+ */
+const inside = (box, min, max) => box.min.every((v, a) => v >= min[a] - 0.004) && box.max.every((v, a) => v <= max[a] + 0.004);
+const MOVING = [
+  { id: 'chair', owner: 'desk', pivot: [-4.42, 0, 1.48], pick: (box, file) => /chair/.test(file) || (/black/.test(file) && inside(box, [-4.73, 0, 1.13], [-4.09, 0.72, 1.85])), above: 0.3 },
+  { id: 'flap', owner: 'vending', pivot: [4.972, 0.407, 0.97], pick: (box, file) => /trim|metal/.test(file) && inside(box, [4.964, 0.229, 0.699], [4.998, 0.412, 1.245]) },
+];
+function takeMoving(owner, file, soup) {
+  const rules = MOVING.filter((rule) => rule.owner === owner);
+  if (!rules.length) return [{ soup, moving: null }];
+  const out = [], rest = [];
+  for (const piece of splitPieces(soup)) {
+    const rule = rules.find((item) => item.pick(bounds(piece), file));
+    if (!rule) { rest.push(piece); continue; }
+    const up = [], down = [];
+    for (let i = 0; i < piece.length; i += 9) {
+      const lowest = Math.min(piece[i + 1], piece[i + 4], piece[i + 7]);
+      (rule.above === undefined || lowest >= rule.above ? up : down).push(...piece.subarray(i, i + 9));
+    }
+    if (up.length) out.push({ soup: Float32Array.from(up), moving: rule.id });
+    if (down.length) rest.push(Float32Array.from(down));
+  }
+  if (rest.length) {
+    const all = new Float32Array(rest.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const part of rest) { all.set(part, at); at += part.length; }
+    out.push({ soup: all, moving: null });
+  }
+  return out;
+}
 
 await MeshoptEncoder.ready;
 await MeshoptSimplifier.ready;
@@ -142,7 +175,9 @@ for (const [id, model] of Object.entries(room.models)) {
   for (const part of model.parts) {
     let soup = readStl(resolve(args.room, part.file));
     if (MAX_EDGE[part.finish] && !SEPARATE_ROLES.test(part.role || '')) soup = tessellate(soup, MAX_EDGE[part.finish]);
-    pieces.push({ key: `${id}/${part.file.split('/').pop().replace(/\.stl$/, '')}`, role: part.role || null, finish: part.finish || 'plastic', color: hex(part.color || '#888888'), soup, owner: id });
+    for (const piece of takeMoving(id, part.file, soup)) {
+      pieces.push({ key: `${id}/${part.file.split('/').pop().replace(/\.stl$/, '')}`, role: part.role || null, finish: part.finish || 'plastic', color: hex(part.color || '#888888'), soup: piece.soup, owner: id, moving: piece.moving });
+    }
   }
   anchors[id] = mapAnchors(model.anchors || {}, (p) => p, 1);
 }
@@ -245,11 +280,15 @@ const output = { version: 1, meshes: [], carts: {}, props: {}, anchors };
 const buckets = new Map();
 for (const piece of pieces) {
   if (isSeparate(piece)) continue;
-  const key = CLOSE_UP.has(piece.owner) ? `${piece.owner}:${piece.finish}` : piece.finish;
+  const key = piece.moving ? `move:${piece.moving}:${piece.finish}` : CLOSE_UP.has(piece.owner) ? `${piece.owner}:${piece.finish}` : piece.finish;
   const list = buckets.get(key);
   if (list) list.push(piece); else buckets.set(key, [piece]);
 }
-for (const [key, list] of buckets) output.meshes.push({ name: `static:${key}`, finish: list[0].finish, ...encode(list) });
+for (const [key, list] of buckets) {
+  const { moving, finish } = list[0];
+  output.meshes.push(moving ? { name: key, role: `move:${moving}`, finish, ...encode(list) } : { name: `static:${key}`, finish, ...encode(list) });
+}
+anchors.moving = Object.fromEntries(MOVING.map((rule) => [rule.id, { pivot: rule.pivot }]));
 for (const piece of pieces) {
   if (!isSeparate(piece)) continue;
   output.meshes.push({ name: piece.key, role: piece.role || (piece.owner === 'ladder' ? 'ladder' : piece.finish), owner: piece.owner, finish: piece.finish, color: piece.color, ...encode([piece]) });

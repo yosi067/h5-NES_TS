@@ -1,10 +1,19 @@
 /**
- * 收藏室的 2D 介面：主機標籤帶、遊戲資訊卡、搜尋與遊戲中的控制列。
+ * 收藏室的 2D 介面：主機展示列、燈光與音樂面板、遊戲資訊卡、搜尋與遊戲中的控制列。
  */
+import { pageAssetUrl } from './asset-url';
 import type { SystemKey } from '../app/types';
 import { escapeHtml } from '../ui/html';
 
-export interface TapeItem { system: SystemKey; label: string; count: number }
+export interface ConsoleItem { system: SystemKey; label: string; count: number }
+export interface MoodItem { label: string; swatch: [string, string] }
+export interface MusicState { title: string; detail: string; color: string; playing: boolean; muted: boolean; volume: number }
+export type Place = 'sofa' | 'desk' | 'vending';
+export interface Choice { text: string; primary?: boolean; run(): void }
+
+/** 展示列的主機圖（由 tools/room3d 從 3D 模型拍下），一張圖橫向排列。 */
+const SHOTS: SystemKey[] = ['nes', 'gb', 'snes', 'arcade', 'gg', 'genesis', 'n64'];
+const SHORT: Partial<Record<SystemKey, string>> = { nes: 'FC', gb: 'GB', snes: 'SFC', arcade: '街機', gg: 'GG', genesis: 'MD', n64: 'N64', sms: 'SMS' };
 
 export interface GameCard {
   title: string;
@@ -22,7 +31,10 @@ export interface SearchHit { file: string; title: string; system: string; cover:
 export interface HudActions {
   openSystem(system: SystemKey): void;
   back(): void;
-  cycleMood(): void;
+  pickMood(index: number): void;
+  openPlace(place: Place): void;
+  music(action: 'toggle' | 'next' | 'previous' | 'mute'): void;
+  musicVolume(value: number): void;
   openClassic(): void;
   openFile(): void;
   search(query: string): SearchHit[];
@@ -48,7 +60,19 @@ const ICONS = {
   handheld: icon('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><rect x="8.5" y="5" width="7" height="6"/><path d="M9 15.5h3M10.5 14v3M15 15.5h.01"/>'),
   view: icon('<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>'),
   menu: icon('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  music: icon('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'),
+  sound: icon('<path d="M4 10v4h3l5 4V6L7 10H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4"/>'),
+  silent: icon('<path d="M4 10v4h3l5 4V6L7 10H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>'),
+  previous: icon('<path d="M18 6v12l-9-6z" fill="currentColor"/><path d="M6 6v12"/>'),
+  next: icon('<path d="M6 6v12l9-6z" fill="currentColor"/><path d="M18 6v12"/>'),
+  playing: icon('<path d="M8 5.5v13M16 5.5v13" stroke-width="3.4"/>'),
+  paused: icon('<path d="M8 5.5v13l11-6.5z" fill="currentColor"/>'),
+  sofa: icon('<path d="M5 11V8a2.5 2.5 0 0 1 2.5-2.5h9A2.5 2.5 0 0 1 19 8v3"/><path d="M3 13a2 2 0 0 1 4 0v1.500h10V13a2 2 0 0 1 4 0v5H3zM5.500 18v2M18.500 18v2"/>'),
+  desk: icon('<rect x="4" y="4.500" width="16" height="10" rx="1.500"/><path d="M12 14.500v4M8 18.500h8"/>'),
+  vending: icon('<rect x="5" y="2.500" width="14" height="19" rx="1.500"/><path d="M8 6h5v8H8zM16 6.500h.01M16 9.500h.01M8 18h8"/>'),
 };
+
+const PLACES: Array<[Place, string]> = [['sofa', '沙發'], ['desk', '電腦桌'], ['vending', '販賣機']];
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, html = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -59,7 +83,11 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
 
 export class Hud {
   readonly root = make('div', 'r3-hud');
-  private readonly tapes = make('nav', 'r3-tapes');
+  private readonly dock = make('nav', 'r3-dock');
+  private readonly places = make('nav', 'r3-places');
+  private readonly moods = make('div', 'r3-panel r3-moods');
+  private readonly music = make('section', 'r3-panel r3-music');
+  private readonly offer = make('section', 'r3-panel r3-offer');
   private readonly tools = make('div', 'r3-tools');
   private readonly title = make('div', 'r3-title');
   private readonly card = make('section', 'r3-card');
@@ -71,21 +99,30 @@ export class Hud {
   private readonly searchInput = make('input', 'r3-search-input');
   private readonly searchList = make('div', 'r3-search-list');
   private moodButton!: HTMLButtonElement;
+  private musicButton!: HTMLButtonElement;
+  private readonly musicParts = {} as Record<'title' | 'detail' | 'toggle' | 'mute', HTMLElement> & { volume: HTMLInputElement };
   private favoriteButton!: HTMLButtonElement;
   private hintTimer = 0;
   private playTimer = 0;
   private searchReturn: HTMLElement | null = null;
 
   constructor(private readonly actions: HudActions) {
-    this.tapes.setAttribute('aria-label', '選擇主機');
+    this.dock.setAttribute('aria-label', '選擇主機');
+    this.dock.style.setProperty('--shots', `url("${pageAssetUrl('assets/room3d/consoles.webp')}")`);
+    this.places.setAttribute('aria-label', '房間裡的地方');
+    this.offer.setAttribute('aria-label', '飲料');
     this.card.setAttribute('aria-label', '遊戲資訊');
     this.status.setAttribute('role', 'status');
     this.status.className = 'r3-status r3-sr';
     this.buildTools();
+    this.buildMusic();
+    for (const [place, label] of PLACES) this.button(this.places, 'r3-btn r3-place', ICONS[place], label, () => this.actions.openPlace(place)).dataset.place = place;
     this.buildPlay();
     this.buildSearch();
-    for (const node of [this.card, this.searchPanel, this.tag, this.play, this.title]) node.hidden = true;
-    this.root.append(this.title, this.tools, this.tag, this.hint, this.tapes, this.card, this.searchPanel, this.play, this.status);
+    for (const node of [this.card, this.searchPanel, this.tag, this.play, this.title, this.moods, this.music, this.offer]) node.hidden = true;
+    this.root.append(this.title, this.tools, this.tag, this.hint, this.places, this.dock, this.offer, this.moods, this.music, this.card, this.searchPanel, this.play, this.status);
+    // 點面板以外的地方就收起來。
+    this.root.ownerDocument.addEventListener('pointerdown', this.onOutside, true);
   }
 
   private button(parent: HTMLElement, className: string, iconHtml: string, text: string, onClick: () => void, key = ''): HTMLButtonElement {
@@ -100,13 +137,117 @@ export class Hud {
 
   private buildTools(): void {
     this.button(this.tools, 'r3-btn', ICONS.search, '搜尋', () => this.openSearch());
-    this.moodButton = this.button(this.tools, 'r3-btn', ICONS.light, '燈光', () => this.actions.cycleMood());
+    this.moodButton = this.button(this.tools, 'r3-btn', ICONS.light, '燈光', () => this.togglePanel(this.moods, this.moodButton));
+    this.musicButton = this.button(this.tools, 'r3-btn', ICONS.music, '音樂', () => this.togglePanel(this.music, this.musicButton));
+    for (const button of [this.moodButton, this.musicButton]) button.setAttribute('aria-expanded', 'false');
     this.button(this.tools, 'r3-btn', ICONS.file, '讀取 ROM', () => this.actions.openFile());
     this.button(this.tools, 'r3-btn', ICONS.magazine, '雜誌大廳', () => this.actions.openClassic());
   }
 
+  private readonly onOutside = (event: Event): void => {
+    const target = event.target as Node;
+    for (const [panel, button] of [[this.moods, this.moodButton], [this.music, this.musicButton]] as const) {
+      if (!panel.hidden && !panel.classList.contains('is-docked') && !panel.contains(target) && !button.contains(target)) this.closePanel(panel, button);
+    }
+  };
+
+  private togglePanel(panel: HTMLElement, button: HTMLButtonElement): void {
+    if (!panel.hidden) { this.closePanel(panel, button); return; }
+    this.closePanels();
+    panel.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    panel.querySelector<HTMLElement>('[aria-pressed="true"], button')?.focus({ preventScroll: true });
+  }
+
+  private closePanel(panel: HTMLElement, button: HTMLButtonElement): void {
+    panel.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+  }
+
+  /** @returns 是否真的收起了什麼（Esc 先收面板，再離開）。 */
+  closePanels(): boolean {
+    let closed = false;
+    for (const [panel, button] of [[this.moods, this.moodButton], [this.music, this.musicButton]] as const) {
+      if (panel.hidden || panel.classList.contains('is-docked')) continue;
+      this.closePanel(panel, button);
+      closed = true;
+    }
+    return closed;
+  }
+
+  private buildMusic(): void {
+    this.music.setAttribute('aria-label', '音樂播放器');
+    const copy = make('div', 'r3-music-copy');
+    const { musicParts: parts } = this;
+    copy.append(parts.title = make('b', ''), parts.detail = make('small', ''));
+    const row = make('div', 'r3-music-row');
+    this.button(row, 'r3-btn r3-round', ICONS.previous, '上一首', () => this.actions.music('previous'));
+    parts.toggle = this.button(row, 'r3-btn r3-round r3-primary', ICONS.playing, '暫停', () => this.actions.music('toggle'));
+    this.button(row, 'r3-btn r3-round', ICONS.next, '下一首', () => this.actions.music('next'));
+    parts.mute = this.button(row, 'r3-btn r3-round', ICONS.sound, '靜音', () => this.actions.music('mute'));
+    parts.volume = make('input', 'r3-volume');
+    Object.assign(parts.volume, { type: 'range', min: '0', max: '100' });
+    parts.volume.setAttribute('aria-label', '音樂音量');
+    parts.volume.addEventListener('input', () => this.actions.musicVolume(Number(parts.volume.value) / 100));
+    row.append(parts.volume);
+    this.music.append(copy, row);
+  }
+
+  setMusic(state: MusicState): void {
+    const { title, detail, toggle, mute, volume } = this.musicParts;
+    title.textContent = state.title;
+    detail.textContent = state.detail;
+    this.music.style.setProperty('--track', state.color);
+    const swap = (node: HTMLElement, iconHtml: string, text: string) => { node.innerHTML = `${iconHtml}<span>${text}</span>`; node.setAttribute('aria-label', text); node.title = text; };
+    swap(toggle, state.playing ? ICONS.playing : ICONS.paused, state.playing ? '暫停' : '播放');
+    swap(mute, state.muted ? ICONS.silent : ICONS.sound, state.muted ? '取消靜音' : '靜音');
+    mute.setAttribute('aria-pressed', String(state.muted));
+    const level = Math.round((state.muted ? 0 : state.volume) * 100);
+    volume.value = String(level);
+    volume.style.setProperty('--level', `${level}%`);
+    this.musicButton.classList.toggle('is-off', state.muted || !state.playing);
+  }
+
+  setMoods(items: MoodItem[]): void {
+    this.moods.setAttribute('role', 'group');
+    this.moods.setAttribute('aria-label', '房間燈光');
+    this.moods.replaceChildren(...items.map((item, index) => {
+      const button = make('button', 'r3-mood', `<i style="background:linear-gradient(180deg, ${item.swatch[0]}, ${item.swatch[1]})"></i><span>${escapeHtml(item.label)}</span>`);
+      button.type = 'button';
+      button.addEventListener('click', () => { this.closePanel(this.moods, this.moodButton); this.actions.pickMood(index); });
+      return button;
+    }));
+  }
+
+  /** 目前站在哪個地方；null 代表房間中央。 */
+  setPlace(place: Place | null): void {
+    this.places.querySelectorAll<HTMLElement>('.r3-place').forEach((node) => {
+      const on = node.dataset.place === place;
+      node.classList.toggle('is-on', on);
+      node.setAttribute('aria-pressed', String(on));
+    });
+    this.root.dataset.place = place ?? '';
+    this.music.classList.toggle('is-docked', place === 'desk');
+    this.music.hidden = place !== 'desk';
+    this.musicButton.hidden = place === 'desk';
+    this.musicButton.setAttribute('aria-expanded', 'false');
+    if (place !== 'vending') this.hideOffer();
+  }
+
+  /** 選好飲料或拿在手上時的說明與選項。 */
+  showOffer(title: string, detail: string, choices: Choice[]): void {
+    this.offer.hidden = false;
+    this.offer.replaceChildren(make('div', 'r3-offer-copy', `<b>${escapeHtml(title)}</b><small>${escapeHtml(detail)}</small>`));
+    const row = make('div', 'r3-offer-row');
+    for (const choice of choices) this.button(row, `r3-btn${choice.primary ? ' r3-primary' : ''}`, '', choice.text, choice.run);
+    this.offer.append(row);
+    this.announce(`${title}，${detail}`);
+  }
+
+  hideOffer(): void { this.offer.hidden = true; }
+
   private buildPlay(): void {
-    this.button(this.play, 'r3-btn', ICONS.handheld, '掌機模式', () => this.actions.handheld(), 'F8');
+    this.button(this.play, 'r3-btn r3-desktop-only', ICONS.handheld, '掌機模式', () => this.actions.handheld(), 'F8');
     this.button(this.play, 'r3-btn', ICONS.view, '換視角', () => this.actions.cycleView(), 'F10');
     this.button(this.play, 'r3-btn r3-desktop-only', ICONS.menu, '選單', () => this.actions.menu(), 'M');
     this.button(this.play, 'r3-btn', ICONS.back, '退出卡帶', () => this.actions.leaveGame(), 'Esc');
@@ -137,34 +278,36 @@ export class Hud {
     this.searchPanel.append(head, this.searchList);
   }
 
-  setTapes(items: TapeItem[]): void {
-    this.tapes.replaceChildren(...items.map((item) => {
-      const tape = make('button', 'r3-tape', `<b>${escapeHtml(item.label)}</b><small>${item.count}</small>`);
-      tape.type = 'button';
-      tape.dataset.system = item.system;
-      tape.setAttribute('aria-label', `${item.label}，${item.count} 款`);
-      tape.addEventListener('click', () => { tape.blur(); this.actions.openSystem(item.system); });
-      return tape;
+  setConsoles(items: ConsoleItem[]): void {
+    this.dock.style.setProperty('--count', String(items.length));
+    this.dock.replaceChildren(...items.map((item) => {
+      const button = make('button', 'r3-console', `<i></i><span class="r3-console-name"><b class="is-long">${escapeHtml(item.label)}</b><b class="is-short">${escapeHtml(SHORT[item.system] ?? item.label)}</b><small>${item.count}</small></span>`);
+      button.type = 'button';
+      button.dataset.system = item.system;
+      button.style.setProperty('--shot', String(Math.max(0, SHOTS.indexOf(item.system === 'sms' ? 'genesis' : item.system))));
+      button.setAttribute('aria-label', `${item.label}，${item.count} 款`);
+      button.addEventListener('click', () => { button.blur(); this.actions.openSystem(item.system); });
+      return button;
     }));
   }
 
-  setActiveTape(system: SystemKey | null): void {
-    this.tapes.querySelectorAll<HTMLElement>('.r3-tape').forEach((tape) => {
-      const on = tape.dataset.system === system;
-      tape.classList.toggle('is-on', on);
-      tape.setAttribute('aria-pressed', String(on));
-      if (on) tape.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  setActiveConsole(system: SystemKey | null): void {
+    this.dock.querySelectorAll<HTMLElement>('.r3-console').forEach((node) => {
+      const on = node.dataset.system === system;
+      node.classList.toggle('is-on', on);
+      node.setAttribute('aria-pressed', String(on));
     });
   }
 
-  setMood(label: string): void {
+  setMood(index: number, label: string): void {
     this.moodButton.querySelector('span')!.textContent = label;
     this.moodButton.title = `燈光：${label}`;
-    this.moodButton.setAttribute('aria-label', `燈光：${label}，點一下切換`);
+    this.moodButton.setAttribute('aria-label', `燈光：${label}，點一下更換`);
+    [...this.moods.children].forEach((node, i) => { node.classList.toggle('is-on', i === index); node.setAttribute('aria-pressed', String(i === index)); });
   }
 
   /** 架上標題與返回鈕；傳 null 代表回到房間全景。 */
-  setShelfTitle(title: string | null, detail = ''): void {
+  setTitle(title: string | null, detail = ''): void {
     this.title.hidden = !title;
     this.title.replaceChildren();
     if (!title) return;
@@ -172,13 +315,16 @@ export class Hud {
     this.title.append(make('strong', '', escapeHtml(title)), make('span', '', escapeHtml(detail)));
   }
 
-  setMode(mode: 'room' | 'shelf' | 'card' | 'busy' | 'play'): void {
+  setMode(mode: 'room' | 'shelf' | 'spot' | 'card' | 'busy' | 'play'): void {
     this.root.dataset.mode = mode;
     this.play.hidden = mode !== 'play';
-    this.tapes.hidden = mode === 'busy' || mode === 'play' || mode === 'card';
+    this.dock.hidden = mode !== 'room' && mode !== 'shelf';
+    this.places.hidden = mode !== 'room' && mode !== 'spot';
     this.tools.hidden = mode === 'busy' || mode === 'play' || mode === 'card';
-    if (mode !== 'room' && mode !== 'shelf') { this.showTag(null); this.closeSearch(); }
-    if (mode !== 'shelf') this.title.hidden = true;
+    this.closePanels();
+    if (mode !== 'spot') this.setPlace(null);
+    if (this.tools.hidden) { this.showTag(null); this.closeSearch(); }
+    if (mode !== 'shelf' && mode !== 'spot') this.title.hidden = true;
     if (mode !== 'card') this.card.hidden = true;
     if (mode === 'play') this.wakePlay();
   }
@@ -270,4 +416,6 @@ export class Hud {
       return row;
     }));
   }
+
+  dispose(): void { this.root.ownerDocument.removeEventListener('pointerdown', this.onOutside, true); }
 }
