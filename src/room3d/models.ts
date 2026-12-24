@@ -14,6 +14,11 @@ interface EncodedMesh {
   indices: number;
   min: Vec3;
   extent: number;
+  /** 有毛的模型才有：每個頂點的毛流、毛長、花紋與會動的部位（見 tools/room3d/cat-coat.mjs）。 */
+  f?: [number, number];
+  /** 遠看用的粗略網格，和原本的網格共用頂點。 */
+  far?: [number, number];
+  farIndices?: number;
 }
 
 export interface PlaneAnchor { center: Vec3; w: number; h: number; tiltDeg?: number; cornerRadius?: number; depthBehind?: number }
@@ -40,6 +45,7 @@ interface ModelsJson {
   meshes: Array<EncodedMesh & { name: string; role?: string; owner?: string; finish: string; color?: Vec3 }>;
   carts: Record<string, EncodedMesh & { box: { min: Vec3; max: Vec3; size: Vec3 }; anchors: ModelAnchors }>;
   props?: Record<string, EncodedMesh & { box: { min: Vec3; max: Vec3; size: Vec3 }; anchors: ModelAnchors }>;
+  figures?: Record<string, { box: { min: Vec3; max: Vec3; size: Vec3 }; anchors: ModelAnchors; parts: Array<EncodedMesh & { role: string; finish: string; color: Vec3 }> }>;
   anchors: Record<string, ModelAnchors>;
 }
 
@@ -63,7 +69,11 @@ export interface CartModel {
 /** 重複擺放的小物（飲料）：以自己的原點為準。 */
 export interface PropModel { geometry: THREE.BufferGeometry; size: Vec3; min: Vec3; anchors: ModelAnchors }
 
+/** 各部位可以分開動的東西（扭蛋、貓）：以自己的原點為準，正面朝 +z。 */
+export interface FigureModel { parts: Array<{ role: string; finish: string; geometry: THREE.BufferGeometry; /** 遠看用的索引。 */ far?: THREE.BufferAttribute }>; size: Vec3; min: Vec3; anchors: ModelAnchors }
+
 export interface RoomModels {
+  figures: Record<string, FigureModel>;
   meshes: RoomMesh[];
   carts: Record<string, CartModel>;
   props: Record<string, PropModel>;
@@ -105,9 +115,31 @@ function decode(bin: Uint8Array, mesh: EncodedMesh): THREE.BufferGeometry {
   geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
   geometry.setAttribute('color', new THREE.BufferAttribute(color, 4, true));
   geometry.setAttribute('aBake', new THREE.BufferAttribute(bake, 4));
+  if (mesh.f) {
+    const fur = new Uint8Array(mesh.vertices * 16);
+    MeshoptDecoder.decodeVertexBuffer(fur, mesh.vertices, 16, bin.subarray(mesh.f[0], mesh.f[0] + mesh.f[1]));
+    const comb = new Int8Array(mesh.vertices * 4), phase = new Uint16Array(mesh.vertices * 2), coat = new Uint8Array(mesh.vertices * 4), bone = new Uint8Array(mesh.vertices * 4);
+    const words = new Uint16Array(fur.buffer);
+    for (let n = 0; n < mesh.vertices; n++) {
+      for (let a = 0; a < 4; a++) { comb[n * 4 + a] = fur[n * 16 + a]; coat[n * 4 + a] = fur[n * 16 + 8 + a]; bone[n * 4 + a] = fur[n * 16 + 12 + a]; }
+      phase[n * 2] = words[n * 8 + 2];
+      phase[n * 2 + 1] = words[n * 8 + 3];
+    }
+    geometry.setAttribute('aComb', new THREE.BufferAttribute(comb, 4, true));
+    geometry.setAttribute('aPhase', new THREE.BufferAttribute(phase, 2, true));
+    geometry.setAttribute('aCoat', new THREE.BufferAttribute(coat, 4, true));
+    geometry.setAttribute('aBone', new THREE.BufferAttribute(bone, 4, true));
+  }
   const index = new Uint32Array(indexBytes.buffer);
   geometry.setIndex(new THREE.BufferAttribute(mesh.vertices < 65536 ? Uint16Array.from(index) : index, 1));
   return geometry;
+}
+
+function decodeFar(bin: Uint8Array, mesh: EncodedMesh): THREE.BufferAttribute | undefined {
+  if (!mesh.far || !mesh.farIndices) return undefined;
+  const bytes = new Uint8Array(mesh.farIndices * 4);
+  MeshoptDecoder.decodeIndexBuffer(bytes, mesh.farIndices, 4, bin.subarray(mesh.far[0], mesh.far[0] + mesh.far[1]));
+  return new THREE.BufferAttribute(Uint16Array.from(new Uint32Array(bytes.buffer)), 1);
 }
 
 /** 依面的朝向把世界座標投影成貼圖座標（公尺），磚牆與木紋才會是真實尺寸。 */
@@ -164,6 +196,10 @@ export async function loadRoomModels(onProgress?: (ratio: number) => void): Prom
   }
   const props: Record<string, PropModel> = {};
   for (const [id, prop] of Object.entries(json.props ?? {})) props[id] = { geometry: decode(bin, prop), size: prop.box.size, min: prop.box.min, anchors: prop.anchors };
+  const figures: Record<string, FigureModel> = {};
+  for (const [id, figure] of Object.entries(json.figures ?? {})) {
+    figures[id] = { parts: figure.parts.map((part) => ({ role: part.role, finish: part.finish, geometry: decode(bin, part), far: decodeFar(bin, part) })), size: figure.box.size, min: figure.box.min, anchors: figure.anchors };
+  }
   onProgress?.(1);
-  return { meshes, carts, props, anchors: json.anchors };
+  return { meshes, carts, props, figures, anchors: json.anchors };
 }

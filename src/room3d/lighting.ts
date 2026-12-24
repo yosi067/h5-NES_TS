@@ -56,6 +56,16 @@ export const MOODS: Mood[] = [
   { ...NIGHT, key: 'cinema', label: '電影院', swatch: ['#2b2f45', '#0c0d14'], exposure: 0.95, bloom: [0.36, 1.05], ambient: 0.1, environment: 0.2, sun: { ...MOON, power: 1.7 }, groups: { window: 0.4, sky: 0, shelf: 0.14, lounge: 0.06, neonA: 0.3, neonB: 0.3, neonC: 0.25, hex: 0.3, desk: 0.3, vending: 0.5, led: 0.45 } },
 ];
 
+/** 燈光選單的最後一項：跟著現在的時間換。 */
+export const TIME_MOOD = { key: 'time' as const, label: '隨時間', swatch: ['#8fc6ee', '#2a2f7a'] as [string, string] };
+
+/** 清晨與傍晚是橘色的斜光，白天亮，入夜開霓虹。 */
+export function moodAt(date: Date): MoodKey {
+  const hour = date.getHours() + date.getMinutes() / 60;
+  if (hour >= 6.5 && hour < 16.5) return 'day';
+  return (hour >= 5.5 && hour < 6.5) || (hour >= 16.5 && hour < 18.75) ? 'dusk' : 'neon';
+}
+
 /** 使用者親手開關的燈；沒動過的照情境走。 */
 export type SwitchKey = 'neonA' | 'neonB' | 'neonC' | 'lounge';
 export function withSwitches(mood: Mood, switches: Partial<Record<SwitchKey, boolean>>, deskTint?: string): Mood {
@@ -83,6 +93,9 @@ export const EMITTERS: Record<string, { color: string; intensity: number; group:
   vend_sign: { color: '#ffffff', intensity: 1, group: 'vending' },
   vend_price: { color: '#ffffff', intensity: 0.55, group: 'vending' },
   vend_btn: { color: '#4cc3ff', intensity: 2.2, group: 'vending' },
+  // 扭蛋機的燈箱招牌與窗子裡的卡片。
+  gacha_sign: { color: '#ffffff', intensity: 0.95, group: 'vending' },
+  gacha_card: { color: '#ffffff', intensity: 0.42, group: 'vending' },
   marquee: { color: '#ffffff', intensity: 1.7, group: 'neonC' },
   rgb: { color: '#ff3fd0', intensity: 2.6, group: 'desk' },
 };
@@ -127,7 +140,7 @@ export class RoomLighting {
   private readonly loungeSpot = new THREE.SpotLight('#ffc182', 0, 7, 0.95, 0.9, 1.5);
   private readonly baked: THREE.BufferGeometry[] = [];
 
-  constructor(quality: QualityProfile) {
+  constructor(readonly quality: QualityProfile) {
     this.shelfSpot.position.set(2.4, 3.02, 0.9);
     this.shelfSpot.target.position.set(2.8, 1.35, -3.9);
     this.loungeSpot.position.set(-2.85, 2.9, -0.9);

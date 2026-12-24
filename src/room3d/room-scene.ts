@@ -7,6 +7,7 @@ import type { SystemKey } from '../app/types';
 import { EMITTERS, type Mood, RoomLighting } from './lighting';
 import { createFinishes } from './materials';
 import { displayTexture, Drinks, priceTexture, signTexture, writeDisplay } from './drinks';
+import { gachaCard, gachaPrice, gachaSign } from './gacha-art';
 import { addHandheldPrints } from './handheld-prints';
 import { addFacingUv, addWorldUv, type FacingAnchor, type ModelAnchors, type RoomMesh, type RoomModels, type Vec3 } from './models';
 import { CART_MODEL } from './cartridges';
@@ -20,7 +21,7 @@ import { cityTexture, MARQUEE_COUNT, marqueeTexture, POSTER_COUNT, posterTexture
 /** 可以點的東西；system 有值時代表那台主機，其餘看 id。 */
 export interface Pickable { system: SystemKey | null; id: string; box: THREE.Box3 }
 
-type Mover = 'chair' | 'flap';
+type Mover = 'chair' | 'flap' | 'dial' | 'outlet' | 'pile' | 'hour' | 'minute' | 'second';
 const box3 = (min: Vec3, max: Vec3) => new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max));
 /** 主機、電視以外可以互動的東西（公尺）。 */
 const PROPS: Array<[string, THREE.Box3]> = [
@@ -126,6 +127,7 @@ export class RoomScene {
       if (prints) { this.textures.set(`prints:${id}`, prints.material.map!); this.scene.add(prints); }
     }
     this.stockVending(models);
+    this.printGacha();
     ['arcade', 'arcade_b', 'arcade_c'].forEach((id, row) => this.addMarquee(this.anchors[id], row));
 
     for (const [system, id] of Object.entries(CART_MODEL)) {
@@ -159,24 +161,37 @@ export class RoomScene {
     const anchor = this.anchors.vending as { sign?: FacingAnchor; display?: FacingAnchor; window?: FacingAnchor; rails?: FacingAnchor[]; drinks?: Array<{ kind: string; pos: Vec3 }> } | undefined;
     if (!anchor) return;
     const size = this.quality.textureSize;
-    const picture = (plane: FacingAnchor | undefined, key: string, role: string, create: (ratio: number) => THREE.Texture) => {
-      if (!plane) return;
-      const material = new THREE.MeshBasicMaterial({ map: this.picture(key, () => create(plane.width / plane.height)) });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(plane.width, plane.height), material);
-      mesh.rotation.order = 'YXZ';
-      mesh.rotation.set(-THREE.MathUtils.degToRad(plane.tiltDeg ?? 0), Math.atan2(plane.facing[0], plane.facing[2]), 0);
-      mesh.position.set(...plane.center);
-      mesh.updateMatrixWorld();
-      mesh.position.addScaledVector(new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld), 0.0015);
-      this.emitters.push({ material, role, tint: null });
-      this.scene.add(mesh);
-    };
-    picture(anchor.sign, 'vend-sign', 'vend_sign', (ratio) => signTexture(size, ratio));
-    picture(anchor.display, 'vend-display', 'vend_sign', () => displayTexture());
-    anchor.rails?.forEach((rail) => picture(rail, 'vend-price', 'vend_price', (ratio) => priceTexture(size, ratio)));
+    this.hang(anchor.sign, 'vend-sign', 'vend_sign', (ratio) => signTexture(size, ratio));
+    this.hang(anchor.display, 'vend-display', 'vend_sign', () => displayTexture());
+    anchor.rails?.forEach((rail) => this.hang(rail, 'vend-price', 'vend_price', (ratio) => priceTexture(size, ratio)));
     const facing = anchor.window?.facing ?? [-1, 0, 0];
     this.drinks = new Drinks(models.props, anchor.drinks ?? [], Math.atan2(facing[0], facing[2]), size >= 1024 ? 256 : 160);
     for (const mesh of this.drinks.meshes) this.scene.add(mesh);
+  }
+
+  /** 在模型預留的平面上貼一張會發光的圖片。 */
+  private hang(plane: FacingAnchor | undefined, key: string, role: string, create: (ratio: number) => THREE.Texture): void {
+    if (!plane) return;
+    const material = new THREE.MeshBasicMaterial({ map: this.picture(key, () => create(plane.width / plane.height)) });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(plane.width, plane.height), material);
+    mesh.rotation.order = 'YXZ';
+    mesh.rotation.set(-THREE.MathUtils.degToRad(plane.tiltDeg ?? 0), Math.atan2(plane.facing[0], plane.facing[2]), 0);
+    mesh.position.set(...plane.center);
+    mesh.updateMatrixWorld();
+    mesh.position.addScaledVector(new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld), 0.0015);
+    this.emitters.push({ material, role, tint: null });
+    this.scene.add(mesh);
+  }
+
+  /** 扭蛋機：招牌、窗子裡的卡片、價格牌，以及可以點的範圍。 */
+  private printGacha(): void {
+    const anchor = this.anchors.gacha as { sign?: FacingAnchor; card?: FacingAnchor; price?: FacingAnchor; box?: { min: Vec3; max: Vec3 } } | undefined;
+    if (!anchor) return;
+    const size = Math.min(1024, this.quality.textureSize);
+    this.hang(anchor.sign, 'gacha-sign', 'gacha_sign', (ratio) => gachaSign(size, ratio));
+    this.hang(anchor.card, 'gacha-card', 'gacha_card', (ratio) => gachaCard(size, ratio));
+    this.hang(anchor.price, 'gacha-price', 'gacha_card', (ratio) => gachaPrice(size / 4, ratio));
+    if (anchor.box) this.pickables.push({ system: null, id: 'gacha', box: new THREE.Box3().setFromPoints([new THREE.Vector3(...anchor.box.min), new THREE.Vector3(...anchor.box.max)]) });
   }
 
   private addScreen(anchor: ModelAnchors, lcd: LcdLook | null = null): CrtScreen {
@@ -216,7 +231,8 @@ export class RoomScene {
 
     if (finish === 'glass') {
       const material = new THREE.MeshStandardMaterial({ color: '#b9c8e6', roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.09, depthWrite: false });
-      return new THREE.Mesh(geometry, material);
+      const pane = new THREE.Mesh(geometry, material);
+      return role.startsWith('move:') ? this.addMover(role.slice(5), pane) : pane;
     }
     if (/^led/.test(role)) {
       const material = new THREE.MeshBasicMaterial({ color: '#2a0705' });

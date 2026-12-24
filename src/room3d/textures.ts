@@ -61,11 +61,12 @@ function toTexture(canvas: HTMLCanvasElement, srgb: boolean, repeat = true): THR
   return texture;
 }
 
-export function makeCanvas(width: number, height: number): [HTMLCanvasElement, Ctx] {
+/** read：畫完要把像素讀回來的畫布，放在一般記憶體裡畫，讀的時候才不用等顯示卡。 */
+export function makeCanvas(width: number, height: number, read = false): [HTMLCanvasElement, Ctx] {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  return [canvas, canvas.getContext('2d')!];
+  return [canvas, canvas.getContext('2d', { willReadFrequently: read })!];
 }
 
 interface Surface { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture }
@@ -180,12 +181,14 @@ export const RUG_METERS = 2.4;
 export function rugTexture(size: number): Surface {
   const fuzz = tileNoise(size, 64, 2, 51);
   const worn = tileNoise(size, 4, 4, 52);
+  // 花紋的邊緣佔半個像素就畫半深，靠近看才不會是鋸齒。
+  const edge = (inside: number) => Math.min(1, Math.max(0, inside * size / 5.6 + 0.5));
   return surface(size, 1.5, (x, y, i) => {
     const u = Math.abs(((x / size * 4) % 1) - 0.5) + Math.abs(((y / size * 4) % 1) - 0.5);
-    const motif = Math.abs(u - 0.36) < 0.035 || Math.abs(u - 0.2) < 0.02 || u < 0.06;
-    const v = (0.72 + fuzz[i] * 0.4 - (worn[i] > 0.58 ? 0.1 : 0));
-    const [r, g, b] = motif ? [196, 160, 118] : [120, 52, 48];
-    return [r * v, g * v, b * v, fuzz[i], 0.95];
+    const motif = Math.max(edge(0.035 - Math.abs(u - 0.36)), edge(0.02 - Math.abs(u - 0.2)), edge(0.06 - u));
+    const v = (0.72 + fuzz[i] * 0.4 - 0.1 * Math.min(1, Math.max(0, (worn[i] - 0.54) / 0.08)));
+    const mix = (a: number, b: number) => (a + (b - a) * motif) * v;
+    return [mix(120, 196), mix(52, 160), mix(48, 118), fuzz[i], 0.95];
   });
 }
 

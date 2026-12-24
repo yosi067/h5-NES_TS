@@ -1376,7 +1376,7 @@
      "file": "decor/black.stl",
      "color": "#202226",
      "finish": "steel",
-     "triangles": 1524,
+     "triangles": 1456,
      "bounds": {
       "min": [
        -5048,
@@ -2314,6 +2314,468 @@
      "zMax": 150,
      "diameter": 66
     }
+   }
+  },
+  "gacha": {
+   "parts": [
+    {
+     "file": "gacha/body.stl",
+     "color": "#f3f0e8",
+     "finish": "plastic",
+     "triangles": 5860,
+     "bounds": {
+      "min": [
+       -860,
+       3552,
+       112
+      ],
+      "max": [
+       -420,
+       3985,
+       1028
+      ]
+     }
+    },
+    {
+     "file": "gacha/red.stl",
+     "color": "#d42a2a",
+     "finish": "gloss",
+     "triangles": 2372,
+     "bounds": {
+      "min": [
+       -868,
+       3523,
+       24
+      ],
+      "max": [
+       -412,
+       3985,
+       1066
+      ]
+     }
+    },
+    {
+     "file": "gacha/metal.stl",
+     "color": "#c9cdd2",
+     "finish": "metal",
+     "triangles": 2374,
+     "bounds": {
+      "min": [
+       -870,
+       3547,
+       8
+      ],
+      "max": [
+       -432,
+       3947,
+       696
+      ]
+     }
+    },
+    {
+     "file": "gacha/dark.stl",
+     "color": "#1b1c21",
+     "finish": "dark",
+     "triangles": 1340,
+     "bounds": {
+      "min": [
+       -857,
+       3552,
+       0
+      ],
+      "max": [
+       -423,
+       3977,
+       547
+      ]
+     }
+    },
+    {
+     "file": "gacha/dial.stl",
+     "color": "#d42a2a",
+     "finish": "gloss",
+     "role": "gacha_dial",
+     "triangles": 1594,
+     "bounds": {
+      "min": [
+       -719,
+       3517,
+       321
+      ],
+      "max": [
+       -561,
+       3574,
+       479
+      ]
+     }
+    },
+    {
+     "file": "gacha/flap.stl",
+     "color": "#dcecf0",
+     "finish": "glass",
+     "role": "gacha_flap",
+     "triangles": 56,
+     "bounds": {
+      "min": [
+       -783,
+       3560,
+       176
+      ],
+      "max": [
+       -497,
+       3570,
+       250
+      ]
+     }
+    },
+    {
+     "file": "gacha/sign.stl",
+     "color": "#fff6dc",
+     "finish": "emissive",
+     "role": "gacha_sign",
+     "triangles": 52,
+     "bounds": {
+      "min": [
+       -837,
+       3575,
+       954
+      ],
+      "max": [
+       -443,
+       3578,
+       1052
+      ]
+     }
+    },
+    {
+     "file": "gacha/box.stl",
+     "color": "#d9eaf0",
+     "finish": "glass",
+     "triangles": 160,
+     "bounds": {
+      "min": [
+       -853,
+       3568,
+       558
+      ],
+      "max": [
+       -427,
+       3719,
+       908
+      ]
+     }
+    },
+    {
+     "file": "gacha/capsule_yellow.stl",
+     "color": "#f5b81c",
+     "finish": "gloss",
+     "triangles": 600,
+     "bounds": {
+      "min": [
+       -815,
+       3573,
+       558
+      ],
+      "max": [
+       -432,
+       3717,
+       776
+      ]
+     }
+    },
+    {
+     "file": "gacha/capsule_blue.stl",
+     "color": "#2b7fd4",
+     "finish": "gloss",
+     "triangles": 660,
+     "bounds": {
+      "min": [
+       -831,
+       3573,
+       559
+      ],
+      "max": [
+       -457,
+       3717,
+       776
+      ]
+     }
+    },
+    {
+     "file": "gacha/capsule_green.stl",
+     "color": "#2fae6a",
+     "finish": "gloss",
+     "triangles": 600,
+     "bounds": {
+      "min": [
+       -848,
+       3573,
+       558
+      ],
+      "max": [
+       -432,
+       3717,
+       777
+      ]
+     }
+    }
+   ],
+   "anchors": {
+    "box": {
+     "min": [
+      -870,
+      3515,
+      0
+     ],
+     "max": [
+      -410,
+      3985,
+      1066
+     ]
+    },
+    "sign": {
+     "center": [
+      -640,
+      3575,
+      1003
+     ],
+     "width": 394,
+     "height": 98,
+     "corner": 13,
+     "facing": [
+      0,
+      -1,
+      0
+     ]
+    },
+    "card": {
+     "center": [
+      -640,
+      3717,
+      845
+     ],
+     "width": 396,
+     "height": 106,
+     "facing": [
+      0,
+      -1,
+      0
+     ],
+     "note": "visible strip of the white card board behind the capsules, above the pile; it is part of body.stl, so lay a picture 1 mm in front of it"
+    },
+    "price": {
+     "center": [
+      -486,
+      3559,
+      466
+     ],
+     "width": 74,
+     "height": 52,
+     "facing": [
+      0,
+      -1,
+      0
+     ],
+     "note": "optional: blank price card, part of body.stl"
+    },
+    "dial": {
+     "pivot": [
+      -640,
+      3574,
+      400
+     ],
+     "axis": [
+      0,
+      1,
+      0
+     ],
+     "radius": 79,
+     "note": "positive turn = clockwise for the player"
+    },
+    "flap": {
+     "pivot": [
+      -640,
+      3568,
+      253
+     ],
+     "axis": [
+      -1,
+      0,
+      0
+     ],
+     "opens": 75,
+     "note": "positive turn swings the foot out towards the player"
+    },
+    "outlet": {
+     "center": [
+      -640,
+      3613,
+      203
+     ],
+     "width": 294,
+     "height": 112,
+     "depth": 195,
+     "rest": [
+      -640,
+      3613,
+      156
+     ],
+     "restRadius": 32.5,
+     "note": "rest = underside of a 65 mm capsule lying in the tray; its centre is 32.5 higher"
+    },
+    "window": {
+     "center": [
+      -640,
+      3568,
+      732.75
+     ],
+     "width": 426,
+     "height": 350.5,
+     "depth": 149,
+     "facing": [
+      0,
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  "capsule": {
+   "parts": [
+    {
+     "file": "capsule/lower.stl",
+     "color": "#f5b81c",
+     "finish": "plastic",
+     "role": "capsule_lower",
+     "triangles": 1310,
+     "bounds": {
+      "min": [
+       -32.5,
+       -32.4,
+       -31.9
+      ],
+      "max": [
+       32.5,
+       32.4,
+       3.6
+      ]
+     }
+    },
+    {
+     "file": "capsule/upper.stl",
+     "color": "#e4f1f5",
+     "finish": "glass",
+     "role": "capsule_upper",
+     "triangles": 1158,
+     "bounds": {
+      "min": [
+       -32.5,
+       -32.4,
+       0
+      ],
+      "max": [
+       32.5,
+       32.4,
+       31.9
+      ]
+     }
+    }
+   ],
+   "anchors": {
+    "shell": {
+     "center": [
+      0,
+      0,
+      0
+     ],
+     "diameter": 65,
+     "innerRadius": 28.5
+    },
+    "seam": {
+     "z": 0,
+     "lip": 3.6,
+     "note": "the halves part along +Z; the lip of the lower half stands 3.6 above the seam"
+    }
+   }
+  },
+  "clock": {
+   "parts": [
+    {
+     "file": "clock/hour.stl",
+     "color": "#1b1d21",
+     "finish": "gloss",
+     "role": "clock_hour",
+     "triangles": 288,
+     "bounds": {
+      "min": [
+       -774,
+       3963.4,
+       2286
+      ],
+      "max": [
+       -746,
+       3978,
+       2436
+      ]
+     }
+    },
+    {
+     "file": "clock/minute.stl",
+     "color": "#1b1d21",
+     "finish": "gloss",
+     "role": "clock_minute",
+     "triangles": 244,
+     "bounds": {
+      "min": [
+       -771.5,
+       3959.4,
+       2280
+      ],
+      "max": [
+       -748.5,
+       3963.2,
+       2494
+      ]
+     }
+    },
+    {
+     "file": "clock/second.stl",
+     "color": "#d42a2a",
+     "finish": "gloss",
+     "role": "clock_second",
+     "triangles": 444,
+     "bounds": {
+      "min": [
+       -769.5,
+       3953.6,
+       2258.5
+      ],
+      "max": [
+       -750.5,
+       3959.2,
+       2504
+      ]
+     }
+    }
+   ],
+   "anchors": {
+    "center": [
+     -760,
+     3967,
+     2320
+    ],
+    "radius": 214,
+    "facing": [
+     0,
+     -1,
+     0
+    ],
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "note": "all hands drawn at 12; positive turn about axis = clockwise for the viewer"
    }
   }
  },

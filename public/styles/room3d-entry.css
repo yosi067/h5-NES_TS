@@ -31,3 +31,8 @@ body.room3d-ready .room3d-toggle { display: block; }
 .room3d-when-tv { display: none; }
 body.room3d-live .room3d-when-tv { display: inline; }
 body.room3d-live .room3d-when-handheld { display: none; }
+
+/* 手機從 3D 房間開玩時，右上角有「退出卡帶」；續玩提示往下讓一格，字也不要被切掉。 */
+@media (max-width: 700px) {
+  body.room3d-live.game-active .resume-banner, body.room3d-handheld .resume-banner { top: calc(env(safe-area-inset-top, 0px) + 60px); width: max-content; }
+}

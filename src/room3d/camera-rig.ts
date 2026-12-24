@@ -19,7 +19,9 @@ export class CameraRig {
   /** 使用者拖曳的視角偏移（弧度）。 */
   yaw = 0;
   pitch = 0;
-  yawLimit = 0;
+  /** 可以往右（負）與往左（正）轉多少。 */
+  yawMin = 0;
+  yawMax = 0;
   pitchLimit = 0;
   parallax = 0;
 
@@ -34,6 +36,9 @@ export class CameraRig {
   private readonly shift = new THREE.Vector2();
   /** 完整視窗與實際繪製的範圍（像素）。繪製範圍改變時畫面只是裁切，不會跳動。 */
   private frame = { w: 1, h: 1, x: 0, y: 0, width: 1, height: 1 };
+
+  /** 左右一樣多。 */
+  set yawLimit(value: number) { this.yawMin = -value; this.yawMax = value; }
 
   get moving(): boolean { return this.elapsed < this.duration; }
   get destination(): Pose { return this.to; }
@@ -91,7 +96,7 @@ export class CameraRig {
         this.shift.set(goalShift.x, goalShift.y);
       }
     }
-    this.yaw = THREE.MathUtils.clamp(this.yaw, -this.yawLimit, this.yawLimit);
+    this.yaw = THREE.MathUtils.clamp(this.yaw, this.yawMin, this.yawMax);
     this.pitch = THREE.MathUtils.clamp(this.pitch, -this.pitchLimit, this.pitchLimit);
     const ease = 1 - Math.exp(-dt * 7);
     const goal = [this.yaw, this.pitch, this.pointer.x * this.parallax, this.pointer.y * this.parallax * 0.6];

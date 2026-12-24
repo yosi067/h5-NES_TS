@@ -16,6 +16,8 @@ export const SHELF = {
   rowPitch: 0.25,
   /** 卡帶站立的深度。 */
   z: -3.79,
+  /** 層板前緣。 */
+  front: -3.7,
 } as const;
 
 export interface ShelfSlot { x: number; y: number; z: number; width: number }

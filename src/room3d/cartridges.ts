@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import type { RomInfo, SystemKey } from '../app/types';
 import { getRomCoverUrl, getRomDisplayName } from '../catalog/machines';
-import { getRomMagazineMeta } from '../data/rom-metadata';
+import { paintContacts, SlotFace } from './cart-blow';
 import type { RoomLighting } from './lighting';
 import { patchBakedLight } from './materials';
 import type { CartModel } from './models';
@@ -23,7 +23,7 @@ const SHELL_COLORS: Record<SystemKey, string[]> = {
   genesis: ['#1f2024'],
   snes: ['#b9b9c2', '#b2b2bc', '#c0c0c8'],
   n64: ['#7e8088', '#7e8088', '#d0a52c', '#53555e'],
-  arcade: ['#26282f', '#3a2430', '#22303d', '#2e2e24'],
+  arcade: ['#4b5061', '#70394b', '#38566f', '#5f5a3a'],
 };
 
 const LABEL_ACCENT: Record<SystemKey, string> = {
@@ -32,12 +32,12 @@ const LABEL_ACCENT: Record<SystemKey, string> = {
 
 const FONT = '"Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif';
 
-export interface CoverArt { image: ImageBitmap | HTMLImageElement; sx: number; sy: number; sw: number; sh: number; tone: string }
+export interface CoverArt { image: ImageBitmap; sx: number; sy: number; sw: number; sh: number; tone: string }
 
 let probe: CanvasRenderingContext2D | null = null;
 
 /** 封面圖四周有米色補邊，找出真正的圖面範圍與平均色。 */
-export function trimCover(image: ImageBitmap | HTMLImageElement): CoverArt {
+export function trimCover(image: ImageBitmap): CoverArt {
   const w = 60, h = 80;
   if (!probe) {
     const canvas = document.createElement('canvas');
@@ -80,11 +80,11 @@ function drawCover(c: CanvasRenderingContext2D, art: CoverArt, x: number, y: num
 }
 
 /** 依寬度換行；放不下時縮字，最多 maxLines 行。 */
-function drawTitle(c: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, h: number, maxSize: number, maxLines: number): void {
+function drawTitle(c: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, h: number, maxSize: number, maxLines: number, least = 0.42): void {
   // 字寬與字級成正比：每個詞只量一次，之後換字級直接按比例算（兩百多張標籤逐級重量會拖慢進場）。
   c.font = `800 100px ${FONT}`;
   const tokens = (text.match(/[A-Za-z0-9'.!?:&-]+\s*|\s+|./gu) ?? []).map((token) => ({ token, width: c.measureText(token).width / 100 }));
-  for (let size = maxSize; size >= maxSize * 0.42; size *= 0.92) {
+  for (let size = maxSize; size >= maxSize * least; size *= 0.92) {
     const lines: Array<{ text: string; width: number }> = [];
     let line = { text: '', width: 0 };
     for (const { token, width } of tokens) {
@@ -93,16 +93,18 @@ function drawTitle(c: CanvasRenderingContext2D, text: string, x: number, y: numb
     if (line.text.trim()) lines.push(line);
     const pitch = size * 1.18;
     const tooWide = lines.some((l) => l.width * size > w);
-    if ((lines.length > maxLines || lines.length * pitch > h || tooWide) && size * 0.92 >= maxSize * 0.42) continue;
+    if ((lines.length > maxLines || lines.length * pitch > h || tooWide) && size * 0.92 >= maxSize * least) continue;
     c.font = `800 ${size}px ${FONT}`;
     lines.slice(0, maxLines).forEach((l, i) => c.fillText(l.text.trim(), x, y + (h - Math.min(lines.length, maxLines) * pitch) / 2 + pitch * (i + 0.5), w));
     return;
   }
 }
 
-/** 一張卡帶標籤：橫式封面滿版加標題帶；直式封面在左、標題在右。 */
+/** 卡帶與架子上顯示的名稱：去掉後面括號裡的版本註記。 */
+export const shortTitle = (rom: RomInfo) => getRomDisplayName(rom).replace(/\s*[(（][^)）]*[)）]\s*$/, '');
+
+/** 一張卡帶標籤：橫式封面整張滿版；直式封面在左、大字標題在右。片名另外寫在層板前緣的標示牌上。 */
 export function drawLabel(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, rom: RomInfo, system: SystemKey, art: CoverArt | null): void {
-  const title = getRomDisplayName(rom).replace(/\s*[(（][^)）]*[)）]\s*$/, '');
   const accent = LABEL_ACCENT[system];
   c.save();
   c.beginPath();
@@ -113,27 +115,16 @@ export function drawLabel(c: CanvasRenderingContext2D, x: number, y: number, w: 
   c.fillRect(x, y, w, h);
   if (art && art.sw / art.sh >= 1.12) {
     drawCover(c, art, x, y, w, h);
-    const band = h * 0.25;
-    c.fillStyle = 'rgba(12,10,16,.86)';
-    c.fillRect(x, y + h - band, w, band);
-    c.fillStyle = accent;
-    c.fillRect(x, y + h - band, w, Math.max(1, h * 0.018));
-    c.fillStyle = '#fff';
-    c.textAlign = 'center';
-    drawTitle(c, title, x + w / 2, y + h - band, w * 0.94, band, band * 0.72, 1);
   } else {
-    const aw = art ? Math.min(w * 0.56, h * (art.sw / art.sh)) : 0;
+    // 標籤很扁時，直式封面只取中段，人物與標誌才夠大。
+    const aw = art ? Math.min(w * 0.54, h * Math.max(art.sw / art.sh, 1.06)) : 0;
     if (art) drawCover(c, art, x, y, aw, h);
-    const px = x + aw + w * 0.035, pw = w - aw - w * 0.07;
-    const meta = getRomMagazineMeta(rom);
-    c.fillStyle = 'rgba(255,255,255,.14)';
-    c.fillRect(x + aw, y, w - aw, h * 0.17);
-    c.textAlign = 'left';
-    c.fillStyle = 'rgba(255,255,255,.88)';
-    c.font = `700 ${h * 0.1}px ${FONT}`;
-    c.fillText(/^\d/.test(meta.year) ? meta.year : 'ARCHIVE', px, y + h * 0.09, pw);
+    const pad = w * 0.03;
+    c.fillStyle = accent;
+    c.fillRect(x + aw, y, Math.max(2, w * 0.014), h);
+    c.textAlign = 'center';
     c.fillStyle = '#fff';
-    drawTitle(c, title, px, y + h * 0.2, pw, h * 0.76, h * 0.2, 4);
+    drawTitle(c, shortTitle(rom), x + (aw + w) / 2 + w * 0.007, y + h * 0.05, w - aw - pad * 2, h * 0.9, h * 0.36, 3);
   }
   c.strokeStyle = 'rgba(0,0,0,.35)';
   c.lineWidth = Math.max(1, h * 0.012);
@@ -141,23 +132,17 @@ export function drawLabel(c: CanvasRenderingContext2D, x: number, y: number, w: 
   c.restore();
 }
 
-const covers = new Map<string, Promise<CoverArt | null>>();
-
-export function loadCover(rom: RomInfo): Promise<CoverArt | null> {
+/**
+ * 封面在背景解碼，畫的時候不佔主執行緒；用 <img> 的話，兩百多張會在剛進房間時一張一張解，畫面就會頓。
+ * 解開的圖很佔記憶體，畫完要 close()。
+ */
+export async function loadCover(rom: RomInfo): Promise<CoverArt | null> {
   const url = getRomCoverUrl(rom);
-  if (!url) return Promise.resolve(null);
-  let task = covers.get(url);
-  if (!task) {
-    task = new Promise((resolve) => {
-      const image = new Image();
-      image.decoding = 'async';
-      image.onload = () => { try { resolve(trimCover(image)); } catch { resolve(null); } };
-      image.onerror = () => resolve(null);
-      image.src = url;
-    });
-    covers.set(url, task);
-  }
-  return task;
+  if (!url) return null;
+  try {
+    const response = await fetch(url);
+    return response.ok ? trimCover(await createImageBitmap(await response.blob())) : null;
+  } catch { return null; }
 }
 
 interface Batch {
@@ -193,32 +178,32 @@ function connectorFloor(geometry: THREE.BufferGeometry, bottom: number): { x0: n
 }
 
 /** 插卡口裡的電路板邊緣與金手指。 */
-let contacts: THREE.CanvasTexture | null = null;
-function contactTexture(): THREE.CanvasTexture {
-  if (contacts) return contacts;
-  const [canvas, c] = makeCanvas(1024, 96);
-  c.fillStyle = '#14110f';
-  c.fillRect(0, 0, 1024, 96);
-  c.fillStyle = '#1d4a35';
-  c.fillRect(26, 26, 972, 44);
-  for (let i = 0; i < 30; i++) {
-    const gold = c.createLinearGradient(0, 28, 0, 68);
-    gold.addColorStop(0, '#f6d987'); gold.addColorStop(0.5, '#d3a23f'); gold.addColorStop(1, '#8f6420');
-    c.fillStyle = gold;
-    c.fillRect(40 + i * 31.8, 28, 21, 40);
-  }
-  contacts = new THREE.CanvasTexture(canvas);
-  contacts.colorSpace = THREE.SRGBColorSpace;
-  contacts.anisotropy = 8;
-  return contacts;
+const CONTACT_PINS: Record<SystemKey, number> = { nes: 30, gb: 32, gg: 22, sms: 25, genesis: 32, snes: 31, n64: 25, arcade: 28 };
+const contacts = new Map<number, THREE.CanvasTexture>();
+function contactTexture(pins: number): THREE.CanvasTexture {
+  let map = contacts.get(pins);
+  if (map) return map;
+  const [canvas, c] = makeCanvas(1536, 192);
+  paintContacts(c, 1536, 192, pins);
+  map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  contacts.set(pins, map);
+  return map;
 }
 
 export interface HeroCart {
   group: THREE.Group;
   size: THREE.Vector3;
+  /** 插卡口（以卡帶底部中心為原點）；沒有凹槽的卡帶是 null。 */
+  slot: { face: SlotFace; x: number; z: number; width: number; height: number } | null;
   dispose(): void;
 }
 
+/** 標示牌的大小（公尺）：略高於層板的厚度。 */
+const TAG = { w: 0.176, h: 0.032 };
+/** 架上的卡帶可以比主機的比例再大一點，把格子填滿；拿去插卡時會縮回原本大小。 */
+const SHELF_ENLARGE = 1.45;
 const LEAN = -0.075;
 /** 架上的卡帶一次看到上百片，反光會變成滿牆閃爍的亮點；只留一點點。拿在手上的那片多一些，才看得出塑膠質感。 */
 const WALL_GLOSS = 0.1, HERO_GLOSS = 0.35;
@@ -236,14 +221,19 @@ export function shellColor(rom: RomInfo, system: SystemKey): string {
   return palette[hash(rom.file) % palette.length];
 }
 
+/** 每個實例只取圖集裡屬於自己的那一格。 */
+function instancedRect(shader: { vertexShader: string }): void {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec4 aRect;')
+    .replace('#include <uv_vertex>', '#include <uv_vertex>\n\tvMapUv = aRect.xy + uv * aRect.zw;');
+}
+
 function patchAtlasUv(material: THREE.MeshStandardMaterial): void {
   patchBakedLight(material, WALL_GLOSS, CEILING);
   const base = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     base.call(material, shader, renderer);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aRect;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n\tvMapUv = aRect.xy + uv * aRect.zw;');
+    instancedRect(shader);
   };
   material.customProgramCacheKey = () => 'room3d-label';
 }
@@ -261,13 +251,77 @@ export function cartScale(system: SystemKey): number {
   return system === 'arcade' ? placements.arcadeCartScale : placements.hardwareScale;
 }
 
+/**
+ * 層板前緣的電子標示牌：每張卡帶正下方一塊，寫片名。
+ * 自己發光，所以不管房間多暗都看得清楚；全部的牌子合成一張圖、一次畫完。
+ */
+class ShelfTags {
+  readonly mesh: THREE.InstancedMesh;
+  private readonly texture: THREE.CanvasTexture;
+  private readonly material: THREE.MeshBasicMaterial;
+  /** 還沒寫上片名的牌子。 */
+  private readonly blank: Array<() => void> = [];
+
+  constructor(batches: Iterable<Batch>, quality: QualityProfile) {
+    const list = [...batches].flatMap((batch) => batch.roms.map((rom, i) => ({ rom, system: batch.system, slot: batch.zone.slots[i] })));
+    const cellW = quality.tier === 'low' ? 200 : 288, cellH = Math.round(cellW * TAG.h / TAG.w), columns = Math.floor(2048 / cellW);
+    const [canvas, c] = makeCanvas(columns * cellW, Math.ceil(list.length / columns) * cellH);
+    this.texture = new THREE.CanvasTexture(canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.anisotropy = 8;
+    const geometry = new THREE.PlaneGeometry(TAG.w, TAG.h);
+    const rect = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 4), 4);
+    geometry.setAttribute('aRect', rect);
+    this.material = new THREE.MeshBasicMaterial({ map: this.texture });
+    this.material.onBeforeCompile = instancedRect;
+    this.material.customProgramCacheKey = () => 'room3d-tag';
+    this.mesh = new THREE.InstancedMesh(geometry, this.material, list.length);
+    this.mesh.frustumCulled = false;
+    const matrix = new THREE.Matrix4();
+    c.textBaseline = 'middle';
+    c.textAlign = 'center';
+    list.forEach(({ rom, system, slot }, i) => {
+      const x = i % columns * cellW, y = Math.floor(i / columns) * cellH;
+      // 架子共用格的卡帶間隔很寬，牌子只留一般寬度。
+      this.mesh.setMatrixAt(i, matrix.makeTranslation(slot.x, slot.y - TAG.h / 2 + 0.003, SHELF.front + 0.0015));
+      c.fillStyle = '#17131a';
+      c.fillRect(x, y, cellW, cellH);
+      c.fillStyle = LABEL_ACCENT[system];
+      c.fillRect(x, y, cellW * 0.02, cellH);
+      this.blank.push(() => {
+        c.fillStyle = '#ffe9c9';
+        drawTitle(c, shortTitle(rom), x + cellW * 0.51, y, cellW * 0.94, cellH, cellH * 0.7, 1, 0.64);
+      });
+      rect.setXYZW(i, (x + 0.5) / canvas.width, 1 - (y + cellH - 0.5) / canvas.height, (cellW - 1) / canvas.width, (cellH - 1) / canvas.height);
+    });
+  }
+
+  /** 兩百多張牌子一次寫完會拖慢進場，所以進了房間再分批寫；全部寫好才換上去。 */
+  write(milliseconds: number): boolean {
+    if (!this.blank.length) return false;
+    for (const until = performance.now() + milliseconds; this.blank.length && performance.now() < until;) this.blank.pop()!();
+    return !this.blank.length && (this.texture.needsUpdate = true);
+  }
+
+  set glow(value: number) { this.material.color.setScalar(value); }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+    this.texture.dispose();
+    this.mesh.dispose();
+  }
+}
+
 export class CartridgeWall {
   readonly group = new THREE.Group();
   readonly batches = new Map<SystemKey, Batch>();
   private readonly lift = new Map<string, { batch: Batch; index: number; value: number; target: number }>();
   private readonly hidden = new Set<string>();
   private readonly matrix = new THREE.Matrix4();
+  private readonly tags: ShelfTags;
   private pending = 0;
+  private browse = 0;
 
   constructor(
     zones: ShelfZone[],
@@ -282,12 +336,14 @@ export class CartridgeWall {
       const model = models[CART_MODEL[zone.system]] ?? models.fc;
       if (roms.length && model) this.batches.set(zone.system, this.build(zone, roms, model, maxTexture));
     }
+    this.tags = new ShelfTags(this.batches.values(), quality);
+    this.group.add(this.tags.mesh);
   }
 
   private build(zone: ShelfZone, roms: RomInfo[], model: CartModel, maxTexture: number): Batch {
     const { system, slots } = zone;
     const slotWidth = Math.min(...slots.map((slot) => slot.width));
-    const scale = Math.min(cartScale(system), slotWidth * 0.95 / model.size[0], (SHELF.rowPitch - 0.045) / model.size[1]);
+    const scale = Math.min(cartScale(system) * SHELF_ENLARGE, slotWidth * 0.94 / model.size[0], (SHELF.rowPitch - 0.055) / model.size[1]);
     const count = roms.length;
 
     const aspect = model.label.w / model.label.h;
@@ -338,16 +394,27 @@ export class CartridgeWall {
     return batch;
   }
 
+  /** 站到架子前面時把卡帶打亮（0–1）：房間的情境不變，只有要挑的東西看得清楚。 */
+  setBrowse(amount: number): void {
+    if (Math.abs(amount - this.browse) < 0.004 && amount !== 0 && amount !== 1) return;
+    this.browse = amount;
+    this.relight();
+  }
+
   /** 換情境燈後，重新計算每張卡帶收到的層板燈與霓虹光。 */
   relight(): void {
     const color = new THREE.Color();
     const led = this.lighting.mood.groups.led * 0.5;
+    const dark = Math.max(0, 2.4 - this.lighting.mood.ambient * 0.75) * this.browse;
+    this.tags.glow = THREE.MathUtils.lerp(0.32, 1, this.browse);
     for (const batch of this.batches.values()) {
       const bake = batch.body.geometry.getAttribute('aBake') as THREE.InstancedBufferAttribute;
       batch.zone.slots.forEach((slot, i) => {
         this.lighting.sample(slot.x, slot.y + 0.08, slot.z + 0.05, 0, 0.1, 0.99, color);
         // 每層上緣的層板燈，讓每一張標籤都讀得清楚。
-        bake.setXYZW(i, color.r + led * 0.95, color.g + led * 0.8, color.b + led * 0.66, 0.9);
+        // 看架子時補上一層中性的光；霓虹的顏色留一半，封面才不會偏色。
+        const keep = 1 - 0.5 * this.browse;
+        bake.setXYZW(i, color.r * keep + led * 0.95 + dark, color.g * keep + led * 0.8 + dark * 0.95, color.b * keep + led * 0.66 + dark * 0.88, 0.9);
       });
       bake.needsUpdate = true;
     }
@@ -416,6 +483,7 @@ export class CartridgeWall {
         const art = await loadCover(batch.roms[index]);
         if (art) {
           drawLabel(batch.context, index % batch.columns * batch.cellW, Math.floor(index / batch.columns) * batch.cellH, batch.cellW, batch.cellH, batch.roms[index], batch.system, art);
+          art.image.close();
           batch.dirty = true;
         }
         onProgress(++done, total);
@@ -428,6 +496,7 @@ export class CartridgeWall {
   /** 每次最多上傳一張圖集。 */
   flush(all = false): boolean {
     const now = performance.now();
+    if (this.tags.write(3)) return true;
     if (!all && now < this.pending) return false;
     let uploaded = false;
     for (const batch of this.batches.values()) {
@@ -441,25 +510,29 @@ export class CartridgeWall {
     return uploaded;
   }
 
-  createHero(system: SystemKey, rom: RomInfo): HeroCart {
+  /** @param light 烘焙光的亮度：拿在手上要亮，放在桌上就跟著房間暗一點。 */
+  createHero(system: SystemKey, rom: RomInfo, light = 0.78): HeroCart {
     const batch = this.batches.get(system) ?? [...this.batches.values()][0];
     const { model } = batch;
     const group = new THREE.Group();
-    const constant = (count: number, light: number) => {
+    const constant = (count: number) => {
       const data = new Float32Array(count * 4);
       for (let i = 0; i < count; i++) data.set([light, light * 0.94, light * 0.88, 0.95], i * 4);
       return new THREE.BufferAttribute(data, 4);
     };
     const bodyGeometry = whiteGeometry(model.geometry);
-    bodyGeometry.setAttribute('aBake', constant(bodyGeometry.getAttribute('position').count, 0.75));
+    bodyGeometry.setAttribute('aBake', constant(bodyGeometry.getAttribute('position').count));
     const bodyMaterial = new THREE.MeshStandardMaterial({ color: shellColor(rom, system), roughness: 0.55 });
     patchBakedLight(bodyMaterial, HERO_GLOSS, CEILING);
     const labelGeometry = new THREE.PlaneGeometry(model.label.w, model.label.h);
     labelGeometry.translate(model.label.center[0], model.label.center[1], model.label.center[2] + 0.0006);
-    labelGeometry.setAttribute('aBake', constant(4, 0.8));
+    labelGeometry.setAttribute('aBake', constant(4));
     const width = 768, height = Math.round(width / (model.label.w / model.label.h));
     const [canvas, context] = makeCanvas(width, height);
-    drawLabel(context, 0, 0, width, height, rom, system, null);
+    // 先放架上那張標籤，封面解開後再換成清晰的。
+    const cell = batch.roms.indexOf(rom);
+    if (cell >= 0 && batch.system === system) context.drawImage(batch.context.canvas, cell % batch.columns * batch.cellW, Math.floor(cell / batch.columns) * batch.cellH, batch.cellW, batch.cellH, 0, 0, width, height);
+    else drawLabel(context, 0, 0, width, height, rom, system, null);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
@@ -468,20 +541,27 @@ export class CartridgeWall {
     void loadCover(rom).then((art) => {
       if (!art) return;
       drawLabel(context, 0, 0, width, height, rom, system, art);
+      art.image.close();
       map.needsUpdate = true;
     });
     const inner = new THREE.Group();
     inner.add(new THREE.Mesh(bodyGeometry, bodyMaterial), new THREE.Mesh(labelGeometry, labelMaterial));
     const floor = connectorFloor(bodyGeometry, model.min[1]);
     const extras: Array<{ dispose(): void }> = [];
+    let slot: HeroCart['slot'] = null;
     if (floor) {
       const edge = new THREE.PlaneGeometry(floor.x1 - floor.x0, floor.z1 - floor.z0).rotateX(Math.PI / 2);
       edge.translate((floor.x0 + floor.x1) / 2, floor.y - 0.0004, (floor.z0 + floor.z1) / 2);
-      edge.setAttribute('aBake', constant(4, 0.8));
-      const gold = new THREE.MeshStandardMaterial({ map: contactTexture(), roughness: 0.85 });
+      edge.setAttribute('aBake', constant(4));
+      const gold = new THREE.MeshStandardMaterial({ map: contactTexture(CONTACT_PINS[system]), roughness: 0.85 });
       patchBakedLight(gold, HERO_GLOSS, CEILING);
-      inner.add(new THREE.Mesh(edge, gold));
-      extras.push(edge, gold);
+      const face = new SlotFace(light, CONTACT_PINS[system]);
+      const film = new THREE.MeshBasicMaterial({ map: face.map, transparent: true, depthWrite: false });
+      const front = new THREE.Mesh(edge, film);
+      front.position.y = -0.0004;
+      inner.add(new THREE.Mesh(edge, gold), front);
+      extras.push(edge, gold, film, face);
+      slot = { face, x: (floor.x0 + floor.x1) / 2, z: (floor.z0 + floor.z1) / 2, width: floor.x1 - floor.x0, height: floor.z1 - floor.z0 };
     }
     // 以底部中心為原點，插進卡槽時直接對齊。
     inner.position.set(0, -model.min[1], 0);
@@ -489,6 +569,7 @@ export class CartridgeWall {
     return {
       group,
       size: new THREE.Vector3(...model.size),
+      slot,
       dispose() {
         group.removeFromParent();
         for (const item of [bodyGeometry, labelGeometry, bodyMaterial, labelMaterial, map, ...extras]) item.dispose();
@@ -507,5 +588,6 @@ export class CartridgeWall {
       batch.label.dispose();
     }
     this.batches.clear();
+    this.tags.dispose();
   }
 }

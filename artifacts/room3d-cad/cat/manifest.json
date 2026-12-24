@@ -1,0 +1,95 @@
+{
+ "units": "mm",
+ "up": "z",
+ "models": {
+  "cat_curl": {
+   "coat": "cat_curl/coat.json",
+   "parts": [
+    {
+     "file": "cat_curl/skin.stl",
+     "color": "#c98f5b",
+     "finish": "fur",
+     "role": "cat_skin",
+     "triangles": 7974
+    },
+    {
+     "file": "cat_curl/whiskers.stl",
+     "color": "#f3ece0",
+     "finish": "skin",
+     "role": "cat_whisker",
+     "triangles": 1100
+    }
+   ],
+   "anchors": {
+    "head": {
+     "at": [
+      -76,
+      -88,
+      80
+     ],
+     "x": [
+      93.18,
+      28.49,
+      -22.5
+     ],
+     "y": [
+      -22.67,
+      94.07,
+      25.22
+     ],
+     "z": [
+      28.35,
+      -18.4,
+      94.12
+     ]
+    },
+    "neck": [
+     -80,
+     -34,
+     70
+    ],
+    "ears": {
+     "l": [
+      -38.88,
+      -81.84,
+      102.23
+     ],
+     "r": [
+      -97.29,
+      -99.69,
+      116.33
+     ]
+    },
+    "tail": {
+     "pivot": [
+      22,
+      -174,
+      16.5
+     ],
+     "tip": [
+      -78,
+      -168,
+      13
+     ]
+    },
+    "chest": [
+     -54,
+     88,
+     80
+    ],
+    "box": {
+     "min": [
+      -167.51,
+      -188.37,
+      0
+     ],
+     "max": [
+      188.29,
+      162.53,
+      162.74
+     ]
+    }
+   }
+  }
+ }
+}

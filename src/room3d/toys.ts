@@ -221,6 +221,9 @@ export class RoomToys {
     return best;
   }
 
+  /** 茶几上每一瓶的位置。 */
+  tableSpots(): THREE.Vector3[] { return this.table.map(({ mesh, id }) => mesh.position.clone().add(new THREE.Vector3(0, this.host.room.drinks!.height(id.kind), 0))); }
+
   nameOnTable(index: number): string { return drinkName(this.table[index].id); }
 
   async pickUp(index: number): Promise<string | null> {
