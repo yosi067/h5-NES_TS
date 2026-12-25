@@ -2,6 +2,10 @@ import { defineConfig } from 'vite';
 import { relative, resolve } from 'path';
 import { createHash } from 'crypto';
 import { copyFileSync, mkdirSync, readdirSync, existsSync, readFileSync, statSync, writeFileSync } from 'fs';
+import sharp from 'sharp';
+import { displayTitle, gameId, sharePath } from './src/catalog/game-link';
+import { sharePage } from './src/catalog/share-page';
+import { getRomMagazineMeta } from './src/data/rom-metadata';
 import { getN64RebuiltAssetFileName, N64_REBUILT_ASSET_VERSION } from './src/n64/runtime-assets';
 
 function copyDirectory(sourceDir: string, destinationDir: string): void {
@@ -88,17 +92,47 @@ function preserveLegacyMainEntryAliases() {
   };
 }
 
+// 分享用的預覽圖：封面放中間，同一張封面放大模糊當背景。有些通訊軟體不認得 WebP，所以一律存成 JPG。
+async function writeSharePicture(cover: string, target: string): Promise<void> {
+  const width = 1200, height = 630;
+  const front = await sharp(cover).resize({ width: 860, height: 550, fit: 'inside' }).toBuffer();
+  await sharp(cover).resize({ width, height, fit: 'cover' }).blur(28).modulate({ brightness: 0.45 })
+    .composite([{ input: front, gravity: 'centre' }]).jpeg({ quality: 78, mozjpeg: true }).toFile(target);
+}
+
+// 每款遊戲一個小頁面：通訊軟體看得到封面和簡介，人點進去就是那一款（src/session/invite.ts）。
+async function writeSharePages(roms: Array<{ file: string; name: string; system: string }>): Promise<void> {
+  const read = (path: string) => JSON.parse(readFileSync(resolve(__dirname, 'public', path), 'utf8'));
+  const { games } = read('game-metadata.json') as { games: Record<string, { cover?: string; description?: string }> };
+  const { covers } = read('assets/covers-large/list.json') as { covers: Record<string, { file: string }> };
+  // 預覽圖要用完整網址，所以只有知道網站網址的部署流程才做圖。
+  const site = process.env.VITE_SITE_URL ?? '';
+  await Promise.all(roms.map(async (rom) => {
+    const { cover, description = '' } = games[rom.file] ?? {};
+    const folder = resolve(__dirname, 'dist', sharePath(rom.file));
+    mkdirSync(folder, { recursive: true });
+    if (site && cover) await writeSharePicture(resolve(__dirname, 'public', covers[cover] ? `assets/covers-large/${covers[cover].file}` : cover), resolve(folder, 'cover.jpg'));
+    writeFileSync(resolve(folder, 'index.html'), sharePage({
+      id: gameId(rom.file),
+      title: displayTitle(rom.name),
+      about: [getRomMagazineMeta(rom).year, description].filter(Boolean).join('｜'),
+      image: site && `${site}${cover ? `${sharePath(rom.file)}cover.jpg` : 'assets/share.jpg'}`,
+    }, site));
+  }));
+  console.log(`Share pages: ${roms.length}`);
+}
+
 // 複製 roms 目錄的 plugin，並在遊戲清單補上每個檔案的內容指紋（public/sw.js 靠它認出已經下載過的遊戲）
 function copyRomsPlugin() {
   return {
     name: 'copy-roms',
-    writeBundle() {
+    async writeBundle() {
       const romsDir = resolve(__dirname, 'roms');
       const distRomsDir = resolve(__dirname, 'dist/roms');
       const isPagesDeploy = process.env.PAGES_DEPLOY === 'true';
       const catalogPath = resolve(__dirname, 'public/roms.json');
       const catalog = JSON.parse(readFileSync(catalogPath, 'utf8')) as {
-        roms: Array<{ file: string; system: string }>;
+        roms: Array<{ file: string; name: string; system: string }>;
       };
       const pagesExcludedRomFiles = new Set([
         'samsh5sp.zip',
@@ -164,6 +198,7 @@ function copyRomsPlugin() {
         resolve(__dirname, 'dist/roms.json'),
         `${JSON.stringify({ ...catalog, roms: deployedRoms.map(rom => ({ ...rom, rev: revisions.get(rom.file) })) }, null, 2)}\n`,
       );
+      await writeSharePages(deployedRoms);
       if (isPagesDeploy) console.log(`GitHub Pages catalog excludes ${catalog.roms.length - deployedRoms.length} ROMs`);
     }
   };
@@ -181,6 +216,8 @@ function offlineListPlugin() {
       const files = readdirSync(distDir, { recursive: true, withFileTypes: true })
         .filter(entry => entry.isFile() && !entry.name.endsWith('.map'))
         .map(entry => relative(distDir, resolve(entry.parentPath, entry.name)).replace(/\\/g, '/'))
+        // 分享用的預覽頁很小又很多，不列；改版時有副本就清掉，再打開會重新下載。
+        .filter(path => !path.startsWith('g/'))
         .sort();
       writeFileSync(resolve(distDir, 'offline.json'), JSON.stringify(files));
     },

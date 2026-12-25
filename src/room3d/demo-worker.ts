@@ -3,7 +3,8 @@
  * 只負責算出畫面，不碰存檔也不出聲。對話的另一頭是 demo-player.ts。
  */
 import JSZip from 'jszip';
-import initWasm, { EmuWasm } from '../wasm/nes_wasm.js';
+import { loadCore } from '../backends/native/load-core';
+import { EmuWasm } from '../wasm/nes_wasm.js';
 import type { DemoReply, DemoRequest } from './demo-player';
 
 const PREFIX = 'NES-SAVE-1:';
@@ -36,7 +37,7 @@ async function cartridge(url: string): Promise<Uint8Array> {
 async function load({ id, rom, state, overscan: [top, bottom] }: Extract<DemoRequest, { kind: 'load' }>): Promise<void> {
   wanted.add(id);
   try {
-    const [data, saved] = await Promise.all([cartridge(rom), snapshot(state).catch(() => ''), ready ??= initWasm()]);
+    const [data, saved] = await Promise.all([cartridge(rom), snapshot(state).catch(() => ''), ready ??= loadCore()]);
     if (!wanted.has(id)) return;
     const core = new EmuWasm();
     core.setAudioEnabled(false);

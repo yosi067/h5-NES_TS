@@ -16,7 +16,7 @@ import { setArcadeInputBit } from '../input/arcade-input';
 import { ArcadeInputBit, ControllerButton, SnesButton } from '../input/buttons';
 import { setN64ButtonPressed } from '../input/n64-keys';
 import { setNesButton, setSnesButton } from '../input/native-input';
-import { loadState, loadStateForUser, saveState, saveStateForUser } from '../saves/save-states';
+import { loadStateForUser, saveStateForUser } from '../saves/save-states';
 import { desktopStage } from './desktop-controls';
 import { showToast } from './dialogs';
 import { requestPortraitFit } from './responsive';
@@ -239,8 +239,13 @@ export function setupVirtualController(): void {
   bindClick('mobile-load-state', () => { void loadStateForUser(0, true); });
   bindClick('snes-mobile-save', () => { void saveStateForUser(0, true); });
   bindClick('snes-mobile-load', () => { void loadStateForUser(0, true); });
-  bindClick('arcade-mobile-save', () => showToast(saveState(0) ? '✅ 存檔成功' : '❌ 存檔失敗'));
-  bindClick('arcade-mobile-load', () => showToast(loadState(0) ? '✅ 讀取成功' : '❌ 沒有存檔'));
+  // 與選單的存讀檔走同一條路，兩邊存的檔才互相讀得到。
+  bindClick('arcade-mobile-save', () => {
+    void saveStateForUser(0).then((ok) => showToast(ok ? '✅ 存檔成功' : '❌ 存檔失敗'));
+  });
+  bindClick('arcade-mobile-load', () => {
+    void loadStateForUser(0).then((ok) => showToast(ok ? '✅ 讀取成功' : '❌ 沒有存檔'));
+  });
   bindClick('n64-mobile-save', () => showToast('N64 即時存檔尚未支援，遊戲內存檔會自動保存'));
   bindClick('n64-mobile-load', () => showToast('N64 即時讀檔尚未支援，遊戲內存檔會自動載入'));
 }

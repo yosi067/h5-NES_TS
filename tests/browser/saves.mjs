@@ -1,0 +1,196 @@
+/**
+ * 存檔不會不見。
+ *
+ * 舊存檔讀得到：fixtures/old-saves.json.br 是 2026 年 12 月從公開網站存下來的真實存檔，
+ * 每台主機一份。放回玩家瀏覽器原本的位置，用畫面上的按鈕讀，畫面要和當初存檔時一樣。
+ * 這個檔案不可以用新版重做：它代表玩家手機裡已經有的東西。
+ *
+ * 另外檢查兩件容易弄丟進度的事：換手機（備份、還原），以及瀏覽器的小空間滿了。
+ */
+import { readFileSync } from 'node:fs';
+import { brotliDecompressSync } from 'node:zlib';
+import { PHONES, contrast, difference, gamePicture, leaveGame, openPage, pause, startGame, waitUntil } from './kit.mjs';
+
+const OLD_SAVES = JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/old-saves.json.br', import.meta.url))).toString('utf8'));
+
+/** 同一個畫面差多少以內（0-255）：小東西會動、分數會跳，不會完全一樣。 */
+const SAME_SCENE = 9;
+
+const BUTTONS = {
+  nes: ['#mobile-save-state', '#mobile-load-state'],
+  gb: ['#mobile-save-state', '#mobile-load-state'],
+  gg: ['#mobile-save-state', '#mobile-load-state'],
+  snes: ['#snes-mobile-save', '#snes-mobile-load'],
+  genesis: ['#snes-mobile-save', '#snes-mobile-load'],
+  arcade: ['#arcade-mobile-save', '#arcade-mobile-load'],
+};
+
+/** 放大容量存檔的地方；和 src/storage/binary-state-store.ts 用同一個。 */
+function putBinary(page, key, base64) {
+  return page.evaluate(([key, base64]) => new Promise((resolve, reject) => {
+    const open = indexedDB.open('h5-emu-storage', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('binary-states');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const work = open.result.transaction('binary-states', 'readwrite');
+      work.objectStore('binary-states').put(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)).buffer, key);
+      work.oncomplete = () => { open.result.close(); resolve(); };
+      work.onerror = () => reject(work.error);
+    };
+  }), [key, base64]);
+}
+
+function getBinary(page, key) {
+  return page.evaluate((key) => new Promise((resolve, reject) => {
+    const open = indexedDB.open('h5-emu-storage', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const read = open.result.transaction('binary-states').objectStore('binary-states').get(key);
+      read.onerror = () => reject(read.error);
+      read.onsuccess = () => {
+        open.result.close();
+        let text = '';
+        for (const byte of new Uint8Array(read.result?.buffer ?? read.result ?? [])) text += String.fromCharCode(byte);
+        resolve(btoa(text));
+      };
+    };
+  }), key);
+}
+
+/** 按一下讀檔鈕，等畫面變成存檔時的樣子。 */
+async function loads(page, button, picture) {
+  await page.click(button);
+  return waitUntil(async () => difference(await gamePicture(page), picture) < SAME_SCENE, 10_000);
+}
+
+async function checkState(page, save) {
+  const [saveButton, loadButton] = BUTTONS[save.system], picture = Buffer.from(save.picture, 'base64');
+  await startGame(page, save);
+  await waitUntil(async () => contrast(await gamePicture(page)) > 5, 15_000);
+  if (difference(await gamePicture(page), picture) < SAME_SCENE) return '還沒讀檔，畫面就和存檔時一樣，這份樣本驗不出東西';
+  if (!await loads(page, loadButton, picture)) return '舊存檔讀不出來';
+  if (save.where === 'localStorage' && await page.evaluate((key) => localStorage.getItem(key), save.key) !== save.data) return '只是讀檔，舊存檔卻被改掉了';
+  // 用這一版再存一次，重新整理後還要讀得到。
+  await page.click(saveButton);
+  await pause(1500);
+  await page.reload();
+  await page.waitForSelector('#machine-grid .machine-card');
+  await startGame(page, save);
+  await waitUntil(async () => contrast(await gamePicture(page)) > 5, 15_000);
+  return await loads(page, loadButton, picture) ? '' : '這一版自己存的檔讀不出來';
+}
+
+/** 玩家的進度還剩幾個位元組。 */
+function progressIn(save, data) {
+  const before = Buffer.from(save.data, 'base64'), after = Buffer.from(data ?? '', 'base64');
+  return save.progress.filter((i) => before[i] === after[i]).length;
+}
+
+/** 遊戲自己的電池存檔：開機再離開，玩家的進度（progress：沒有存檔時不會出現的位元組）都要還在。 */
+async function checkBattery(page, save) {
+  await startGame(page, save);
+  await pause(4000);
+  await leaveGame(page);
+  const now = await waitUntil(() => page.evaluate((key) => localStorage.getItem(key), save.key), 5000);
+  if (!now) return '電池存檔不見了';
+  const kept = progressIn(save, now);
+  return kept === save.progress.length ? '' : `電池存檔的進度沒有接上（${save.progress.length} 個位元組只剩 ${kept} 個）`;
+}
+
+/**
+ * 換手機：在舊手機的遊戲裡存檔後馬上備份，到新手機打開同一款遊戲、還原、離開。
+ * 離開遊戲時會寫自動存檔和電池存檔，不能把剛還原的蓋掉。
+ */
+async function checkMove({ browser, url }, save) {
+  const phone = { size: PHONES.直拿, phone: true };
+  const oldPhone = await openPage(browser, url, phone);
+  await startGame(oldPhone, save);
+  await pause(3000);
+  // 等於玩家剛在遊戲裡存檔，還沒等到每 30 秒一次的寫入。
+  await oldPhone.evaluate((data) => window.nes.importSram(data), save.data);
+  await oldPhone.click('.mobile-tools-trigger');
+  const [file] = await Promise.all([oldPhone.waitForEvent('download'), oldPhone.locator('button:visible', { hasText: '備份存檔' }).click()]);
+  const backup = readFileSync(await file.path());
+  await oldPhone.context().close();
+  const packed = JSON.parse(backup);
+  if (progressIn(save, packed.localStorage[save.key]) < save.progress.length) return '剛在遊戲裡存的檔，備份檔裡沒有';
+
+  const newPhone = await openPage(browser, url, phone);
+  await startGame(newPhone, save);
+  await pause(3000);
+  await newPhone.click('.mobile-tools-trigger');
+  await newPhone.locator('.mobile-tools-body input[type=file]').setInputFiles({ name: 'saves.json', mimeType: 'application/json', buffer: backup });
+  await newPhone.click('#app-dialog-confirm');
+  await waitUntil(() => newPhone.evaluate(() => document.querySelector('.toast-message')?.textContent.includes('已還原')), 10_000);
+  if (await newPhone.evaluate(() => document.body.classList.contains('game-active'))) await leaveGame(newPhone);
+  await pause(1000);
+  const battery = await newPhone.evaluate((key) => localStorage.getItem(key), save.key), auto = Object.keys(packed.binaryStates).find((key) => key.endsWith('_auto'));
+  const kept = await getBinary(newPhone, auto) === packed.binaryStates[auto];
+  await newPhone.context().close();
+  if (progressIn(save, battery) < save.progress.length) return '還原的電池存檔，離開遊戲後被蓋掉了';
+  return kept ? '' : '還原的自動存檔，離開遊戲後被蓋掉了';
+}
+
+/** 瀏覽器的小空間滿了：備用核心的電池存檔要讀到最新的進度，不能退回以前那一份。 */
+async function checkFullSpace({ browser, url }) {
+  const page = await openPage(browser, url, { size: PHONES.直拿, phone: true }), game = { system: 'nes', file: '勇者鬥惡龍4.zip' };
+  const inCore = async (work, value) => {
+    const frame = await waitUntil(async () => {
+      for (const frame of page.frames()) if (frame !== page.mainFrame() && await frame.evaluate(() => Boolean(window.EJS_emulator?.gameManager?.FS)).catch(() => false)) return frame;
+      return null;
+    }, 20_000);
+    if (!frame) throw new Error('這款遊戲沒有用備用核心開起來');
+    return frame.evaluate(work, value);
+  };
+  /** 整份電池存檔都寫成同一個數字，等於玩家存了一次檔。 */
+  const save = (value) => inCore((value) => {
+    const { gameManager } = window.EJS_emulator, path = gameManager.getSaveFilePath();
+    gameManager.saveSaveFiles();
+    gameManager.FS.writeFile(path, new Uint8Array(gameManager.FS.readFile(path).length).fill(value));
+    gameManager.loadSaveFiles();
+  }, value);
+  await startGame(page, game);
+  await save(1);
+  await leaveGame(page);
+  await pause(1000);
+  await page.evaluate(() => {
+    let count = 0;
+    for (const size of [200_000, 20_000, 2000, 200, 20, 2]) {
+      try { for (;;) localStorage.setItem(`fill-${count++}`, 'x'.repeat(size)); } catch { /* 這個大小放不下了，換小一點的 */ }
+    }
+  });
+  await startGame(page, game);
+  // 數字變長，小空間就放不下新的這一份。
+  await save(255);
+  await leaveGame(page);
+  await pause(1000);
+  await startGame(page, game);
+  const answer = await inCore(() => { const { gameManager } = window.EJS_emulator; gameManager.saveSaveFiles(); return gameManager.FS.readFile(gameManager.getSaveFilePath())[256]; });
+  await page.context().close();
+  return answer === 255 ? '' : `小空間滿了之後，遊戲讀到的是舊進度（${answer}）`;
+}
+
+/** 舊網站留下的一份存檔，放在它原本的位置。 */
+async function checkOld({ browser, url }, save) {
+  const inLocalStorage = save.where === 'localStorage';
+  const page = await openPage(browser, url, { size: PHONES.直拿, phone: true, storage: inLocalStorage ? { [save.key]: save.data } : {} });
+  if (!inLocalStorage) await putBinary(page, save.key, save.data);
+  const problem = await (save.kind === 'battery' ? checkBattery : checkState)(page, save);
+  const crashes = page.crashes.map((crash) => `程式出錯 ${crash}`);
+  await page.context().close();
+  return [problem, ...crashes].filter(Boolean).join('；');
+}
+
+export async function checkSaves({ browser, url, each }) {
+  const site = { browser, url }, old = Object.entries(OLD_SAVES), problems = [];
+  const jobs = [
+    ['小空間滿了', () => checkFullSpace(site)],
+    ...old.filter(([, save]) => save.kind === 'battery').map(([name, save]) => [`換手機 ${name}`, () => checkMove(site, save)]),
+    ...old.map(([name, save]) => [`${name}（${save.file}）`, () => checkOld(site, save)]),
+  ];
+  await each(jobs, async ([name, run]) => {
+    const problem = await run().catch((error) => `檢查時出錯 ${error.message}`);
+    if (problem) problems.push(`${name}：${problem}`);
+  });
+  return problems;
+}

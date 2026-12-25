@@ -4,7 +4,7 @@
   "description": "NES 模擬器 - HTML5/TypeScript 實作",
   "type": "module",
   "scripts": {
-    "wasm:build": "cd nes-wasm && wasm-pack build --target web --out-dir ../src/wasm",
+    "wasm:build": "node tools/build-core.mjs",
     "n64:source": "powershell -ExecutionPolicy Bypass -File tools/n64/bootstrap-mupen.ps1",
     "n64:build": "powershell -ExecutionPolicy Bypass -File tools/n64/build-mupen.ps1",
     "room3d:models": "node tools/room3d/build-models.mjs --hardware artifacts/room3d-cad/hardware --room artifacts/room3d-cad/room --cat artifacts/room3d-cad/cat --toys artifacts/room3d-cad/toys --season artifacts/room3d-cad/season",
@@ -16,6 +16,7 @@
     "test": "vitest",
     "test:ci": "vitest run",
     "test:rust": "cd nes-wasm && cargo test --lib",
+    "test:browser": "node tests/browser/run.mjs",
     "test:ui": "vitest --ui",
     "test:profiles": "node --test tools/game-profile.test.mjs tools/captain-tsubasa-2-adapter.test.mjs tools/compile-captain-tsubasa-2-opening.test.mjs",
     "profile": "node tools/game-profile.mjs",

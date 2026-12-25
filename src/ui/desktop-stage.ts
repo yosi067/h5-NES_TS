@@ -45,6 +45,7 @@ export interface DesktopStage {
   refresh(): void;
   toggleDrawer(): void;
   closeDrawer(): void;
+  isDrawerOpen(): boolean;
 }
 
 const SETTINGS_KEY = 'h5emu.stage-settings.v1';
@@ -289,7 +290,7 @@ export function mountDesktopStage(options: {
     ['Shift + F1~F4', '存到欄位 2~5'],
     ['Ctrl + 1~4', '讀取欄位 2~5'],
     ['按住 Tab', '快轉'],
-    ['按住 Backspace', '倒帶（最多約 10 秒）'],
+    ['按住 Backspace', '倒帶（最多約 20 秒）'],
   ];
   const helpList = el('dl', 'stage-help');
   for (const [keys, text] of shortcuts) {
@@ -557,5 +558,6 @@ export function mountDesktopStage(options: {
     refreshSlots() { if (isOpen) updateSlotStatus(); },
     toggleDrawer,
     closeDrawer,
+    isDrawerOpen: () => isOpen,
   };
 }

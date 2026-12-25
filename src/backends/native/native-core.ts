@@ -8,17 +8,19 @@ import { type CellMenuCatalog, validateCellMenus, ZOMBIE_HUNTER_HASH } from '../
 import { VerifiedMenuOverlay } from '../../game-profiles/verified-menu-overlay';
 import { mountZombieRuntimeTuning } from '../../game-profiles/zombie-runtime-tuning';
 import { shouldUseSnes9x } from '../../snes/snes9x-backend';
-import init, { EmuWasm } from '../../wasm/nes_wasm.js';
+import { EmuWasm } from '../../wasm/nes_wasm.js';
 import { runtime } from '../../app/runtime';
 import { isAbortError, throwIfSignalAborted } from '../../app/async';
 import { sha256Hex } from '../../app/storage';
 import { audioContext, audioMuted, clearAudioQueue, resumeAudio } from '../../audio/audio-output';
+import { findCoreOverride } from '../core-overrides';
 import { startSnes9xGame, stopSnes9xBackend } from '../emulatorjs/emulatorjs-backend';
 import { stopFbNeoBackend } from '../fbneo/fbneo-backend';
 import { startEmulation } from '../lifecycle';
 import { startN64Game, stopN64Backend } from '../n64/n64-backend';
 import { activatePreparedGameProfile, prepareGameProfileForRom } from './game-profiles';
 import type { PreparedGameProfile } from './game-profiles';
+import { loadCore } from './load-core';
 import { NES_OVERSCAN_BOTTOM, NES_OVERSCAN_TOP } from './native-render';
 import { isN64RomName } from '../../catalog/machines';
 import { resyncNativeButtons } from '../../input/native-input';
@@ -46,7 +48,7 @@ export function resetWasmCore(): void {
  */
 export async function initWasm(): Promise<void> {
   // 初始化 WASM 模組
-  await init();
+  await loadCore();
 
   // 建立統一模擬器實例（支援 NES 及 Game Boy）
   runtime.nes = new EmuWasm();
@@ -103,6 +105,12 @@ export async function startGame(
   }
 
   const isSnesRom = lower.endsWith('.smc') || lower.endsWith('.sfc') || lower.endsWith('.fig');
+  const override = isSnesRom || lower.endsWith('.nes') ? findCoreOverride(romBytes) : null;
+  if (override) {
+    console.log(`[${override === 'nes' ? 'NES' : 'SNES'}] ${runtime.currentRomFilename} 改用備用核心`);
+    await startSnes9xGame(romData, override, signal);
+    return;
+  }
   if (isSnesRom && shouldUseSnes9x(romBytes, runtime.currentRomFilename)) {
     await startSnes9xGame(romData, 'snes', signal);
     return;
@@ -265,6 +273,16 @@ export async function startGame(
 export function exportNativeSnapshot(): string {
   if (!runtime.nes) return '';
   return runtime.nes.getCoreType() === 'nes' ? runtime.nes.exportPersistentSaveState() : runtime.nes.exportSaveState();
+}
+
+
+/** 倒帶：還原一份快照，再不出聲地跑一個畫面，讓看到的畫面跟上。 */
+export function restoreRewindSnapshot(snapshot: Uint8Array): void {
+  if (!runtime.nes?.importRewindState(snapshot)) return;
+  if (runtime.nes.getCoreType() === 'nes') runtime.nes.setAudioEnabled(!audioMuted);
+  resyncNativeButtons();
+  runtime.nes.frame();
+  runtime.nes.consumeAudioSamples();
 }
 
 

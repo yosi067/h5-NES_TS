@@ -8,16 +8,19 @@ import { audioMuted, initAudio, resumeAudio } from './audio/audio-output';
 import { n64AudioOutputDiagnostics } from './backends/n64/n64-backend';
 import { initWasm } from './backends/native/native-core';
 import { setupPerfMonitor } from './features/perf-monitor';
-import { setupPlayerFeatures } from './features/player-features';
+import { mobileTools, setupPlayerFeatures } from './features/player-features';
 import { setupKeyboardInput } from './input/keyboard';
 import { setupKeyboardShortcuts } from './input/shortcuts';
-import { setupRomSelector } from './lobby/lobby-view';
-import { setupRoom3dEntry } from './room3d/entry';
+import { isRomListOpen, renderMachineSelector, setupRomSelector } from './lobby/lobby-view';
+import { isRoomOpen, setupRoom3dEntry, stepOutOfRoom } from './room3d/entry';
 import { saveSram } from './saves/sram';
-import { confirmReturnToMachineMenu } from './session/game-loader';
+import { setupBackButton } from './session/back-button';
+import { cancelGameDownload, confirmReturnToMachineMenu } from './session/game-loader';
+import { closeInvite, isInviteOpen } from './session/invite';
 import { setupVirtualController } from './ui/controller-layout';
-import { setupDesktopControls, setupFileInput } from './ui/desktop-controls';
-import { closeAppDialog, showToast } from './ui/dialogs';
+import { desktopStage, setupDesktopControls, setupFileInput } from './ui/desktop-controls';
+import { closeAppDialog, isAppDialogOpen, showToast } from './ui/dialogs';
+import { isGameLoading } from './ui/loading-overlay';
 import { setupIOSInstallHint, setupResponsiveModeDetection } from './ui/responsive';
 
 // ===== 初始化 =====
@@ -69,6 +72,7 @@ function setupAppShell(): boolean {
     }
   });
 
+  document.getElementById('game-loading-cancel')?.addEventListener('click', cancelGameDownload);
   document.getElementById('app-dialog-confirm')?.addEventListener('click', () => closeAppDialog(true));
   document.getElementById('app-dialog-cancel')?.addEventListener('click', () => closeAppDialog(false));
   document.getElementById('app-dialog-overlay')?.addEventListener('keydown', (event) => {
@@ -96,6 +100,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   // 第一次進站先通關；通過後這台裝置不再詢問。
   await ensureAccess();
   if (!setupAppShell()) return;
+  setupBackButton([
+    { isOpen: isAppDialogOpen, goBack: () => closeAppDialog(false) },
+    { isOpen: isGameLoading, goBack: cancelGameDownload },
+    { isOpen: isInviteOpen, goBack: closeInvite },
+    { isOpen: () => Boolean(mobileTools?.isOpen()), goBack: () => mobileTools?.close() },
+    { isOpen: () => Boolean(desktopStage?.isDrawerOpen()), goBack: () => desktopStage?.closeDrawer() },
+    { isOpen: () => document.body.classList.contains('game-active'), goBack: confirmReturnToMachineMenu },
+    { isOpen: isRoomOpen, goBack: stepOutOfRoom },
+    { isOpen: isRomListOpen, goBack: renderMachineSelector },
+  ]);
   setupRoom3dEntry();
 
   // Safari可能在背景切換或重建backend後再次暫停AudioContext，必須保留解鎖監聽。

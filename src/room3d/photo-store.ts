@@ -1,15 +1,16 @@
 /**
  * 回憶牆的照片：離開遊戲時最後的畫面，存在自己的資料庫裡，和遊戲存檔完全分開。
- * 一張約 10 KB，只留最近的二十四張。無痕模式等不能存的情況就只留在記憶體裡。
+ * 一張連同最後幾秒的動態，大多是幾十 KB，只留最近的二十四張。無痕模式等不能存的情況就只留在記憶體裡。
  */
-export interface Photo {
+import type { Shot } from './photo-camera';
+
+/** 以前拍的照片沒有動態（reel），就是不會動而已。 */
+export interface Photo extends Shot {
   id: number;
   file: string;
   at: number;
   /** 玩了幾秒。 */
   seconds: number;
-  type: string;
-  bytes: ArrayBuffer;
 }
 
 export const PHOTO_LIMIT = 24;
@@ -65,42 +66,4 @@ export class PhotoStore {
   }
 
   close(): void { this.database?.close(); this.database = null; }
-}
-
-/** 遊戲進行中，每隔幾秒記下目前的畫面；離開時最後記下的那張就是照片。 */
-export class Snapshot {
-  private readonly canvas = document.createElement('canvas');
-  private readonly probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-  private filled = false;
-
-  constructor() { this.probe.canvas.width = this.probe.canvas.height = 8; }
-
-  reset(): void { this.filled = false; }
-
-  /**
-   * @param aspect 遊戲畫面應有的比例；有些核心的像素不是正方形。
-   * @returns 有沒有拍到東西
-   */
-  take(source: HTMLCanvasElement, aspect: number): boolean {
-    const { canvas, probe } = this;
-    probe.drawImage(source, 0, 0, 8, 8);
-    const data = probe.getImageData(0, 0, 8, 8).data;
-    let low = 255, high = 0;
-    for (let i = 0; i < data.length; i += 4) { const v = (data[i] + data[i + 1] + data[i + 2]) / 3; low = Math.min(low, v); high = Math.max(high, v); }
-    // 全黑、全白的過場畫面不拍，留著上一張。
-    if (high - low < 14) return false;
-    const width = Math.min(320, Math.max(160, source.width)), height = Math.round(width / aspect);
-    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-    const c = canvas.getContext('2d')!;
-    c.imageSmoothingEnabled = source.width > width;
-    c.drawImage(source, 0, 0, width, height);
-    this.filled = true;
-    return true;
-  }
-
-  async develop(): Promise<{ type: string; bytes: ArrayBuffer } | null> {
-    if (!this.filled) return null;
-    const blob = await new Promise<Blob | null>((resolve) => this.canvas.toBlob(resolve, 'image/webp', 0.86));
-    return blob ? { type: blob.type, bytes: await blob.arrayBuffer() } : null;
-  }
 }

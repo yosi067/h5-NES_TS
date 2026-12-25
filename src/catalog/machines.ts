@@ -2,6 +2,7 @@
  * 主機目錄、ROM 主機判定與遊戲顯示名稱／封面。
  */
 import { getPublicAssetUrl } from '../app/assets';
+import { displayTitle } from './game-link';
 import type { MachineInfo, RomInfo, SystemKey } from '../app/types';
 import { isFbNeoArcadeRomName } from '../backends/fbneo/fbneo-games';
 import { romCatalog } from '../lobby/lobby-view';
@@ -46,9 +47,7 @@ export function detectRomSystem(rom: RomInfo): SystemKey {
 
 
 export function getRomDisplayName(rom: RomInfo): string {
-  return rom.name
-    .replace(/\s*\((?:NES|FC|GB|GBC|GG|SMS|MD|Mega\s+Drive|Genesis|SFC|SNES|N64|FBNeo\s+Arcade|Arcade)\)\s*$/i, '')
-    .trim();
+  return displayTitle(rom.name);
 }
 
 

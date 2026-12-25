@@ -24,58 +24,6 @@
   display: none;
 }
 
-.ios-install-hint {
-  position: fixed;
-  right: max(12px, env(safe-area-inset-right));
-  bottom: max(12px, env(safe-area-inset-bottom));
-  left: max(12px, env(safe-area-inset-left));
-  z-index: 1900;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  max-width: 520px;
-  margin: 0 auto;
-  padding: 12px 14px;
-  border: 1px solid rgba(243, 234, 216, 0.28);
-  border-radius: 8px;
-  background: rgba(23, 23, 28, 0.94);
-  color: var(--fc-cream);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
-
-.ios-install-hint[hidden] {
-  display: none;
-}
-
-.ios-install-hint-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.ios-install-hint-copy strong {
-  color: #f4d36a;
-  font-size: 13px;
-}
-
-.ios-install-hint-close {
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  border: 1px solid rgba(243, 234, 216, 0.3);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--fc-cream);
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-}
-
 .game-loading-card {
   width: min(320px, calc(100vw - 48px));
   padding: 28px 24px 24px;
@@ -282,6 +230,14 @@
   font: inherit;
   font-weight: 800;
   cursor: pointer;
+}
+
+.game-loading-cancel {
+  margin-top: 20px;
+}
+
+.game-loading-cancel.is-off {
+  visibility: hidden;
 }
 
 .app-dialog-button-primary {

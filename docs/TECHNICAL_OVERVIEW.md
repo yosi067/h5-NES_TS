@@ -55,6 +55,7 @@ N64 跨越到 3D 圖形、R4300 動態重編譯、RSP/RDP 微碼與更高記憶�
 - **Genesis Plus GX**：Mega Drive / Genesis 的主要後端；內部系統鍵為 `genesis`，僅在 iframe 邊界轉成 `EJS_core=segaMD`。
 - **Snes9x**：原生 SNES 核心未模擬 SA-1，SA-1 與 S-DD1 遊戲自動改走此路徑。
 - **FCEUmm**：原生 NES 核心拒絕的 Mapper，以及少數已知黑畫面 ROM 的相容性備援。
+- **改用名單**：開得起來但玩不了的 FC／SFC 遊戲列在 `src/backends/core-overrides.ts`，依檔案內容改走 FCEUmm 或 Snes9x。
 
 ### 遊戲中文化圖層
 
@@ -103,4 +104,4 @@ npm test
 npm run build
 ```
 
-`npm run build` 會先以 `wasm-pack` 重建 Rust 核心，再執行 TypeScript 檢查與 Vite production build。完整指令與 N64 runtime 重建見 [開發指南](DEVELOPMENT.md)。
+`npm run build` 會先以 `wasm-pack` 重建 Rust 核心（一般版與使用向量指令的快速版，瀏覽器看得懂才載入快速版），再執行 TypeScript 檢查與 Vite production build。完整指令與 N64 runtime 重建見 [開發指南](DEVELOPMENT.md)。

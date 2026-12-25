@@ -15,9 +15,10 @@ import { getRomMagazineMeta } from '../data/rom-metadata';
 import { rankSearchResults, sortFavoritesFirst } from '../features/lobby-prefs';
 import { setLobbyCrtPreviewPacer } from '../lobby/crt-preview';
 import { romCatalog } from '../lobby/lobby-view';
-import { confirmReturnToMachineMenu, loadRomFromServer } from '../session/game-loader';
+import { cancelGameDownload, confirmReturnToMachineMenu, loadRomFromServer } from '../session/game-loader';
 import { desktopStage } from '../ui/desktop-controls';
 import { showToast } from '../ui/dialogs';
+import { canCancelLoad } from '../ui/loading-overlay';
 import { isEditableTarget } from '../ui/mobile-tools';
 import { Ambience } from './ambience';
 import { ArcadeClips } from './arcade-clips';
@@ -194,6 +195,7 @@ export class RoomApp {
   private readonly cleanup: Array<() => void> = [];
 
   private state: State = 'room';
+  private loadingSince = 0;
   private zone: ShelfZone | null = null;
   private pan = { x: 0, y: 0, distance: 3 };
   /** 手指放開後，架子順著原本的方向再滑一段（公尺／秒）。 */
@@ -363,6 +365,7 @@ export class RoomApp {
       cycleView: () => this.cycleView(),
       menu: () => desktopStage?.toggleDrawer(),
       leaveGame: () => { void confirmReturnToMachineMenu(); },
+      cancelLoad: cancelGameDownload,
     });
     this.hud.setMoods([...MOODS, TIME_MOOD]);
     this.hud.setStations(STATIONS.map((station) => station.label));
@@ -1675,6 +1678,7 @@ export class RoomApp {
 
   private async load(pick: Pick, flow: number): Promise<void> {
     this.state = 'loading';
+    this.loadingSince = performance.now();
     void this.rig.goTo(this.playPose(), this.seconds(1.5));
     this.active.setOsd(getRomDisplayName(pick.rom), '讀取卡帶中');
     if (this.active === this.room.arcade) { this.room.setMarquee(0, shortTitle(pick.rom), '#e8375f'); this.dirty = true; }
@@ -2014,8 +2018,10 @@ export class RoomApp {
   }
 
   private mirrorLoading(): void {
-    const status = document.getElementById('game-loading-status')?.textContent?.replace(/\s*\d+%$/, '') ?? '';
+    const status = document.getElementById('game-loading-status')?.textContent?.replace(/（\d+%）$|\s*\d+%$/, '') ?? '';
     const value = document.getElementById('game-loading-progress')?.getAttribute('aria-valuenow');
+    // 小遊戲一下就讀完，按鈕不必閃一下。
+    this.hud.offerCancel(canCancelLoad() && performance.now() - this.loadingSince > 900);
     this.active.setOsd(runtime.currentGameTitle || '讀取卡帶中', status, value ? Number(value) : null);
   }
 
@@ -2100,7 +2106,8 @@ export class RoomApp {
     const watched = state === 'room' || state === 'spot' || state === 'shelf' || state === 'card';
     const awake = this.quality.tier === 'high' || now - this.lastInput < 45_000;
     const breathing = Boolean(this.cat?.update(dt, watched)), falling = watched && awake && !this.reduced.matches && this.room.skyline.update(dt, this.rig.camera);
-    const ambient = (breathing || falling) && awake && !this.reduced.matches;
+    const films = this.corner.play(dt, state === 'spot' && this.place === 'corner' && awake && !this.reduced.matches);
+    const ambient = ((breathing || falling) && awake && !this.reduced.matches) || films;
     this.idling = ambient && !moving && !this.dirty;
     if (moving && this.place === 'cat' && now < this.petUntil) this.placePetTag();
 
@@ -2372,7 +2379,12 @@ export class RoomApp {
     if (hit.kind === 'drink') { this.hud.showTag(hit.spot.name, x, y, `$${hit.spot.price}`); return; }
     if (hit.kind === 'recent') { const { game } = this.recent.items[hit.index]; this.hud.showTag(getRomDisplayName(game.rom), x, y, `${sinceText(game.at)}玩過，點一下繼續`); return; }
     if (hit.kind === 'table') { this.hud.showTag(this.toys.nameOnTable(hit.index), x, y, '點一下拿起來'); return; }
-    if (hit.kind === 'photo' || hit.kind === 'toy') { const [name, detail] = this.corner.tag(hit.kind, hit.index); this.hud.showTag(name, x, y, detail); return; }
+    if (hit.kind === 'photo' || hit.kind === 'toy') {
+      const [name, detail] = this.corner.tag(hit.kind, hit.index);
+      this.hud.showTag(name, x, y, detail);
+      if (hit.kind === 'photo') this.corner.glance(hit.index);
+      return;
+    }
     const system = hit.kind === 'zone' ? hit.zone.system : hit.item.system;
     if (!system) {
       const tag = this.tagOf((hit as { item: Pickable }).item.id);
@@ -2600,8 +2612,7 @@ export class RoomApp {
     const { state, hud } = this;
     if (state !== 'room' && state !== 'shelf' && state !== 'spot' && state !== 'card') return;
     if (button === 'back') {
-      if (hud.searching) hud.closeSearch();
-      else if (!hud.closePanels()) { if (state === 'card') void this.putBack(); else if (this.corner.holding) void this.corner.putBack(); else this.openRoom(); }
+      if (!this.stepBack()) this.openRoom();
       return;
     }
     if (hud.modal) { if (dx || dy) hud.step(dx, dy); else if (button === 'accept') hud.picked?.click(); return; }
@@ -2713,6 +2724,22 @@ export class RoomApp {
     this.setFocus(first);
   }
 
+  /**
+   * 退一步（Esc、手把的返回、手機的返回鍵）：先收面板，再放下手上的東西，再走回房間中央。
+   * @returns 已經在房間中央，沒有東西可退就是 false
+   */
+  stepBack(): boolean {
+    const { hud, state } = this;
+    if (hud.searching) hud.closeSearch();
+    else if (hud.closePanels()) return true;
+    else if (state === 'loading') cancelGameDownload();
+    else if (state === 'card') void this.putBack();
+    else if (this.corner.holding) void this.corner.putBack();
+    else if (state === 'shelf' || state === 'spot') this.openRoom();
+    else return state !== 'room';
+    return true;
+  }
+
   private onKey(event: KeyboardEvent): void {
     if (document.body.classList.contains('binding-capture')) return;
     if (this.classicSelected) return;
@@ -2725,10 +2752,7 @@ export class RoomApp {
     const take = () => { event.preventDefault(); event.stopPropagation(); };
     if (event.key === 'Escape') {
       take();
-      if (this.hud.closePanels()) return;
-      if (this.state === 'card') void this.putBack();
-      else if (this.corner.holding) void this.corner.putBack();
-      else if (this.state === 'shelf' || this.state === 'spot') this.openRoom();
+      this.stepBack();
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;

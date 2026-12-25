@@ -5,14 +5,14 @@ import { RewindBuffer } from './rewind';
 import { runtime } from '../app/runtime';
 import { featureSettings, featureState } from '../app/preferences';
 import { clearAudioQueue } from '../audio/audio-output';
-import { isNativeCoreActive } from '../backends/active';
+import { isFbNeoActive, isNativeCoreActive } from '../backends/active';
 import { getActiveBackend } from '../backends/registry';
 import { fbneoCore } from '../backends/fbneo/fbneo-backend';
-import { exportNativeSnapshot, importNativeSnapshot } from '../backends/native/native-core';
+import { restoreRewindSnapshot } from '../backends/native/native-core';
 import { refreshToolsPanels } from './player-features';
 import { showToast } from '../ui/dialogs';
 
-// ===== 玩家功能：快轉、倒帶（電腦版）、自動存檔、存檔備份 =====
+// ===== 玩家功能：快轉、倒帶、自動存檔、存檔備份 =====
 // 未使用時，模擬迴圈、存檔格式與按鍵配置都維持原樣。
 
 let fastForwardHeld = false;
@@ -22,14 +22,40 @@ export let fastForwardLevel: 1 | 2 | 4 = 1;
 
 export let rewindHeld = false;
 
+/**
+ * 倒帶快照隔幾個畫面拍一份，倒帶時隔幾個畫面退回一份。
+ * 自製核心一份只有幾十 KB、0.1 毫秒，拍得密，倒起來就順；街機一份要 1～3 毫秒，拍得疏一點。
+ */
+const NATIVE_REWIND = { interval: 10, stepTicks: 3 };
+const ARCADE_REWIND = { interval: 20, stepTicks: 5 };
+
+const REWIND_SECONDS = 20;
+
+const MEGABYTE = 1024 * 1024;
+
+/** 手機拍一份超過這麼多毫秒就不拍了：玩得順比能倒帶重要。 */
+const SLOW_CAPTURE_MS = 5;
+
+let rewindPace = NATIVE_REWIND;
+
+let rewindBuffer = createRewindBuffer();
+
+let captureMs = 0;
+
+let captureTooSlow = false;
+
 let rewindStepCountdown = 0;
 
 let rewindAudioCleared = false;
 
-/** 倒帶時每隔幾個顯示幀退回一份快照（快照間隔 20 幀 → 約 4 倍速倒退）。 */
-const REWIND_STEP_TICKS = 5;
+/** 這一次按住已經倒回幾個畫面。 */
+let rewoundFrames = 0;
 
-const rewindBuffer = new RewindBuffer<string | Uint8Array>({ captureInterval: 20 });
+
+function createRewindBuffer(): RewindBuffer<Uint8Array> {
+  const memoryBudget = (document.body.classList.contains('desktop-ui') ? 32 : 12) * MEGABYTE;
+  return new RewindBuffer({ captureInterval: rewindPace.interval, maxSeconds: REWIND_SECONDS, memoryBudget });
+}
 
 
 export function getSpeedMultiplier(): number {
@@ -39,12 +65,44 @@ export function getSpeedMultiplier(): number {
 }
 
 
-/**
- * 倒帶只在電腦版自動啟用（記憶體充足、有 Backspace 可按住）。
- * 手機選單會蓋住畫面，無法邊看邊倒帶，所以不提供；中文化圖層遊戲也不提供。
- */
-function rewindCaptureActive(): boolean {
-  return document.body.classList.contains('desktop-ui') && runtime.gameSessionActive;
+/** 每跑一個畫面呼叫一次；時候到了就拍一份倒帶快照。 */
+function captureRewind(take: () => Uint8Array): void {
+  if (captureTooSlow || !runtime.gameSessionActive || !rewindBuffer.tick()) return;
+  const started = performance.now();
+  try {
+    rewindBuffer.push(take());
+  } catch (error) {
+    console.warn('[倒帶] 拍快照失敗:', error);
+    return;
+  }
+  if (document.body.classList.contains('desktop-ui')) return;
+  captureMs += (performance.now() - started - captureMs) / 8;
+  if (captureMs > SLOW_CAPTURE_MS) {
+    captureTooSlow = true;
+    rewindBuffer.clear();
+  }
+}
+
+
+/** 倒回一步；回傳 true 代表這個時間片不執行模擬。 */
+function stepRewind(restore: (snapshot: Uint8Array) => void): boolean {
+  if (!rewindAudioCleared) {
+    clearAudioQueue();
+    rewindAudioCleared = true;
+  }
+  if (--rewindStepCountdown > 0) return true;
+  rewindStepCountdown = rewindPace.stepTicks;
+  // 剩最後一份時會一直還原同一份，畫面停在最前面。
+  if (rewindBuffer.length > 1) rewoundFrames += rewindPace.interval;
+  const snapshot = rewindBuffer.pop();
+  if (!snapshot) return true;
+  try {
+    restore(snapshot);
+  } catch (error) {
+    console.warn('[倒帶] 還原快照失敗:', error);
+  }
+  updateSpeedIndicator();
+  return true;
 }
 
 
@@ -56,37 +114,14 @@ export function nativeRewindBlockedReason(): string | null {
 
 
 export function captureNativeRewind(): void {
-  if (!rewindCaptureActive() || !rewindBuffer.tick() || nativeRewindBlockedReason()) return;
-  try {
-    const snapshot = exportNativeSnapshot();
-    if (snapshot) rewindBuffer.push(snapshot);
-  } catch (error) {
-    console.warn('[倒帶] 擷取快照失敗:', error);
-  }
+  const core = runtime.nes;
+  if (core && !nativeRewindBlockedReason()) captureRewind(() => core.exportRewindState());
 }
 
 
 /** 倒帶中回傳 true，代表這個時間片不執行模擬。 */
 export function stepNativeRewind(): boolean {
-  if (!runtime.nes || nativeRewindBlockedReason()) return false;
-  if (!rewindAudioCleared) {
-    clearAudioQueue();
-    rewindAudioCleared = true;
-  }
-  if (--rewindStepCountdown > 0) return true;
-  rewindStepCountdown = REWIND_STEP_TICKS;
-  const snapshot = rewindBuffer.pop();
-  if (typeof snapshot !== 'string') return true;
-  try {
-    if (importNativeSnapshot(snapshot) && runtime.nes.getCoreType() !== 'nes') {
-      // 部分核心快照不含畫面緩衝，跑一幀讓畫面跟上（不出聲）。
-      runtime.nes.frame();
-      runtime.nes.consumeAudioSamples();
-    }
-  } catch (error) {
-    console.warn('[倒帶] 還原快照失敗:', error);
-  }
-  return true;
+  return runtime.nes !== null && !nativeRewindBlockedReason() && stepRewind(restoreRewindSnapshot);
 }
 
 
@@ -105,39 +140,37 @@ export function runFastForwardNativeFrames(coreType: string): number {
 
 
 export function captureFbNeoRewind(): void {
-  if (!rewindCaptureActive() || !fbneoCore || !rewindBuffer.tick()) return;
-  try {
-    rewindBuffer.push(fbneoCore.saveState());
-  } catch (error) {
-    console.warn('[倒帶] FBNeo 快照失敗:', error);
-  }
+  const core = fbneoCore;
+  if (core) captureRewind(() => core.saveState());
 }
 
 
 export function stepFbNeoRewind(): boolean {
-  if (!fbneoCore) return false;
-  if (!rewindAudioCleared) {
-    clearAudioQueue();
-    rewindAudioCleared = true;
-  }
-  if (--rewindStepCountdown > 0) return true;
-  rewindStepCountdown = REWIND_STEP_TICKS;
-  const snapshot = rewindBuffer.pop();
-  if (!(snapshot instanceof Uint8Array)) return true;
-  try {
-    fbneoCore.loadState(snapshot);
-    fbneoCore.consumeAudioSamples();
-  } catch (error) {
-    console.warn('[倒帶] FBNeo 還原失敗:', error);
-  }
-  return true;
+  const core = fbneoCore;
+  return core !== null && stepRewind((snapshot) => {
+    core.loadState(snapshot);
+    core.consumeAudioSamples();
+  });
 }
 
 
 function rewindUnavailableReason(): string | null {
   if (!runtime.gameSessionActive) return '請先開始遊戲';
-  if (!document.body.classList.contains('desktop-ui')) return '倒帶只在電腦版提供';
+  if (captureTooSlow) return '這台裝置跑這款遊戲比較吃力，不提供倒帶';
   return getActiveBackend().rewindBlockedReason();
+}
+
+
+export function canRewind(): boolean {
+  return rewindUnavailableReason() === null;
+}
+
+
+/** 倒帶時寫出倒回多少，才知道什麼時候該放手。 */
+function rewindText(): string {
+  const seconds = Math.round(rewoundFrames / 60);
+  if (rewindBuffer.length <= 1) return seconds ? `⏪ 倒回 ${seconds} 秒（最前面了）` : '⏪ 還沒有可以倒回的畫面';
+  return seconds ? `⏪ 倒回 ${seconds} 秒` : '⏪ 倒帶中';
 }
 
 
@@ -152,8 +185,8 @@ function updateSpeedIndicator(): void {
     document.body.appendChild(speedIndicator);
   }
   const multiplier = getSpeedMultiplier();
-  const text = rewindHeld ? '⏪ 倒帶中' : multiplier > 1 ? `⏩ ${multiplier}×` : '';
-  speedIndicator.textContent = text;
+  const text = rewindHeld ? rewindText() : multiplier > 1 ? `⏩ ${multiplier}×` : '';
+  if (speedIndicator.textContent !== text) speedIndicator.textContent = text;
   speedIndicator.hidden = !text;
 }
 
@@ -200,6 +233,7 @@ export function setRewindHeld(active: boolean): void {
     rewindHeld = true;
     rewindStepCountdown = 0;
     rewindAudioCleared = false;
+    rewoundFrames = 0;
   } else {
     rewindHeld = false;
     rewindAudioCleared = false;
@@ -213,6 +247,9 @@ export function resetSpeedControls(): void {
   fastForwardLevel = 1;
   rewindHeld = false;
   rewindAudioCleared = false;
-  rewindBuffer.clear();
+  rewindPace = isFbNeoActive() ? ARCADE_REWIND : NATIVE_REWIND;
+  rewindBuffer = createRewindBuffer();
+  captureMs = 0;
+  captureTooSlow = false;
   updateSpeedIndicator();
 }

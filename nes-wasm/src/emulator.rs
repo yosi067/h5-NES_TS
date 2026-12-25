@@ -16,7 +16,7 @@
 // ============================================================
 
 use crate::cpu::Cpu;
-use crate::ppu::Ppu;
+use crate::ppu::{Ppu, PpuFixedParts};
 use crate::apu::Apu;
 use crate::bus::Bus;
 use crate::cartridge::{Cartridge, PortableCartridgeState};
@@ -74,6 +74,14 @@ struct TemporaryState {
     dmc_dma_phase: DmcDmaPhase,
     #[cfg(test)]
     current_instruction_pc: u16,
+}
+
+/// 玩的時候不會變的大塊資料（卡帶內容、修改層），以及下一個畫面就會重畫的畫面。
+#[derive(Default)]
+struct FixedParts {
+    ppu: PpuFixedParts,
+    prg_overlay_values: Vec<u8>,
+    prg_overlay_mask: Vec<bool>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -500,12 +508,20 @@ impl Emulator {
     /// - CPU 每 3 個主時鐘執行一次
     /// - APU 跟 CPU 同步
     fn clock(&mut self) {
+        self.clock_with(self.system_clock % 3 == 0);
+    }
+
+    /// @param cpu_tick 這個主時鐘輪到 CPU；一格的迴圈自己數，省下每次的除法
+    #[inline(always)]
+    fn clock_with(&mut self, cpu_tick: bool) {
         // === PPU 時鐘（每個主時鐘） ===
         self.ppu.clock();
+        // IRQ 線只會因為 CPU/APU/Mapper 走了一步，或 scanline 事件而改變。
+        let mut irq_may_change = cpu_tick;
 
         // === CPU 時鐘（每 3 個主時鐘）===
         // 重要：CPU 在 NMI/IRQ 檢查之前執行，與 TypeScript 版本一致
-        if self.system_clock % 3 == 0 {
+        if cpu_tick {
             // 檢查 DMA 傳輸
             if self.bus.dma_transfer {
                 let odd = self.system_clock % 2 == 1;
@@ -552,6 +568,7 @@ impl Emulator {
 
         // === 檢查 Scanline IRQ（用於 MMC3 等 Mapper）===
         if self.ppu.check_scanline_irq() {
+            irq_may_change = true;
             #[cfg(test)]
             self.mapper_scanline_events.push((self.ppu.scanline, self.ppu.cycle));
             #[cfg(test)]
@@ -566,8 +583,10 @@ impl Emulator {
         }
 
         // IRQ 是 level-sensitive：source acknowledge 後必須立即解除 CPU IRQ line。
-        self.cpu.irq_pending = (self.audio_enabled && self.apu.check_irq())
-            || self.cartridge.check_irq();
+        if irq_may_change {
+            self.cpu.irq_pending = (self.audio_enabled && self.apu.check_irq())
+                || self.cartridge.check_irq();
+        }
 
         self.system_clock += 1;
     }
@@ -1547,8 +1566,10 @@ impl Emulator {
     pub fn frame(&mut self) {
         self.apply_profile_writes(WriteTiming::Frame);
         self.ppu.frame_complete = false;
+        let mut phase = (self.system_clock % 3) as u32;
         while !self.ppu.frame_complete {
-            self.clock();
+            self.clock_with(phase == 0);
+            phase = if phase == 2 { 0 } else { phase + 1 };
         }
         self.apu.end_frame();
     }
@@ -1714,11 +1735,8 @@ impl Emulator {
         token
     }
 
-    pub fn export_persistent_save_state(&self) -> String {
-        if !self.cartridge.loaded || self.loaded_rom_sha256.is_empty() {
-            return String::new();
-        }
-        let state = PersistentState {
+    fn persistent_state(&self) -> PersistentState {
+        PersistentState {
             format: PERSISTENT_STATE_FORMAT.to_string(),
             rom_sha256: self.loaded_rom_sha256.clone(),
             cpu: self.cpu.clone(),
@@ -1732,8 +1750,14 @@ impl Emulator {
             audio_enabled: self.audio_enabled,
             dmc_dma_address: self.dmc_dma_address,
             dmc_dma_phase: self.dmc_dma_phase,
-        };
-        let Ok(payload) = bincode::serialize(&state) else { return String::new(); };
+        }
+    }
+
+    pub fn export_persistent_save_state(&self) -> String {
+        if !self.cartridge.loaded || self.loaded_rom_sha256.is_empty() {
+            return String::new();
+        }
+        let Ok(payload) = bincode::serialize(&self.persistent_state()) else { return String::new(); };
         format!("{PERSISTENT_STATE_PREFIX}{}", BASE64.encode(payload))
     }
 
@@ -1746,6 +1770,10 @@ impl Emulator {
         let encoded = &json[PERSISTENT_STATE_PREFIX.len()..];
         let Ok(payload) = BASE64.decode(encoded) else { return false; };
         let Ok(state) = bincode::deserialize::<PersistentState>(&payload) else { return false; };
+        self.restore_persistent_state(state)
+    }
+
+    fn restore_persistent_state(&mut self, state: PersistentState) -> bool {
         if state.format != PERSISTENT_STATE_FORMAT
             || state.rom_sha256 != self.loaded_rom_sha256
             || !self.ppu.portable_state_compatible(&state.ppu)
@@ -1773,6 +1801,33 @@ impl Emulator {
         self.text_observer.reset();
         self.ppu.set_text_provenance(provenance_enabled);
         true
+    }
+
+    /// 倒帶用的快照：不存 `FixedParts`，所以又小又快，但只能在同一次遊戲裡還原。
+    pub fn export_rewind_state(&mut self) -> Vec<u8> {
+        if !self.cartridge.loaded { return Vec::new(); }
+        let mut fixed = FixedParts::default();
+        self.swap_fixed_parts(&mut fixed);
+        let state = bincode::serialize(&self.persistent_state()).unwrap_or_default();
+        self.swap_fixed_parts(&mut fixed);
+        state
+    }
+
+    /// 還原倒帶快照；要再跑一個畫面，看到的畫面才會跟上。
+    pub fn import_rewind_state(&mut self, bytes: &[u8]) -> bool {
+        let mut fixed = FixedParts::default();
+        self.swap_fixed_parts(&mut fixed);
+        let restored = bincode::deserialize(bytes).is_ok_and(|state| self.restore_persistent_state(state));
+        self.swap_fixed_parts(&mut fixed);
+        restored
+    }
+
+    /// 和 `fixed` 對調：第一次拿走（換成空的），再對調一次就放回來。
+    fn swap_fixed_parts(&mut self, fixed: &mut FixedParts) {
+        // Mapper 253 的圖案 ROM 後面接著一塊可寫的記憶體，要整塊存。
+        let chr_is_rom = !self.cartridge.chr_ram && self.cartridge.header.mapper_id != 253;
+        self.ppu.swap_fixed_parts(&mut fixed.ppu, chr_is_rom);
+        self.cartridge.swap_overlays(&mut fixed.prg_overlay_values, &mut fixed.prg_overlay_mask);
     }
 
     fn capture_temporary_state(&self) -> Option<TemporaryState> {
@@ -2094,6 +2149,58 @@ mod tests {
         rom[16 + 0x3FFC] = 0x00;
         rom[16 + 0x3FFD] = 0x80;
         rom
+    }
+
+    /// 每個畫面都改動圖案、名稱表、調色盤、記憶體和聲音的小程式。
+    fn busy_program() -> Vec<u8> {
+        let mut code = vec![
+            0x78, 0xA9, 0x0F, 0x8D, 0x15, 0x40, 0xA9, 0xBF, 0x8D, 0x00, 0x40, // SEI；打開方波 1
+            0xE6, 0x10, // INC $10（迴圈從這裡開始）
+            0x2C, 0x02, 0x20, 0x10, 0xFB, // 等垂直空白
+        ];
+        let write_vram = |code: &mut Vec<u8>, high: u8, low: Option<u8>| {
+            code.extend([0xA9, high, 0x8D, 0x06, 0x20]);
+            code.extend(low.map_or([0xA5, 0x10], |low| [0xA9, low]));
+            code.extend([0x8D, 0x06, 0x20, 0xA5, 0x10, 0x8D, 0x07, 0x20]);
+        };
+        write_vram(&mut code, 0x00, None); // 圖案
+        write_vram(&mut code, 0x20, None); // 名稱表
+        write_vram(&mut code, 0x3F, Some(0x01)); // 調色盤
+        code.extend([
+            0x8D, 0x00, 0x60, 0x8D, 0x02, 0x40, // 卡帶記憶體、音高
+            0xA9, 0x00, 0x8D, 0x05, 0x20, 0x8D, 0x05, 0x20, 0xA9, 0x0A, 0x8D, 0x01, 0x20, // 顯示背景
+            0x4C, 0x0B, 0x80, // 回到迴圈
+        ]);
+        code
+    }
+
+    #[test]
+    fn rewind_state_continues_exactly_like_the_game_did() {
+        for chr_in_ram in [false, true] {
+            let mut rom = nrom_with_program(&busy_program());
+            if chr_in_ram {
+                rom[5] = 0;
+                rom.truncate(16 + 16 * 1024);
+            }
+            let mut game = Emulator::new();
+            assert!(game.load_rom(&rom));
+            for _ in 0..30 { game.frame(); }
+            let saved = game.export_persistent_save_state();
+            let snapshot = game.export_rewind_state();
+            assert!(snapshot.len() * 4 < saved.len(), "快照應該比存檔小很多：{} / {}", snapshot.len(), saved.len());
+            assert!(game.export_persistent_save_state() == saved, "存快照不能動到遊戲");
+
+            game.frame();
+            let next = game.export_persistent_save_state();
+            for _ in 0..50 { game.frame(); }
+            assert!(game.export_persistent_save_state() != next);
+            assert!(game.import_rewind_state(&snapshot));
+            game.frame();
+            assert!(game.export_persistent_save_state() == next, "倒回去之後要和當時接下來的發展一樣");
+
+            assert!(!game.import_rewind_state(&[1, 2, 3]));
+            assert!(game.export_persistent_save_state() == next, "壞掉的快照不能動到遊戲");
+        }
     }
 
     fn profile_json(rom: &[u8], expected_prg: u8) -> String {

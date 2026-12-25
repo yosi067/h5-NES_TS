@@ -1506,7 +1506,7 @@ impl GgEmulator {
         self.import_state_binary(&data)
     }
 
-    fn export_state_binary(&self) -> Vec<u8> {
+    pub fn export_state_binary(&self) -> Vec<u8> {
         let mut d = Vec::new();
         // Magic + Version
         d.extend_from_slice(b"GGSW");
@@ -1567,7 +1567,7 @@ impl GgEmulator {
         d
     }
 
-    fn import_state_binary(&mut self, data: &[u8]) -> bool {
+    pub fn import_state_binary(&mut self, data: &[u8]) -> bool {
         if data.len() < 9 || &data[0..4] != b"GGSW" || data[4] != 1 { return false; }
         let mut p = 5;
 

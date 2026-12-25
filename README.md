@@ -95,11 +95,14 @@ Browser / TypeScript UI
     └── Arcade ROM sets
 ```
 
-N64 使用獨立 WebGL2 canvas 與 Mupen64Plus runtime，不走自製 Rust 核心；FBNeo Arcade 也有獨立的 Emscripten 檔案系統、音視頻與輸入橋接。EmulatorJS 則負責 Mega Drive，以及自製核心尚未支援的 SA-1 / S-DD1 超任遊戲與部分 NES Mapper。完整邊界、目錄與建置流程請見 [技術概覽](docs/TECHNICAL_OVERVIEW.md)。
+N64 使用獨立 WebGL2 canvas 與 Mupen64Plus runtime，不走自製 Rust 核心；FBNeo Arcade 也有獨立的 Emscripten 檔案系統、音視頻與輸入橋接。EmulatorJS 則負責 Mega Drive、自製核心尚未支援的 SA-1 / S-DD1 超任遊戲與部分 NES Mapper，以及少數在自製核心上跑不對的遊戲。完整邊界、目錄與建置流程請見 [技術概覽](docs/TECHNICAL_OVERVIEW.md)。
 
 ## 主要功能
 
 - 主機分類式遊戲大廳、遊戲介紹與封面，以及自動 ROM 後端路由。
+- 大廳每週換一個「本期特集」主題，過年、聖誕節等日子換成應景的內容。
+- 3D 電玩收藏室：在房間裡從架上拿卡帶、插進主機直接玩，說明見 [ROOM3D.md](docs/ROOM3D.md)。
+- 分享連結：朋友點開就是同一款遊戲，通訊軟體會顯示封面與簡介。
 - 桌機鍵盤、手機觸控與橫向全螢幕控制器；可加到主畫面以 PWA 模式執行。
 - 快速存檔／讀檔（`F5`／`F7`，另有 4 個欄位）、SRAM 電池存檔、暫停、重置與靜音。
 - 依主機切換 Canvas 尺寸、幀率、按鍵配置與音頻路徑。
@@ -108,9 +111,10 @@ N64 使用獨立 WebGL2 canvas 與 Mupen64Plus runtime，不走自製 Rust 核�
 - FC 遊戲執行期中文化圖層與[翻譯工作室](translation-studio.html)，不修改原 ROM。
 - 大廳「最近玩過」可橫向滑動；在封面按 ☆ 加入最愛，該遊戲會排在主機列表最前面。
 - 快轉：電腦按住 `Tab`，手機在 ☰ 選單按「快轉」（關 → 2× → 4× 循環）。
-- 倒帶：電腦版按住 `Backspace` 即可（約 10 秒）；手機、N64、EmulatorJS 核心與中文化圖層遊戲不提供。
+- 倒帶：電腦按住 `Backspace`，手機用兩根手指按住遊戲畫面，最多 20 秒；N64、EmulatorJS 核心與中文化圖層遊戲不提供。
 - 離開遊戲時自動存檔（只寫 IndexedDB），下次開啟同款遊戲時提示「繼續上次進度」；存檔欄位顯示存檔時間。
 - 存檔備份／還原：一個 JSON 檔包含即時存檔、電池存檔、N64 存檔與最愛清單，格式逐字保留。
+- 手機的返回鍵一次只退一層，不會一按就離開網站；載入中的遊戲可以取消。
 - 第二支手把自動成為 2P（FC、SFC、Mega Drive、街機）。
 - 手機 ☰ 選單（在「H5-EMU」字樣旁）：快轉、3 格存檔、按鍵透明度與大小。遊戲中機身文字不可被選取，避免誤觸「拷貝」。
 - 機身外觀：手機直向為原版 Game Boy 造型，可在 ☰ 選單切換 7 種畫風（寫實、扁平、卡通描邊、鉛筆素描、水彩、像素、網點印刷）或原本樣式；手機橫向為 GBA 靛藍造型；電腦版預設為大型電玩機台外框，可在「畫面」分頁改回原本主機外框。所有外觀只改視覺，不改按鍵與畫面位置。
@@ -131,10 +135,11 @@ npm run dev
 ```bash
 npm run dev:mobile  # 開放區網，用手機實測
 npm test            # 執行測試
+npm run test:browser # 開瀏覽器檢查按鈕位置、舊存檔、返回鍵與大廳
 npm run build       # 重建 Rust/WASM 並產生 production bundle
 ```
 
-推送到 `main` 會由 GitHub Actions 自動建置並部署到 GitHub Pages。
+推送到 `main` 會由 GitHub Actions 自動測試、建置並部署到 GitHub Pages。
 
 ## 專案結構
 

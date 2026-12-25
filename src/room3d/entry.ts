@@ -7,8 +7,10 @@
  * 3D 與掌機畫面的切換也在這裡：顯示卡重置時房間會整個收掉，切換鈕、☰ 選單和 F8 都要留著，才能再把它叫回來。
  */
 import { pageAssetUrl } from './asset-url';
+import { fitCoverTitle } from '../lobby/cover-title';
 import { setLobbyCrtPreviewPacer } from '../lobby/crt-preview';
 import { gameHold } from '../session/auto-pause';
+import { syncBackButton } from '../session/back-button';
 import { showToast } from '../ui/dialogs';
 import type { QuickToggle, RoomApp } from './room-app';
 
@@ -70,10 +72,19 @@ function tell(message: string): void {
   else showToast(message);
 }
 
+/** 正在房間裡；還在準備的那幾秒也算。 */
+export const isRoomOpen = (): boolean => opening || Boolean(app && !app.classicSelected);
+
+/** 返回鍵：在房間裡先退一步，已經在房間中央就回雜誌大廳；還在準備時先不理會。 */
+export function stepOutOfRoom(): void {
+  if (!opening && app && !app.stepBack()) exitToClassic();
+}
+
 function exitToClassic(broken = false): void {
   if (!app) return;
   app.classicSelected = true;
   app.suspend();
+  syncBackButton();
   if (!broken) return;
   // 這間房間救不回來了，先收掉；遊戲留在原本的畫面，想回 3D 再重新準備一間。
   app.dispose();
@@ -87,9 +98,11 @@ export async function openRoom3d(): Promise<void> {
   if (app) {
     app.classicSelected = false;
     app.start();
+    syncBackButton();
     return;
   }
   opening = true;
+  syncBackButton();
   // 玩到一半重新準備房間：這幾秒看不到遊戲，先暫停。
   const held = playing(), letGo = held ? gameHold.hold() : null;
   const curtain = showCurtain(held ? '回到 3D 收藏室，遊戲先暫停' : '3D 電玩收藏室');
@@ -116,6 +129,7 @@ export async function openRoom3d(): Promise<void> {
     // 遊戲已經在跑了，趕快讓他看到。
     curtain.lift(held);
     opening = false;
+    syncBackButton();
   }
 }
 
@@ -131,6 +145,7 @@ function mountLobbyBanner(): void {
   button.style.setProperty('--room3d-photo', `url("${pageAssetUrl('assets/room3d/banner.webp')}")`);
   button.addEventListener('click', () => { void openRoom3d(); });
   header.insertAdjacentElement('afterend', button);
+  fitCoverTitle();
 }
 
 /** 在 3D 與掌機畫面之間切換；從雜誌大廳開的遊戲、房間收掉之後，也都可以換到房間裡繼續玩。 */

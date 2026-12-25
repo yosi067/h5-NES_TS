@@ -2095,6 +2095,10 @@ impl SnesEmulator {
     }
 
     pub fn export_save_state(&self) -> String {
+        Self::encode_base64(&self.export_state_binary())
+    }
+
+    pub fn export_state_binary(&self) -> Vec<u8> {
         let mut buf: Vec<u8> = Vec::with_capacity(256 * 1024);
 
         // Magic + version
@@ -2250,16 +2254,14 @@ impl SnesEmulator {
             buf.push(ch.hdma_completed as u8);
         }
 
-        // Encode to base64
-        Self::encode_base64(&buf)
+        buf
     }
 
     pub fn import_save_state(&mut self, data: &str) -> bool {
-        let buf = match Self::decode_base64(data.trim()) {
-            Some(b) => b,
-            None => return false,
-        };
+        Self::decode_base64(data.trim()).is_some_and(|buf| self.import_state_binary(&buf))
+    }
 
+    pub fn import_state_binary(&mut self, buf: &[u8]) -> bool {
         let mut pos = 0usize;
         macro_rules! read_u8 { () => { { if pos >= buf.len() { return false; } let v = buf[pos]; pos += 1; v } } }
         macro_rules! read_u16 { () => { { if pos + 1 >= buf.len() { return false; } let v = u16::from_le_bytes([buf[pos], buf[pos+1]]); pos += 2; v } } }

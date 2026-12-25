@@ -11,14 +11,18 @@ import { featureSettings, inputBindings } from '../app/preferences';
 import { registerServiceWorker } from '../app/service-worker';
 import { isMupenN64Active } from '../backends/active';
 import { getActiveBackend } from '../backends/registry';
-import { canFastForward, fastForwardLevel, setFastForwardHeld, setFastForwardLevel, setRewindHeld } from './speed';
+import { type RewindControl, scheduleRewindHint, setupRewindGesture } from './rewind-gesture';
+import { canFastForward, canRewind, fastForwardLevel, setFastForwardHeld, setFastForwardLevel, setRewindHeld } from './speed';
 import { getBindingLayout } from '../input/actions';
+import { shareGame } from './share-game';
 import { getSaveTime } from './save-meta';
 import { onPictureSaved, savedPicture, setupSavePictures } from './save-pictures';
 import { autosaveNow } from '../saves/autosave';
 import { exportSaveBackup, importSaveBackup } from '../saves/backup-flow';
+import { makeLocalRoom } from '../saves/local-space';
 import { getSaveKey } from '../saves/save-keys';
 import { describeSaveSlot, loadStateForUser, saveStateForUser } from '../saves/save-states';
+import { romCatalog } from '../lobby/lobby-view';
 import { gameHold } from '../session/auto-pause';
 import { confirmReturnToMachineMenu } from '../session/game-loader';
 import { applyPadAppearance } from '../ui/controller-layout';
@@ -54,9 +58,12 @@ export function createToolsApi(): ToolsApi {
     canFastForward,
     fastForwardLevel: () => fastForwardLevel,
     setFastForwardLevel,
+    canRewind,
     exportBackup: exportSaveBackup,
     importBackup: importSaveBackup,
     notify: showToast,
+    canShare: () => romCatalog.some((rom) => rom.file === runtime.currentCatalogFile),
+    share: () => { void shareGame(runtime.currentCatalogFile, runtime.currentGameTitle); },
     slots: {
       list: [0, 1, 2],
       label: (slot) => (slot === 0 ? '第 1 格（💾📂 同一格）' : `第 ${slot + 1} 格`),
@@ -66,6 +73,19 @@ export function createToolsApi(): ToolsApi {
       load: (slot) => loadStateForUser(slot),
     },
   };
+}
+
+
+const rewindControl: RewindControl = {
+  isPlaying: () => runtime.gameSessionActive && !gameHold.paused,
+  canRewind,
+  setHeld: setRewindHeld,
+};
+
+
+/** 還沒用過倒帶的手機玩家，玩一陣子後提示一次。 */
+export function offerRewindHint(): void {
+  scheduleRewindHint(rewindControl, () => showToast('兩根手指按住遊戲畫面，可以倒回剛剛', true));
 }
 
 
@@ -109,6 +129,7 @@ export function setupPlayerFeatures(): void {
   };
   document.addEventListener('keydown', (event) => onHoldKey(event, true));
   document.addEventListener('keyup', (event) => onHoldKey(event, false));
+  setupRewindGesture(rewindControl);
   window.addEventListener('blur', () => {
     setFastForwardHeld(false);
     setRewindHeld(false);
@@ -122,5 +143,7 @@ export function setupPlayerFeatures(): void {
     }
   });
   window.addEventListener('pagehide', () => { void autosaveNow(); });
+  // 開站忙完之後看一眼：小空間快滿了就先騰出來，玩到一半才不會存不進去。
+  window.setTimeout(() => { void makeLocalRoom(); }, 5000);
   registerServiceWorker();
 }

@@ -13,20 +13,46 @@ import { isFbNeoArcadeRomName } from '../backends/fbneo/fbneo-games';
 import { stopEmulation } from '../backends/lifecycle';
 import { stopN64Backend } from '../backends/n64/n64-backend';
 import { resetWasmCore, startGame } from '../backends/native/native-core';
-import { getRomCatalogEntry, getRomDisplayName } from '../catalog/machines';
+import { detectRomSystem, getRomCatalogEntry, getRomDisplayName } from '../catalog/machines';
 import { resetSpeedControls } from '../features/speed';
 import { startLobbyCrtPreview, stopLobbyCrtPreview } from '../lobby/crt-preview';
 import { renderMachineSelector, romCatalog } from '../lobby/lobby-view';
 import { autosaveNow, hideResumeBanner } from '../saves/autosave';
 import { saveSram } from '../saves/sram';
 import { gameHold } from './auto-pause';
+import { syncBackButton } from './back-button';
 import { endGameSession } from './game-session';
 import { touchControls } from '../ui/controller-layout';
 import { showAppAlert, showAppConfirm } from '../ui/dialogs';
-import { cancelPendingGameLoad, hideGameLoading, readResponseWithProgress, showGameLoading, updateGameLoading, updateGameLoadingProgress } from '../ui/loading-overlay';
+import { cancelPendingGameLoad, hideGameLoading, readResponseWithProgress, showGameLoading, showLoadCancel, updateGameLoading, updateGameLoadingProgress } from '../ui/loading-overlay';
 import { updateIOSInstallHint } from '../ui/responsive';
 
+const CONSOLE_ROM = /\.(nes|smc|sfc|fig|gb|gbc|gg|sms|md|gen|smd|z64|n64|v64)$/i;
+
+/** ZIP 裡的第一個家用主機遊戲；街機的 ZIP 裡只有晶片資料，會回傳 null。 */
+function findConsoleRom(zip: JSZip): JSZip.JSZipObject | null {
+  return Object.values(zip.files).find((entry) => !entry.dir && CONSOLE_ROM.test(entry.name)) ?? null;
+}
+
+
+async function unpackConsoleRom(entry: JSZip.JSZipObject, loadingSequence: number): Promise<{ name: string; data: ArrayBuffer }> {
+  const data = await entry.async('arraybuffer', ({ percent }) => {
+    updateGameLoadingProgress(loadingSequence, percent, `正在解壓縮遊戲檔案… ${Math.round(percent)}%`);
+  });
+  return { name: entry.name.split('/').pop() || entry.name, data };
+}
+
+
+/** 還在下載或解壓縮時，把這一局的資料改回載入之前；開始啟動模擬器之後就不能反悔了。 */
+let undoGameLoad: (() => void) | null = null;
+
+
 function beginGameLoad(): AbortController {
+  // 前一款還沒下載完就換別款：以真正在玩的那一局為準。
+  undoGameLoad?.();
+  const { gameSessionActive, currentCatalogFile, currentGameTitle } = runtime;
+  undoGameLoad = () => Object.assign(runtime, { gameSessionActive, currentCatalogFile, currentGameTitle });
+  showLoadCancel(true);
   if (runtime.gameSessionActive) {
     // 遊戲中改載入另一款：先同步擷取自動存檔，再拆掉目前核心。
     void autosaveNow();
@@ -37,6 +63,34 @@ function beginGameLoad(): AbortController {
   runtime.gameLoadAbortController?.abort();
   runtime.gameLoadAbortController = new AbortController();
   return runtime.gameLoadAbortController;
+}
+
+
+/** 遊戲檔到手了：接下來會拆掉原本的核心，不能再取消。 */
+function beginEmulator(loadingSequence: number): void {
+  undoGameLoad = null;
+  showLoadCancel(false);
+  updateGameLoading(loadingSequence, '正在啟動模擬器…');
+}
+
+
+function endGameLoad(loadController: AbortController, loadingSequence: number): void {
+  if (runtime.gameLoadAbortController === loadController) {
+    runtime.gameLoadAbortController = null;
+    undoGameLoad = null;
+  }
+  if (loadingSequence > 0) hideGameLoading(loadingSequence);
+  syncBackButton();
+}
+
+
+/** 取消還在下載或解壓縮的遊戲，回到原本的地方；原本在玩的那一局不受影響。 */
+export function cancelGameDownload(): void {
+  if (!undoGameLoad) return;
+  undoGameLoad();
+  undoGameLoad = null;
+  cancelPendingGameLoad();
+  syncBackButton();
 }
 
 
@@ -51,6 +105,7 @@ export async function loadRomFromServer(filename: string): Promise<void> {
   let loadingSequence = 0;
   try {
     loadingSequence = await showGameLoading(rom.name, '正在下載遊戲檔案…');
+    syncBackButton();
     // 使用 Vite 的 BASE_URL 確保在 GitHub Pages 等子目錄部署時路徑正確
     const baseUrl = import.meta.env.BASE_URL;
     const response = await fetch(getRomAssetUrl(baseUrl, filename, rom.rev), { signal: loadController.signal });
@@ -61,9 +116,10 @@ export async function loadRomFromServer(filename: string): Promise<void> {
     const buffer = await readResponseWithProgress(response, loadingSequence);
     throwIfSignalAborted(loadController.signal);
     const lower = filename.toLowerCase();
-    updateGameLoading(loadingSequence, '正在啟動模擬器…');
 
-    if (isFbNeoArcadeRomName(filename)) {
+    // 檔名和街機一樣的家用主機遊戲（例如 FC 的 1943.zip）以目錄登記的主機為準。
+    if (isFbNeoArcadeRomName(filename) && detectRomSystem(rom) === 'arcade') {
+      beginEmulator(loadingSequence);
       runtime.currentRomFilename = filename;
       await startFbNeoGame(filename, buffer, loadingSequence, loadController.signal);
       return;
@@ -72,38 +128,19 @@ export async function loadRomFromServer(filename: string): Promise<void> {
     if (lower.endsWith('.zip')) {
       // 解壓 ZIP
       updateGameLoading(loadingSequence, '正在解壓縮遊戲檔案…');
-      const zip = await JSZip.loadAsync(buffer);
-      const romExtensions = ['.nes', '.smc', '.sfc', '.fig', '.gb', '.gbc', '.gg', '.sms', '.md', '.gen', '.smd', '.z64', '.n64', '.v64'];
-      let romFile: JSZip.JSZipObject | null = null;
-      let romFileName = '';
-
-      for (const [name, entry] of Object.entries(zip.files)) {
-        if (entry.dir) continue;
-        const nameLower = name.toLowerCase();
-        if (romExtensions.some(ext => nameLower.endsWith(ext))) {
-          romFile = entry;
-          romFileName = name;
-          break;
-        }
-      }
-
+      const romFile = findConsoleRom(await JSZip.loadAsync(buffer));
       if (!romFile) {
         await showAppAlert('ZIP 檔案中找不到遊戲 ROM');
         return;
       }
 
-      const romBuffer = await romFile.async('arraybuffer', metadata => {
-        updateGameLoadingProgress(
-          loadingSequence,
-          metadata.percent,
-          `正在解壓縮遊戲檔案… ${Math.round(metadata.percent)}%`,
-        );
-      });
+      const unpacked = await unpackConsoleRom(romFile, loadingSequence);
       throwIfSignalAborted(loadController.signal);
-      runtime.currentRomFilename = romFileName.split('/').pop() || romFileName;
-      updateGameLoading(loadingSequence, '正在啟動模擬器…');
-      await startGame(romBuffer, loadController.signal);
+      beginEmulator(loadingSequence);
+      runtime.currentRomFilename = unpacked.name;
+      await startGame(unpacked.data, loadController.signal);
     } else {
+      beginEmulator(loadingSequence);
       runtime.currentRomFilename = filename;
       await startGame(buffer, loadController.signal);
     }
@@ -112,8 +149,7 @@ export async function loadRomFromServer(filename: string): Promise<void> {
     console.error('載入 ROM 失敗:', error);
     await showAppAlert('載入遊戲失敗，請重試');
   } finally {
-    if (runtime.gameLoadAbortController === loadController) runtime.gameLoadAbortController = null;
-    if (loadingSequence > 0) hideGameLoading(loadingSequence);
+    endGameLoad(loadController, loadingSequence);
   }
 }
 
@@ -129,66 +165,45 @@ export async function loadRomFromFile(file: File): Promise<void> {
   let loadingSequence = 0;
   try {
     loadingSequence = await showGameLoading(rom.name, '正在讀取遊戲檔案…');
+    syncBackButton();
     const lower = file.name.toLowerCase();
     let buffer: ArrayBuffer;
     let romName = file.name;
 
     if (lower.endsWith('.zip')) {
-      if (isFbNeoArcadeRomName(file.name)) {
-        const zipBuffer = await file.arrayBuffer();
-        throwIfSignalAborted(loadController.signal);
+      const zipBuffer = await file.arrayBuffer();
+      throwIfSignalAborted(loadController.signal);
+      updateGameLoading(loadingSequence, '正在解壓縮遊戲檔案…');
+      const romFile = findConsoleRom(await JSZip.loadAsync(zipBuffer));
+      throwIfSignalAborted(loadController.signal);
+      if (!romFile && isFbNeoArcadeRomName(file.name)) {
+        beginEmulator(loadingSequence);
         runtime.currentRomFilename = file.name;
-        updateGameLoading(loadingSequence, '正在啟動模擬器…');
         await startFbNeoGame(file.name, zipBuffer, loadingSequence, loadController.signal);
         return;
       }
-
-      // 解壓 ZIP，找第一個遊戲檔案
-      updateGameLoading(loadingSequence, '正在解壓縮遊戲檔案…');
-      const zip = await JSZip.loadAsync(await file.arrayBuffer());
-      const romExtensions = ['.nes', '.smc', '.sfc', '.fig', '.gb', '.gbc', '.gg', '.sms', '.md', '.gen', '.smd', '.z64', '.n64', '.v64'];
-      let romFile: JSZip.JSZipObject | null = null;
-      let romFileName = '';
-
-      for (const [name, entry] of Object.entries(zip.files)) {
-        if (entry.dir) continue;
-        const nameLower = name.toLowerCase();
-        if (romExtensions.some(ext => nameLower.endsWith(ext))) {
-          romFile = entry;
-          romFileName = name;
-          break;
-        }
-      }
-
       if (!romFile) {
         await showAppAlert('ZIP 檔案中找不到遊戲 ROM');
         return;
       }
 
-      buffer = await romFile.async('arraybuffer', metadata => {
-        updateGameLoadingProgress(
-          loadingSequence,
-          metadata.percent,
-          `正在解壓縮遊戲檔案… ${Math.round(metadata.percent)}%`,
-        );
-      });
+      // 用 ZIP 裡的實際檔名判斷主機。
+      ({ name: romName, data: buffer } = await unpackConsoleRom(romFile, loadingSequence));
       throwIfSignalAborted(loadController.signal);
-      // Use the actual ROM filename inside the ZIP for extension detection
-      romName = romFileName.split('/').pop() || romFileName;
     } else {
       buffer = await file.arrayBuffer();
+      throwIfSignalAborted(loadController.signal);
     }
 
+    beginEmulator(loadingSequence);
     runtime.currentRomFilename = romName;
-    updateGameLoading(loadingSequence, '正在啟動模擬器…');
     await startGame(buffer, loadController.signal);
   } catch (error) {
     if (isAbortError(error)) return;
     console.error('載入 ROM 失敗:', error);
     await showAppAlert('載入遊戲失敗，請重試');
   } finally {
-    if (runtime.gameLoadAbortController === loadController) runtime.gameLoadAbortController = null;
-    if (loadingSequence > 0) hideGameLoading(loadingSequence);
+    endGameLoad(loadController, loadingSequence);
   }
 }
 
@@ -202,6 +217,7 @@ export function hideRomSelector(): void {
   if (runtime.gameboyShell) runtime.gameboyShell.style.removeProperty('display');
   document.body.classList.add('game-active');
   updateIOSInstallHint();
+  syncBackButton();
 }
 
 
@@ -209,6 +225,7 @@ export function hideRomSelector(): void {
  * 顯示 ROM 選擇器
  */
 export async function showRomSelector(): Promise<void> {
+  undoGameLoad = null;
   cancelPendingGameLoad();
   await endGameSession();
   if (!isSnes9xActive()) saveSram();
@@ -226,6 +243,7 @@ export async function showRomSelector(): Promise<void> {
   if (runtime.gameboyShell) runtime.gameboyShell.style.display = 'none';
   document.body.classList.remove('game-active', 'screen-shrunk');
   updateIOSInstallHint();
+  syncBackButton();
   void startLobbyCrtPreview();
 }
 

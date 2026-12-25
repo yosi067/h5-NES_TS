@@ -6,13 +6,13 @@
 
 ## 目錄
 
-- **Arcade（FBNeo）**：ARC-1 ROM set 載入 · ARC-2 切換遊戲越界 · ARC-3 雷電直向畫面 · ARC-4 街機觸控按鍵
+- **Arcade（FBNeo）**：ARC-1 ROM set 載入 · ARC-2 切換遊戲越界 · ARC-3 雷電直向畫面 · ARC-4 街機觸控按鍵 · ARC-5 同名的 FC 遊戲
 - **SNES CPU / 匯流排**：SNES-1 RDNMI VBlank 旗標 · SNES-2 LoROM SRAM 寫入 · SNES-3 H-IRQ 觸發 · SNES-4 65816 短分支 cycle
 - **SNES PPU**：SNES-5 Mode 5 hi-res · SNES-6 Mode 7 latch · SNES-7 OAM 優先級旋轉 · SNES-8 圖層優先級 · SNES-9 OBJ palette color math · SNES-10 CGWSEL / direct color · SNES-11 水平捲動 latch
 - **SNES APU**：SNES-12 FIR 精度 · SNES-13 BRR / Gauss 尺度 · SNES-14 SPC700 分支 cycle · SNES-15 `$B8` opcode · SNES-16 IPL ROM · SNES-17 APU cycle 漂移 · SNES-18 Sub screen backdrop
 - **SNES DMA / HDMA**：SNES-19 HDMA 間接指標 · SNES-20 HDMA 掃描線 0
 - **SNES 協處理器**：SNES-21 DSP-1 Newton 截斷 · SNES-22 DSP-1 Raster Output 迴圈 · SNES-23 CX4
-- **N64（Mupen64Plus Web）**：N64-1 首次啟動畫面尺寸 · N64-2 手機掉幀與爆音 · N64-3 效能基準參數 · N64-4 iPhone 瓶頸量測 · N64-5 rebuilt runtime 啟動失敗 · N64-6 Rice renderer 瓶頸定位
+- **N64（Mupen64Plus Web）**：N64-1 首次啟動畫面尺寸 · N64-2 手機掉幀與爆音 · N64-3 效能基準參數 · N64-4 iPhone 瓶頸量測 · N64-5 rebuilt runtime 啟動失敗 · N64-6 Rice renderer 瓶頸定位 · N64-7 剛開始就離開會卡死 · N64-8 瑪利歐網球停在商標
 - **NES**：NES-1 CPU off-by-one · NES-2 Mapper 225 鏡像 · NES-3 Mapper 253 · NES-4 DMC silence · NES-5 `$4017` 延遲 · NES-6 DMC / frame counter / pulse 對齊 · NES-7 DMC 搶用 OAM DMA
 - **Game Gear / Master System**：GG-1 DAA H 旗標 · GG-2 INI/IND 時序 · GG-3 Line/Frame IRQ · GG-4 CRAM 寫入 · GG-5 精靈 Y 環繞
 - **Game Boy**：GB-1 方向鍵
@@ -42,6 +42,12 @@
 
 - **症狀**：NES/SNES 觸控配置不足以操作格鬥或清版動作遊戲。
 - **修正**：新增 `#arcade-controller-area`：十字鍵，加上 COIN、START、MUTE 與 A-F 六顆圓形按鈕。前端仍用 32-bit bitmask，再轉為 Mantou FBNeo `_setEmInput(playerIndex, state, alx, aly, arx, ary)`。
+
+### ARC-5：FC 版《1943》被送去街機核心
+
+- **症狀**：從大廳點 `1943.zip`，等很久後出現「FBNeo 無法識別」。
+- **根因**：檔名和街機版 ROM set 相同，只看檔名就交給 FBNeo。
+- **修正**：`src/session/game-loader.ts` 另外看目錄上寫的主機，是街機才交給 FBNeo；玩家自己載入的 ZIP 先找裡面有沒有卡帶 ROM。
 
 ## SNES — CPU / 匯流排
 
@@ -292,6 +298,19 @@
   | stream + audio 4096/2048 | 37.9 | 21.7 | — | — | 18.1 | 435 |
 
 - **結論**：triangle ring 保留（VI/s +128.7%、DList −61.2%、underruns −58.9%）；rectangle 未修改卻同步下降，表示 client-array 同步等待會跨 draw 入口累積。rectangle ring 無收益，flag 維持關閉（使用者主觀較好但仍有輕微爆音，記為可能的 run-to-run 差異）。加大 audio buffer 未改善且延遲稍增，preset 已移除，iOS 維持 3072/1024；剩餘爆音應由降低 renderer stall 處理。
+
+### N64-7：遊戲剛開始就離開，整個分頁卡死
+
+- **症狀**：開始遊戲一秒內回到大廳，約有一半的機會分頁完全沒有反應，只能關掉重開。
+- **根因**：核心停在一個畫面的中間等東西（Asyncify），這時關掉它，醒來後會在已經清空的卡帶上一直執行，永遠不把控制權還給瀏覽器。
+- **修正**：`src/n64/frame-gate.ts`。離開前先等核心停在兩個畫面之間，停好才關；最多等 4 秒，核心已經不動時不會等不完。
+- **驗證**：同一台機器上，修正前 30 次有 15 次卡死，修正後 30 次都沒有。
+
+### N64-8：《瑪利歐網球》停在開頭商標
+
+- **症狀**：出現商標後畫面不再變化。
+- **根因**：這款遊戲讓動態重新編譯產生的程式出錯，核心就此停止；改用直譯執行則一切正常。
+- **修正**：`src/n64/stable-mode.ts` 依卡帶代碼改用直譯。名單以外的遊戲遇到同樣的錯誤，會自動用直譯重開一次，並記在這台裝置上。
 
 ## NES — CPU 時序
 

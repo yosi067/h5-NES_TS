@@ -10,6 +10,15 @@ description = "NES 模擬器 WASM 核心 - 使用 Rust 實作高效能 NES 硬�
 # 若日後 Rust 預設再加入新功能，建置會在這一步明確失敗，屆時把新功能加進清單即可。
 wasm-opt = ["-O3", "--mvp-features", "--enable-bulk-memory", "--enable-sign-ext", "--enable-nontrapping-float-to-int", "--enable-mutable-globals", "--enable-reference-types", "--enable-multivalue"]
 
+[package.metadata.wasm-pack.profile.profiling]
+# 向量指令版（tools/build-core.mjs 以 --profiling --features simd 編譯）：只比上面多一項 simd。
+# 一般版不能開這一項，否則 wasm-opt 會自己放進向量指令，舊瀏覽器就載不起來。
+wasm-opt = ["-O3", "--mvp-features", "--enable-bulk-memory", "--enable-sign-ext", "--enable-nontrapping-float-to-int", "--enable-mutable-globals", "--enable-reference-types", "--enable-multivalue", "--enable-simd"]
+
+[features]
+# FC 聲音濾波改用向量指令，iOS 16.4 / Chrome 91 / Firefox 89 之後的瀏覽器才看得懂。
+simd = []
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 

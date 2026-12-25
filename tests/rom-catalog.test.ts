@@ -38,7 +38,7 @@ const archiveSystemByExtension = new Map([
   ['.v64', 'n64'],
 ]);
 const expectedSystemCounts = {
-  nes: 143,
+  nes: 142,
   gb: 5,
   gg: 4,
   genesis: 8,
@@ -48,6 +48,7 @@ const expectedSystemCounts = {
 };
 const intentionallyHiddenFiles = new Set([
   'megaman2.zip', // CPS2 key missing; actual bundled-core launch failed.
+  '36計(中文).zip', // 兩顆 FC 核心、所有可能的卡帶晶片編號都只有灰畫面，檔案本身多半不完整。
   '0073 - 無人島物語 (繁)(部分漢化)(天空漢化組).zip',
   '68合1(內含煙山坦克，即可消草的90坦克).zip',
   'Captain Tsubasa II - Super Striker (Japan).nes',

@@ -4,6 +4,7 @@
  */
 import { formatSaveTime, getSaveTime, recordSaveTime } from '../features/save-meta';
 import { readBinaryState } from '../storage/binary-state-store';
+import { requestPersistentStorage } from '../storage/persistence';
 import { getSafeStorage } from '../app/storage';
 import { getActiveBackend } from '../backends/registry';
 import { showToast } from '../ui/dialogs';
@@ -26,7 +27,11 @@ export function loadState(slot: number = 0): boolean {
 /** 玩家操作的存檔：可跨重新整理保存，成功時記錄存檔時間。 */
 export function saveStateForUser(slot: number = 0, showResult = false): Promise<boolean> {
   return getActiveBackend().saveState(slot).then(success => {
-    if (success) recordSaveTime(getSafeStorage(), getSaveKey(slot));
+    if (success) {
+      recordSaveTime(getSafeStorage(), getSaveKey(slot));
+      // 有存檔了，請瀏覽器不要自動清掉本站資料（同一次開啟只問一次）。
+      void requestPersistentStorage();
+    }
     if (showResult) showToast(success ? '✅ 存檔成功（可跨重新整理）' : '❌ 存檔失敗');
     return success;
   });

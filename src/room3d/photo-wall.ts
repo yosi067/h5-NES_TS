@@ -1,6 +1,7 @@
 /**
  * 回憶牆：軟木板上的拍立得。相紙是平面圖片，軟木板、外框和圖釘都是 3D Builds 的零件。
  * 所有照片畫在同一張圖上、一次畫完；拿到眼前的那張另外畫一份清晰的。
+ * 會動的照片（photo-film.ts）只在相紙的畫面上再疊一小塊。
  */
 import * as THREE from 'three';
 import type { RomInfo } from '../app/types';
@@ -9,18 +10,33 @@ import { playedText } from './coins';
 import type { RoomLighting } from './lighting';
 import { patchBakedLight } from './materials';
 import { breathe, type FigureModel, type Vec3 } from './models';
+import { Film, WallFilms, wallPaper } from './photo-film';
 import { type Photo, PHOTO_LIMIT } from './photo-store';
 import { makeCanvas, SOLID } from './textures';
 
 const FONT = '"Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif';
 /** 相紙的大小（公尺），以及四周留給影子的空白。 */
 export const PAPER = { w: 0.204, h: 0.196 } as const;
+/** 相紙上放畫面的那一塊，以及它的中心比相紙的中心高多少；白邊下面留得比較寬。 */
+const PICTURE = { w: PAPER.w * 0.9, h: PAPER.w * 0.675, up: PAPER.h / 2 - PAPER.w * (0.05 + 0.675 / 2) } as const;
 const EDGE = 0.022;
 const COLUMNS = 6, ROWS = Math.ceil(PHOTO_LIMIT / COLUMNS);
 const PITCH = { x: 0.24, y: 0.258 } as const;
 const PINS = ['#d8322f', '#f0b21c', '#2b76c9', '#2f9e5b', '#efe9dc'];
 
 export interface CorkAnchor { center: Vec3; w: number; h: number }
+
+/** 直式的街機畫面不裁切，兩旁留黑。 */
+const fitPicture = (aspect: number) => { const h = Math.min(PICTURE.h, PICTURE.w / aspect); return { w: h * aspect, h }; };
+
+/**
+ * 牆上一塊長方形的四個角，從左下開始逆時針；從房間裡看過去，右邊是 +z、上面是 +y。
+ * @param up 中心比照片的中心高多少
+ */
+function wallCorners(x: number, { y, z }: THREE.Vector3, tilt: number, w: number, h: number, up = 0): THREE.Vector3[] {
+  const cos = Math.cos(tilt), sin = Math.sin(tilt);
+  return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([right, rise]) => new THREE.Vector3(x, y + right / 2 * sin + (up + rise / 2) * cos, z + right / 2 * cos - (up + rise / 2) * sin));
+}
 
 const seed = (n: number) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
 
@@ -31,7 +47,7 @@ export function photoDate(at: number): string {
 
 /** 一張相紙：白邊、遊戲畫面，下面用筆寫上片名和日期。 */
 function drawPaper(c: CanvasRenderingContext2D, x: number, y: number, scale: number, title: string, caption: string, picture: ImageBitmap | null): void {
-  const w = PAPER.w * scale, h = PAPER.h * scale, side = w * 0.05, top = w * 0.05, pw = w - side * 2, ph = pw * 0.75;
+  const w = PAPER.w * scale, h = PAPER.h * scale, side = (w - PICTURE.w * scale) / 2, top = side, pw = PICTURE.w * scale, ph = PICTURE.h * scale;
   const paper = c.createLinearGradient(x, y, x, y + h);
   paper.addColorStop(0, '#f7f3ea');
   paper.addColorStop(1, '#ebe5d8');
@@ -40,9 +56,10 @@ function drawPaper(c: CanvasRenderingContext2D, x: number, y: number, scale: num
   c.fillStyle = '#15151a';
   c.fillRect(x + side, y + top, pw, ph);
   if (picture) {
-    // 直式的街機畫面不裁切，兩旁留黑。
-    const k = Math.min(pw / picture.width, ph / picture.height), iw = picture.width * k, ih = picture.height * k;
-    c.imageSmoothingEnabled = k < 1;
+    const fit = fitPicture(picture.width / picture.height), iw = fit.w * scale, ih = fit.h * scale;
+    // 放大很多才保留像素的邊緣；只放大一點點時，不平滑反而會粗細不一。
+    c.imageSmoothingEnabled = iw < picture.width * 2;
+    c.imageSmoothingQuality = 'high';
     c.drawImage(picture, x + side + (pw - iw) / 2, y + top + (ph - ih) / 2, iw, ih);
     c.imageSmoothingEnabled = true;
   }
@@ -80,6 +97,7 @@ interface Item { photo: Photo | null; title: string; at: THREE.Vector3; turn: nu
 
 export class PhotoWall {
   readonly group = new THREE.Group();
+  readonly films: WallFilms;
   items: Item[] = [];
   private readonly atlas: THREE.CanvasTexture;
   private readonly context: CanvasRenderingContext2D;
@@ -108,12 +126,14 @@ export class PhotoWall {
     geometry.setAttribute('aBake', new THREE.BufferAttribute(bake, 4));
     geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
     geometry.setIndex(index);
-    const material = new THREE.MeshStandardMaterial({ map: this.atlas, transparent: true, depthWrite: false, roughness: 0.62 });
-    patchBakedLight(material, 0.5, 0.95);
-    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh = new THREE.Mesh(geometry, wallPaper(this.atlas));
     this.mesh.frustumCulled = false;
     this.lighting.register(geometry);
-    this.group.add(this.mesh);
+    this.films = new WallFilms(small ? 1 : 3, this.atlas, lighting, (index, aspect) => {
+      const { at, turn } = this.items[index], { w, h } = fitPicture(aspect);
+      return { corners: wallCorners(at.x - 0.0006, at, turn, w, h, PICTURE.up), size: { width: Math.round(w * this.scale), height: Math.round(h * this.scale) } };
+    });
+    this.group.add(this.mesh, this.films.group);
     for (const part of pin?.parts ?? []) {
       const own = part.geometry.clone(), light = own.getAttribute('aBake').array as Float32Array, metal = part.finish === 'metal';
       own.deleteAttribute('color');
@@ -156,10 +176,8 @@ export class PhotoWall {
       c.restore();
       if (photo) drawPaper(c, x + m, y + m, scale, title, `${photoDate(photo.at)}　${playedText(photo.seconds)}`, pictures[i]);
       else this.drawNote(x + m, y + m);
-      const w = PAPER.w / 2 + EDGE, h = PAPER.h / 2 + EDGE, cos = Math.cos(tilt), sin = Math.sin(tilt);
-      // 從房間裡看過去，右邊是 +z、上面是 +y。
-      [[-w, -h], [w, -h], [w, h], [-w, h]].forEach(([right, up], n) => {
-        place.setXYZ(i * 4 + n, front - i * 0.00002, at.y + right * sin + up * cos, at.z + right * cos - up * sin);
+      wallCorners(front - i * 0.00002, at, tilt, PAPER.w + EDGE * 2, PAPER.h + EDGE * 2).forEach((corner, n) => {
+        place.setXYZ(i * 4 + n, corner.x, corner.y, corner.z);
         uv.setXY(i * 4 + n, (x + (n === 1 || n === 2 ? cell.w - 0.5 : 0.5)) / c.canvas.width, 1 - (y + (n < 2 ? cell.h - 0.5 : 0.5)) / c.canvas.height);
       });
       items.push({ photo, title, at, turn: tilt });
@@ -170,6 +188,7 @@ export class PhotoWall {
     for (const picture of pictures) picture?.close();
     if (turn !== this.turn) return;
     this.items = items;
+    this.films.show(items.map(({ photo }) => photo));
     place.needsUpdate = uv.needsUpdate = this.atlas.needsUpdate = true;
     this.mesh.geometry.setDrawRange(0, cards.length * 6);
     this.lighting.refresh(this.mesh.geometry);
@@ -215,6 +234,7 @@ export class PhotoWall {
     const show = (i: number, on: boolean) => { if (i >= 0) [0, 1, 2, 0, 2, 3].forEach((corner, n) => order.setX(i * 6 + n, i * 4 + (on ? corner : 0))); };
     show(this.hidden, true);
     show(index, false);
+    this.films.stop(index);
     order.needsUpdate = true;
     this.hidden = index;
     this.placePins();
@@ -227,27 +247,42 @@ export class PhotoWall {
     return this.items.findIndex(({ photo, at: { y, z } }) => photo && Math.abs(at.z - z) < PAPER.w * 0.55 && Math.abs(at.y - y) < PAPER.h * 0.55);
   }
 
-  /** 拿到眼前的那張：正面朝 +z、中心在原點。 */
-  async single(index: number, studio: THREE.Texture): Promise<{ group: THREE.Group; dispose(): void } | null> {
+  /** 拿到眼前的那張：正面朝 +z、中心在原點。film 是它的動態，舊的照片沒有。 */
+  async single(index: number, studio: THREE.Texture): Promise<{ group: THREE.Group; film: Film | null; dispose(): void } | null> {
     const item = this.items[index];
     if (!item?.photo) return null;
     const { photo } = item, scale = 4200, [canvas, c] = makeCanvas(Math.round(PAPER.w * scale), Math.round(PAPER.h * scale), SOLID);
-    const picture = await develop(photo);
+    const [picture, film] = await Promise.all([develop(photo), Film.open(photo.reel)]);
     drawPaper(c, 0, 0, scale, item.title, `${photoDate(photo.at)}　${playedText(photo.seconds)}`, picture);
     picture?.close();
-    const map = new THREE.CanvasTexture(canvas), geometry = new THREE.PlaneGeometry(PAPER.w, PAPER.h), light = new Float32Array(16);
+    const map = new THREE.CanvasTexture(canvas), back = new THREE.MeshStandardMaterial({ color: '#26262b', roughness: 0.6, envMap: studio }), used: Array<{ dispose(): void }> = [map, back];
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
-    for (let i = 0; i < 4; i++) light.set([0.62, 0.6, 0.56, 1], i * 4);
-    geometry.setAttribute('aBake', new THREE.BufferAttribute(light, 4));
-    const front = new THREE.MeshStandardMaterial({ map, roughness: 0.4, envMap: studio, envMapIntensity: 0.6 }), back = new THREE.MeshStandardMaterial({ color: '#26262b', roughness: 0.6, envMap: studio });
-    patchBakedLight(front, 0.5, 0.98);
     patchBakedLight(back, 0.5, 0.9);
-    const group = new THREE.Group(), behind = new THREE.Mesh(geometry, back);
+    const sheet = (w: number, h: number, material: THREE.MeshStandardMaterial) => {
+      const geometry = new THREE.PlaneGeometry(w, h), light = new Float32Array(16);
+      for (let i = 0; i < 4; i++) light.set([0.62, 0.6, 0.56, 1], i * 4);
+      geometry.setAttribute('aBake', new THREE.BufferAttribute(light, 4));
+      used.push(geometry);
+      return new THREE.Mesh(geometry, material);
+    };
+    const glossy = (texture: THREE.Texture) => {
+      const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.4, envMap: studio, envMapIntensity: 0.6 });
+      patchBakedLight(material, 0.5, 0.98);
+      used.push(material);
+      return material;
+    };
+    const group = new THREE.Group(), behind = sheet(PAPER.w, PAPER.h, back);
     // 背面是另一張轉過去的紙，和手上的卡帶共用著色器。
     behind.rotation.y = Math.PI;
-    group.add(new THREE.Mesh(geometry, front), behind);
-    return { group, dispose: () => { group.removeFromParent(); for (const thing of [map, geometry, front, back]) thing.dispose(); } };
+    group.add(sheet(PAPER.w, PAPER.h, glossy(map)), behind);
+    if (film) {
+      const { w, h } = fitPicture(film.aspect), moving = sheet(w, h, glossy(film.texture));
+      moving.position.set(0, PICTURE.up, 0.0004);
+      group.add(moving);
+      used.push(film);
+    }
+    return { group, film, dispose: () => { group.removeFromParent(); for (const thing of used) thing.dispose(); } };
   }
 
   /** 換燈光後，圖釘的底光跟著房間走。 */
@@ -263,6 +298,7 @@ export class PhotoWall {
   dispose(): void {
     this.turn++;
     this.group.removeFromParent();
+    this.films.dispose();
     this.atlas.dispose();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();

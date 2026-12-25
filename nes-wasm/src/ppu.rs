@@ -51,6 +51,17 @@ pub(crate) struct A12TraceEvent {
     pub qualified: bool,
 }
 
+/// PPU 裡玩的時候不會變的大塊資料，和下一個畫面就會重畫的畫面。
+#[derive(Default)]
+pub(crate) struct PpuFixedParts {
+    frame_buffer: Vec<u8>,
+    chr_data: Vec<u8>,
+    chr_overlay_values: Vec<u8>,
+    chr_overlay_mask: Vec<bool>,
+    chr_base_overlay_values: Vec<u8>,
+    chr_base_overlay_mask: Vec<bool>,
+}
+
 /// PPU 結構體
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ppu {
@@ -380,6 +391,18 @@ impl Ppu {
         }
     }
 
+    /// 和 `fixed` 對調（見 `Emulator::export_rewind_state`）；圖案放在 RAM 時會變，留著一起存。
+    pub(crate) fn swap_fixed_parts(&mut self, fixed: &mut PpuFixedParts, chr_is_rom: bool) {
+        std::mem::swap(&mut self.frame_buffer, &mut fixed.frame_buffer);
+        std::mem::swap(&mut self.chr_overlay_values, &mut fixed.chr_overlay_values);
+        std::mem::swap(&mut self.chr_overlay_mask, &mut fixed.chr_overlay_mask);
+        std::mem::swap(&mut self.chr_base_overlay_values, &mut fixed.chr_base_overlay_values);
+        std::mem::swap(&mut self.chr_base_overlay_mask, &mut fixed.chr_base_overlay_mask);
+        if chr_is_rom {
+            std::mem::swap(&mut self.chr_data, &mut fixed.chr_data);
+        }
+    }
+
     pub(crate) fn portable_state_compatible(&self, state: &Self) -> bool {
         state.frame_buffer.len() == self.frame_buffer.len()
             && state.chr_data.len() == self.chr_data.len()
@@ -631,7 +654,10 @@ impl Ppu {
                 let bank_index = (addr >> 10) as usize; // 0-7（每 1KB 一個 bank）
                 let bank_offset = self.chr_bank_offsets[bank_index] as usize;
                 let offset_in_bank = (addr & 0x03FF) as usize;
-                let chr_index = (bank_offset + offset_in_bank) % self.chr_data.len();
+                let mut chr_index = bank_offset + offset_in_bank;
+                if chr_index >= self.chr_data.len() {
+                    chr_index %= self.chr_data.len();
+                }
                 self.read_chr_byte(chr_index)
             } else {
                 // 直接存取（CHR RAM 或無 bank 切換）
@@ -808,7 +834,40 @@ impl Ppu {
 
     /// PPU 時鐘週期
     /// 每個 PPU 週期處理一個像素的渲染
+    ///
+    /// 每格有將近九萬個點，多數的點要做的事是固定的：先把它們分出來，
+    /// 不必每一點都把所有時機問一遍。結果必須和 clock_any_dot 完全相同（見測試）。
+    #[inline(always)]
     pub fn clock(&mut self) {
+        if self.scanline >= 240 && !(self.scanline == 241 && self.cycle == 1) {
+            // 畫面下方到 VBlank 結束只剩計時；第 241 條線的第 1 點要設定 VBlank，照一般做法。
+            self.advance_dot();
+        } else if self.scanline >= 0 && self.cycle.wrapping_sub(2) < 254 {
+            // 可見掃描線的第 2-255 點
+            self.clock_visible_dot();
+        } else if self.scanline >= 0 && self.cycle.wrapping_sub(261) < 60 {
+            // 可見掃描線的第 261-320 點（讀取精靈的時段，圖案在第 340 點一次讀完）
+            self.cycle += 1;
+        } else {
+            self.clock_any_dot();
+        }
+
+        #[cfg(test)]
+        {
+            self.ppu_clock_count += 1;
+        }
+    }
+
+    /// 可見掃描線的第 2-255 點：推移、讀圖磚、輸出像素，沒有別的事。
+    fn clock_visible_dot(&mut self) {
+        self.update_shifters();
+        self.fetch_background();
+        self.render_pixel();
+        self.cycle += 1;
+    }
+
+    /// 任何一點都適用的完整做法。
+    fn clock_any_dot(&mut self) {
         // -1（預渲染掃描線）到 239（最後一條可見掃描線）
         if self.scanline >= -1 && self.scanline < 240 {
             // 可見掃描線和預渲染掃描線的處理
@@ -837,59 +896,7 @@ impl Ppu {
                 self.update_shifters();
 
                 // 每 8 個週期載入一個圖磚的資料
-                match (self.cycle - 1) % 8 {
-                    0 => {
-                        // 將新的圖磚資料載入移位暫存器
-                        self.load_bg_shifters();
-                        // 從名稱表讀取圖磚 ID
-                        self.bg_next_tile_id = self.ppu_fetch(0x2000 | (self.v & 0x0FFF));
-                        if self.text_provenance_enabled {
-                            let cell = self.mirror_nametable_addr(0x2000 | (self.v & 0x0fff));
-                            self.text_next_source = (cell as u16 + 1)
-                                | (self.v & 0x7000);
-                            self.text_next_cell = ((self.text_write_generation[cell] + 1) << 8) | self.bg_next_tile_id as u32;
-                        }
-                    }
-                    2 => {
-                        // 讀取屬性表
-                        let attr_addr = 0x23C0
-                            | (self.v & 0x0C00)
-                            | ((self.v >> 4) & 0x38)
-                            | ((self.v >> 2) & 0x07);
-                        self.bg_next_tile_attr = self.ppu_fetch(attr_addr);
-
-                        // 根據圖磚在 2x2 方塊中的位置選擇正確的 2 位元調色盤
-                        if self.v & 0x40 != 0 {
-                            self.bg_next_tile_attr >>= 4;
-                        }
-                        if self.v & 0x02 != 0 {
-                            self.bg_next_tile_attr >>= 2;
-                        }
-                        self.bg_next_tile_attr &= 0x03;
-                    }
-                    4 => {
-                        // 讀取圖案表低位元組
-                        let bg_pattern_addr = ((self.ctrl as u16 & 0x10) << 8)
-                            + (self.bg_next_tile_id as u16 * 16)
-                            + ((self.v >> 12) & 0x07);
-                        self.bg_next_tile_lsb = self.ppu_fetch(bg_pattern_addr);
-                        self.check_text_pattern_source(bg_pattern_addr);
-                    }
-                    6 => {
-                        // 讀取圖案表高位元組（偏移 8 位元組）
-                        let bg_pattern_addr = ((self.ctrl as u16 & 0x10) << 8)
-                            + (self.bg_next_tile_id as u16 * 16)
-                            + ((self.v >> 12) & 0x07)
-                            + 8;
-                        self.bg_next_tile_msb = self.ppu_fetch(bg_pattern_addr);
-                        self.check_text_pattern_source(bg_pattern_addr);
-                    }
-                    7 => {
-                        // 水平位置遞增
-                        self.increment_scroll_x();
-                    }
-                    _ => {}
-                }
+                self.fetch_background();
             }
 
             // 在第 256 週期，垂直位置遞增
@@ -946,7 +953,12 @@ impl Ppu {
             self.scanline_irq = true;
         }
 
-        // ===== 推進時序 =====
+        self.advance_dot();
+    }
+
+    /// 推進時序：換到下一點、下一條掃描線或下一格。
+    #[inline(always)]
+    fn advance_dot(&mut self) {
         self.cycle += 1;
         if self.cycle > 340 {
             self.cycle = 0;
@@ -957,10 +969,63 @@ impl Ppu {
                 self.odd_frame = !self.odd_frame;
             }
         }
+    }
 
-        #[cfg(test)]
-        {
-            self.ppu_clock_count += 1;
+    /// 背景管線：每 8 個週期讀進一個圖磚的資料。
+    #[inline(always)]
+    fn fetch_background(&mut self) {
+        match (self.cycle - 1) % 8 {
+            0 => {
+                // 將新的圖磚資料載入移位暫存器
+                self.load_bg_shifters();
+                // 從名稱表讀取圖磚 ID
+                self.bg_next_tile_id = self.ppu_fetch(0x2000 | (self.v & 0x0FFF));
+                if self.text_provenance_enabled {
+                    let cell = self.mirror_nametable_addr(0x2000 | (self.v & 0x0fff));
+                    self.text_next_source = (cell as u16 + 1)
+                        | (self.v & 0x7000);
+                    self.text_next_cell = ((self.text_write_generation[cell] + 1) << 8) | self.bg_next_tile_id as u32;
+                }
+            }
+            2 => {
+                // 讀取屬性表
+                let attr_addr = 0x23C0
+                    | (self.v & 0x0C00)
+                    | ((self.v >> 4) & 0x38)
+                    | ((self.v >> 2) & 0x07);
+                self.bg_next_tile_attr = self.ppu_fetch(attr_addr);
+
+                // 根據圖磚在 2x2 方塊中的位置選擇正確的 2 位元調色盤
+                if self.v & 0x40 != 0 {
+                    self.bg_next_tile_attr >>= 4;
+                }
+                if self.v & 0x02 != 0 {
+                    self.bg_next_tile_attr >>= 2;
+                }
+                self.bg_next_tile_attr &= 0x03;
+            }
+            4 => {
+                // 讀取圖案表低位元組
+                let bg_pattern_addr = ((self.ctrl as u16 & 0x10) << 8)
+                    + (self.bg_next_tile_id as u16 * 16)
+                    + ((self.v >> 12) & 0x07);
+                self.bg_next_tile_lsb = self.ppu_fetch(bg_pattern_addr);
+                self.check_text_pattern_source(bg_pattern_addr);
+            }
+            6 => {
+                // 讀取圖案表高位元組（偏移 8 位元組）
+                let bg_pattern_addr = ((self.ctrl as u16 & 0x10) << 8)
+                    + (self.bg_next_tile_id as u16 * 16)
+                    + ((self.v >> 12) & 0x07)
+                    + 8;
+                self.bg_next_tile_msb = self.ppu_fetch(bg_pattern_addr);
+                self.check_text_pattern_source(bg_pattern_addr);
+            }
+            7 => {
+                // 水平位置遞增
+                self.increment_scroll_x();
+            }
+            _ => {}
         }
     }
 
@@ -1014,6 +1079,7 @@ impl Ppu {
     // ===== 移位暫存器操作 =====
 
     /// 更新背景移位暫存器（每個週期左移一位）
+    #[inline(always)]
     fn update_shifters(&mut self) {
         if self.bg_enabled() {
             if self.text_provenance_enabled { self.text_source_shift = self.text_source_shift.saturating_add(1); }
@@ -1159,6 +1225,7 @@ impl Ppu {
     // ===== 像素渲染 =====
 
     /// 渲染當前週期的像素
+    #[inline(always)]
     fn render_pixel(&mut self) {
         let x = (self.cycle - 1) as usize;
         let y = self.scanline as usize;
@@ -1271,7 +1338,8 @@ impl Ppu {
         }
 
         // 從調色盤讀取顏色並寫入幀緩衝區
-        let color_index = self.ppu_read(0x3F00 + (final_palette as u16 * 4) + final_pixel as u16);
+        // 透明時固定用第 0 色，其他像素的編號不會是 4 的倍數，所以碰不到調色盤的鏡像位置。
+        let color_index = self.palette[(final_palette as usize * 4 + final_pixel as usize) & 0x1F];
         let (r, g, b) = PALETTE[(color_index & 0x3F) as usize];
 
         if self.text_provenance_enabled {
@@ -1286,11 +1354,8 @@ impl Ppu {
         }
 
         let pixel_offset = (y * 256 + x) * 4;
-        if pixel_offset + 3 < self.frame_buffer.len() {
-            self.frame_buffer[pixel_offset] = r;
-            self.frame_buffer[pixel_offset + 1] = g;
-            self.frame_buffer[pixel_offset + 2] = b;
-            self.frame_buffer[pixel_offset + 3] = 255; // Alpha
+        if let Some(pixel) = self.frame_buffer.get_mut(pixel_offset..pixel_offset + 4) {
+            pixel.copy_from_slice(&[r, g, b, 255]);
         }
     }
 
@@ -1516,5 +1581,48 @@ mod tests {
         ppu.clock();
 
         assert_eq!(ppu.sprite_count, 1);
+    }
+
+    /// clock() 把大部分的點分出來抄近路；不管暫存器和內容是什麼，結果都要和完整做法一樣。
+    #[test]
+    fn shortcuts_match_the_full_dot_by_dot_path() {
+        let mut seed = 0x1234_5678u32;
+        let mut random = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed >> 8) as u8
+        };
+        for round in 0..12u8 {
+            let mut fast = Ppu::new();
+            fast.set_chr_data((0..8192).map(|_| random()).collect(), false);
+            fast.nametable.iter_mut().for_each(|byte| *byte = random());
+            fast.palette.iter_mut().for_each(|byte| *byte = random() & 0x3F);
+            fast.oam.iter_mut().for_each(|byte| *byte = random());
+            // 背景、精靈、最左八點的顯示與否各種組合都要輪到。
+            fast.mask = random() & 0xE1 | (round << 1);
+            fast.ctrl = random();
+            fast.t = u16::from_le_bytes([random(), random() & 0x7F]);
+            fast.v = fast.t;
+            let mut full: Ppu = bincode::deserialize(&bincode::serialize(&fast).unwrap()).unwrap();
+
+            for dot in 0..341 * 262 * 2 + 777 {
+                // 遊戲會在畫面畫到一半時改設定（精靈大小除外：挑完精靈才改，除錯版會視為溢位）。
+                if random() == 0 && random() < 8 {
+                    let (mask, ctrl) = (random(), random() & !0x20 | fast.ctrl & 0x20);
+                    fast.mask = mask;
+                    full.mask = mask;
+                    fast.ctrl = ctrl;
+                    full.ctrl = ctrl;
+                }
+                fast.clock();
+                full.clock_any_dot();
+                full.ppu_clock_count += 1;
+                assert_eq!((fast.scanline, fast.cycle, fast.status), (full.scanline, full.cycle, full.status), "第 {round} 輪第 {dot} 點");
+                assert_eq!((fast.check_nmi(), fast.check_scanline_irq()), (full.check_nmi(), full.check_scanline_irq()), "第 {round} 輪第 {dot} 點");
+            }
+            assert!(fast.frame_buffer == full.frame_buffer, "第 {round} 輪的畫面不同");
+            assert!(bincode::serialize(&fast).unwrap() == bincode::serialize(&full).unwrap(), "第 {round} 輪的內部狀態不同");
+        }
     }
 }

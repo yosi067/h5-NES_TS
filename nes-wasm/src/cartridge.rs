@@ -339,6 +339,12 @@ impl Cartridge {
         }
     }
 
+    /// 和外面的修改層對調（見 `Emulator::export_rewind_state`）。
+    pub(crate) fn swap_overlays(&mut self, values: &mut Vec<u8>, mask: &mut Vec<bool>) {
+        std::mem::swap(&mut self.prg_overlay_values, values);
+        std::mem::swap(&mut self.prg_overlay_mask, mask);
+    }
+
     pub fn clear_prg_overlays(&mut self) {
         self.prg_overlay_mask.fill(false);
     }

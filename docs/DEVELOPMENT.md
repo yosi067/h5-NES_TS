@@ -18,11 +18,12 @@
 | `npm install` | 安裝依賴 |
 | `npm run dev` | 本機開發伺服器 |
 | `npm run dev:mobile` | 以 `0.0.0.0` 開放區網，供手機實測 |
-| `npm run wasm:build` | 只重建 Rust/WASM 核心 |
-| `npm run build` | wasm-pack → `tsc --noEmit` → 清除 `dist` → Vite production build |
+| `npm run wasm:build` | 只重建 Rust/WASM 核心：一般版和快速版各一份，共用同一個 JS 橋接檔 |
+| `npm run build` | `wasm:build` → `tsc --noEmit` → 清除 `dist` → Vite production build |
 | `npm run preview` | 預覽 production build |
 | `npm test` | Vitest（watch 模式） |
 | `npx vitest run tests/<name>.test.ts` | 執行單一測試檔 |
+| `npm run test:browser` | 開真的瀏覽器檢查網站，見下方[瀏覽器檢查](#瀏覽器檢查)（需要本機 Chrome） |
 | `npm run lint` | ESLint（`src`） |
 | `npm run docs:pdf` | 把使用手冊與技術架構說明書匯出成 PDF 到 `docs/pdf/`（需要本機 Chrome，可用 `CHROME_PATH` 指定） |
 | `npm run n64:source` / `npm run n64:build` | 取得並以 Docker 重建 N64 runtime fork |
@@ -46,14 +47,14 @@ src/
 │   ├── emulatorjs/        # EmulatorJS iframe（Snes9x / FCEUmm / Genesis Plus GX）
 │   └── n64/               # Mupen64Plus
 ├── saves/                 # 存檔 key、即時存檔入口、自動存檔、SRAM、備份
-├── session/               # 開始／結束一場遊戲、載入流程
+├── session/               # 開始／結束一場遊戲、載入流程、返回鍵、分享連結的邀請
 ├── input/                 # 鍵盤、手把、觸控按鍵對應與快捷鍵
-├── lobby/                 # 大廳與主機／遊戲清單
-├── features/              # 快轉、倒帶、玩家工具、效能面板
+├── lobby/                 # 大廳與主機／遊戲清單、本期特集
+├── features/              # 快轉、倒帶、分享遊戲、玩家工具、效能面板
 ├── audio/                 # AudioWorklet 輸出
 ├── ui/                    # 控制器版面、電腦版舞台、對話框、RWD
 ├── room3d/                # 3D 電玩收藏室，進入時才下載（見 ROOM3D.md）
-├── catalog/               # 主機與 ROM 分類
+├── catalog/               # 主機與 ROM 分類、分享連結的代號與預覽頁
 ├── arcade/ n64/ snes/     # 各外部核心的底層橋接
 ├── game-profiles/         # 中文化圖層、選單覆蓋、能力調整、翻譯編輯器
 ├── storage/               # IndexedDB 存檔儲存
@@ -63,7 +64,7 @@ nes-wasm/src/              # Rust 核心：NES（根目錄）、gb/、gg/、snes
 game-profiles/             # 遊戲 profile 原始檔、翻譯與 schema
 public/                    # 靜態資源、樣式、roms.json、遊戲資料、AudioWorklet、編譯後 profile
 roms/                      # 本機 ROM（不隨文件說明散布）
-tests/                     # Vitest 測試
+tests/                     # Vitest 測試；browser/ 是用真的瀏覽器跑的檢查
 tools/                     # ROM 分析、中文化、稽核與 N64 建置工具
 artifacts/                 # 可重現的研究輸出與 N64 runtime 資產
 ```
@@ -76,6 +77,8 @@ artifacts/                 # 可重現的研究輸出與 N64 runtime 資產
 - **共用狀態**：被多個模組寫入的狀態集中在 `src/app/runtime.ts`；其他狀態由各自模組持有並以 `export let` 唯讀公開。
 - **自動暫停**：要讓遊戲先停著，一律用 `src/session/auto-pause.ts` 的 `gameHold.hold()`，做完再呼叫它回傳的函式；同時有好幾個地方要它停著時，全部放手才會繼續。規則在 `src/features/game-hold.ts`。N64 核心自己的 `pause()` 會讓核心當掉，改用 `n64-backend.ts` 的 `setN64Frozen()` 停住主迴圈。
 - **存檔縮圖**：`src/features/save-pictures.ts`，放在自己的 IndexedDB `h5emu-save-pictures`，不動存檔、不進備份檔。每張圖都記著是哪一次存的，時間對不上就不顯示。
+- **返回鍵**：會蓋住畫面的面板要在 `src/main.ts` 的 `setupBackButton([...])` 登錄成一層，開關時呼叫 `syncBackButton()`；沒有登錄的話，手機按返回會跳過它直接退到下一層。
+- **改用備援核心的遊戲**：`src/backends/core-overrides.ts`（認檔案內容）與 `src/n64/stable-mode.ts`（認卡帶代碼）。每一筆都寫著在原本核心上的症狀，修好之後刪掉那一筆即可。
 - **樣式**：`index.html` 的 `<link>` 依序載入 `public/styles/`（基礎到最後覆寫）與 `public/*.css`，順序就是疊加優先序。大廳的緊湊版面看 `body.lobby-compact`，遊戲中的橫向掌機看 `body.mobile-landscape-mode`，兩者的條件不同（`src/ui/responsive.ts`）。
 - **效能面板**：網址加 `?perf=1` 或遊戲中按 `F9`。顯示畫面／模擬 fps、每幀模擬與繪製耗時、長幀與音訊斷音；`window.h5Perf.snapshot()` 可供自動化量測。自製 SFC 核心的開發診斷記錄需加 `?snesDiag=1`。
 
@@ -86,6 +89,22 @@ artifacts/                 # 可重現的研究輸出與 N64 runtime 資產
 3. Vite 的 `copyRomsPlugin()` 會在 build 時把目錄中的 ROM 複製到 `dist/roms/`；Pages 部署會排除 `vite.config.ts` 中 `pagesExcludedRomFiles` 列出的檔案。`dist/roms.json` 的每一筆會自動加上 `rev`（檔案內容的指紋），不要自己填在 `public/roms.json`。
 
 遊戲大廳的介紹與封面資料流程見 [遊戲資料與卡匣呈現](GAME_METADATA_PLAN.md)；整體遊戲庫稽核見 [ROM 遊戲庫稽核](ROM_LIBRARY_AUDIT.md)。
+
+### 本期特集
+
+大廳每週一換一期「本期特集」，內容寫在 `src/lobby/weekly-features.ts`：
+
+- `ROTATION` 是輪流登場的主題，一期一個，全部輪完再從頭來。要加一期，在最後加一筆就好。
+- `SEASONAL` 是節日主題：元旦、過年、暑假、父親節、開學、萬聖節、聖誕節。碰到的那一週改登它，原本的順序往後順延。
+- 每一期有標題、引言和四到五款遊戲，每款一句短評；前三款的封面會放在開頭。檔名要和 `public/roms.json` 完全一樣，而且公開網站上要有這款遊戲，`tests/weekly-feature.test.ts` 會檢查。
+
+日期只看玩家裝置上的年月日，不用連線，所有人看到的都一樣。
+
+### 分享連結
+
+- 每款遊戲有一個固定的短代號，由檔名算出來（`src/catalog/game-link.ts`）。檔名一改，以前分享出去的連結就會失效。
+- 分享出去的是 `/g/<代號>/`。build 時替每款遊戲做一個小頁面和一張 1200×630 的 JPG，通訊軟體才看得到封面和簡介；人點進去會轉到大廳，出現「朋友找你玩」（`src/session/invite.ts`）。
+- 小頁面標了 `noindex`，不會出現在搜尋結果。沒有設定 `VITE_SITE_URL` 時（在本機打包）不做圖。
 
 ## 後端路由
 
@@ -128,6 +147,29 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 - **Rust 原 ROM 診斷**：`cargo test --manifest-path nes-wasm/Cargo.toml --release <name> -- --ignored --nocapture`，例如 `test:ct2:stats:rom`。
 - **實機驗收**：以實際遊戲畫面、音訊與效能數據為準，「能啟動」不等於「行為正確」。N64 的手機驗收規格見 [N64 iPhone 音訊](N64_IPHONE_AUDIO.md)。
 
+### 瀏覽器檢查
+
+`npm run test:browser` 會開 Chrome 實際操作網站，約一到兩分鐘：
+
+| 檢查 | 內容 |
+|---|---|
+| `layout` | 10 款遊戲乘 4 種手機尺寸，每顆按鈕、畫面與 ☰ 的位置都要和 `tests/browser/layout-baseline.json` 相同 |
+| `saves` | 把舊版網站留下的真實存檔放進瀏覽器，每一格都要讀得到、讀完內容不變；換手機（備份再還原）和瀏覽器小空間滿了，也都不能丟進度 |
+| `back` | 返回鍵一次只退一層；下載可以取消 |
+| `lobby` | 大廳在各種尺寸都點得到，包含本期特集 |
+| `share` | 分享連結開得到那一款；打包版另外檢查每款遊戲的預覽頁和圖片 |
+| `games` | 每一款遊戲都開一次，確認有畫面、能離開；要跑很久，只有指定時才會跑 |
+
+| 選項 | 用途 |
+|---|---|
+| `--only=<檢查>` | 只跑其中一項，例如 `npm run test:browser -- --only=layout` |
+| `--dist` | 檢查打包好的 `dist/`；不加就用原始碼開一個暫時的網站 |
+| `--url=<網址>` | 檢查已經上線的網站 |
+| `--software` | 不用顯示卡，和 GitHub 上的機器一樣 |
+| `--update` | 按鈕位置是**故意**改的：把現在的位置記成新的標準，並在提交時說明原因 |
+
+`tests/browser/fixtures/old-saves.json.br` 是舊版網站產生的存檔樣本，用來證明改版後還讀得到。**不要用新版重新產生它**，否則這項檢查就沒有意義。
+
 ## 新增或修正核心功能
 
 1. 先以實際遊戲重現問題，記錄 ROM、場景與症狀。
@@ -139,11 +181,13 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 
 ## 部署
 
-推送到 `main` 會觸發 `.github/workflows/deploy.yml`：安裝 Rust、wasm-pack 與 Node 24 → `npm ci` → 測試 → 以 `PAGES_DEPLOY=true`、`VITE_BASE_PATH=/<repo>/`、`VITE_SITE_URL=<網站完整網址>` 執行 `npm run build` → 檢查 `dist` 小於 1 GiB → 部署到 GitHub Pages。
+推送到 `main` 會觸發 `.github/workflows/deploy.yml`：安裝 Rust、wasm-pack 與 Node 24 → `npm ci` → 測試 → 以 `PAGES_DEPLOY=true`、`VITE_BASE_PATH=/<repo>/`、`VITE_SITE_URL=<網站完整網址>` 執行 `npm run build` → 檢查 `dist` 小於 1 GiB → 用瀏覽器檢查這份 `dist` → 部署到 GitHub Pages。任何一步不通過，網站就維持原本的版本。
+
+`.github/workflows/check-all-games.yml` 每週一清晨把公開網站上的每一款遊戲都開一次，也可以在 Actions 頁面手動執行。它不會改動網站。
 
 注意事項：
 
-- `VITE_SITE_URL` 只用在 `index.html` 的分享資訊（`og:url`、`og:image`），結尾要有 `/`。換網域時改 `deploy.yml` 這一行；本機沒有設定也能正常執行。
+- `VITE_SITE_URL` 用在 `index.html` 和每款遊戲預覽頁的分享資訊（`og:url`、`og:image`），結尾要有 `/`。換網域時改 `deploy.yml` 這一行；本機沒有設定也能正常執行。
 - 離線支援在 `public/sw.js`：遊戲檔的網址帶著 `rev`，內容沒變就直接用副本，不再下載；其他檔案一律先問網路。遊戲副本在 `h5emu-games-v1`，合計最多 400 MB（可用空間小的裝置更少）；其他副本在 `h5emu-runtime-v1`。build 時產生的 `offline.json` 列出這一版用得到的檔案，改版後不在上面的舊副本會清掉。不要更改這兩個名稱，否則玩家要重新下載玩過的遊戲。
 - `.gitattributes` 必須把 `*.data` 視為 binary，否則 N64 preload archive 會被換行正規化破壞。
 - production build 會驗證 `artifacts/n64` 的 manifest 與資產檔名；缺少時需還原 `artifacts/n64/mupen64plus-web-1.5.7-baseline` 或執行 `npm run n64:build`。詳見 [N64 瀏覽器核心優化計畫](N64_CORE_OPTIMIZATION_PLAN.md)。

@@ -8,9 +8,10 @@ import { mountSlotPicture, type SlotLook } from './slot-picture';
 
 /**
  * 精簡功能面板：只放「點一下就懂」的東西。
- * - 快轉：一顆按鈕，關 → 2× → 4× → 關 循環
+ * - 快轉：一顆按鈕，關 → 2× → 4× → 關 循環；手機在底下說明怎麼倒帶
  * - 存檔欄位（手機）：存 / 讀，旁邊顯示存檔時間
  * - 按鍵外觀（手機）：透明度、大小
+ * - 分享：把這款遊戲的連結給朋友
  * - 存檔備份：匯出 / 匯入
  */
 export interface ToolsApi {
@@ -19,6 +20,10 @@ export interface ToolsApi {
   /** 目前快轉倍率；1 表示關閉。 */
   fastForwardLevel(): number;
   setFastForwardLevel(level: 1 | 2 | 4): void;
+  canRewind(): boolean;
+  /** 自己從裝置選的檔案不在架上，沒有連結可以分享。 */
+  canShare(): boolean;
+  share(): void;
   exportBackup(): Promise<void>;
   importBackup(file: File): Promise<void>;
   notify(message: string): void;
@@ -90,6 +95,8 @@ export function mountToolsPanel(
     refresh();
   });
   container.appendChild(fastButton);
+  const rewindTip = el('p', 'tools-tip', '⏪ 想倒回剛剛：回到遊戲後，兩根手指按住畫面');
+  if (options.includeTouch) container.appendChild(rewindTip);
 
   // ---- 存檔欄位 ----
   const slotStatus = new Map<number, HTMLElement>();
@@ -148,6 +155,13 @@ export function mountToolsPanel(
     container.append(opacity.row, scale.row);
   }
 
+  // ---- 分享 ----
+  const shareBox = el('div');
+  const shareButton = button('🔗 分享這款遊戲', 'stage-action tools-share');
+  shareButton.addEventListener('click', () => api.share());
+  shareBox.append(el('h3', 'stage-heading', '找朋友來玩'), shareButton, el('p', 'tools-tip', '朋友點開連結就是這款；第一次來要輸入通關密碼'));
+  container.appendChild(shareBox);
+
   // ---- 存檔備份 ----
   container.appendChild(el('h3', 'stage-heading', '換手機或清除瀏覽器前'));
   const backupGroup = el('div', 'stage-group');
@@ -175,6 +189,8 @@ export function mountToolsPanel(
     fastButton.textContent = !canFast ? '⏩ 此遊戲不能快轉' : level > 1 ? `⏩ 快轉中 ${level}×（再按切換）` : '⏩ 快轉';
     fastButton.classList.toggle('stage-action-primary', canFast && level > 1);
     fastButton.setAttribute('aria-pressed', String(level > 1));
+    rewindTip.hidden = !api.canRewind();
+    shareBox.hidden = !api.canShare();
     skinPicker?.refresh();
     opacity?.sync(settings.padOpacity);
     scale?.sync(settings.padScale);

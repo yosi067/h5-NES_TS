@@ -609,6 +609,29 @@ impl EmuWasm {
         }
     }
 
+    /// 倒帶用的快照：比存檔小得多，只能在同一次遊戲裡還原。
+    #[wasm_bindgen(js_name = "exportRewindState")]
+    pub fn export_rewind_state(&mut self) -> Vec<u8> {
+        match &mut self.core {
+            CoreType::Nes(emu) => emu.export_rewind_state(),
+            CoreType::Gb(emu) => emu.export_state_binary(),
+            CoreType::Gg(emu) => emu.export_state_binary(),
+            CoreType::Snes(emu) => emu.export_state_binary(),
+            CoreType::N64(_) | CoreType::None => Vec::new(),
+        }
+    }
+
+    #[wasm_bindgen(js_name = "importRewindState")]
+    pub fn import_rewind_state(&mut self, state: &[u8]) -> bool {
+        match &mut self.core {
+            CoreType::Nes(emu) => emu.import_rewind_state(state),
+            CoreType::Gb(emu) => emu.import_state_binary(state),
+            CoreType::Gg(emu) => emu.import_state_binary(state),
+            CoreType::Snes(emu) => emu.import_state_binary(state),
+            CoreType::N64(_) | CoreType::None => false,
+        }
+    }
+
     #[wasm_bindgen(js_name = "exportPersistentSaveState")]
     pub fn export_persistent_save_state(&self) -> String {
         match &self.core {
@@ -962,6 +985,33 @@ mod sram_tests {
         let mut wrapper = EmuWasm { core: CoreType::Gb(gb) };
         let wrong_size = snes::emulator::SnesEmulator::encode_base64(&[1, 2, 3]);
         assert!(!wrapper.import_sram(&wrong_size));
+    }
+
+    #[test]
+    fn rewind_state_round_trips_for_other_cores() {
+        let mut gb = gb::emulator::GbEmulator::new();
+        gb.cartridge.ram = vec![7; 8192];
+        let mut wrapper = EmuWasm { core: CoreType::Gb(gb) };
+        let snapshot = wrapper.export_rewind_state();
+        if let CoreType::Gb(emu) = &mut wrapper.core { emu.cartridge.ram.fill(0); }
+        assert!(wrapper.import_rewind_state(&snapshot));
+        assert!(matches!(&wrapper.core, CoreType::Gb(emu) if emu.cartridge.ram[456] == 7));
+
+        let mut gg = gg::emulator::GgEmulator::new();
+        gg.cartridge.ram[789] = 0x3c;
+        let mut wrapper = EmuWasm { core: CoreType::Gg(gg) };
+        let snapshot = wrapper.export_rewind_state();
+        if let CoreType::Gg(emu) = &mut wrapper.core { emu.cartridge.ram.fill(0); }
+        assert!(wrapper.import_rewind_state(&snapshot));
+        assert!(matches!(&wrapper.core, CoreType::Gg(emu) if emu.cartridge.ram[789] == 0x3c));
+
+        let mut snes = snes::emulator::SnesEmulator::new();
+        snes.cart.sram[321] = 0xc3;
+        let mut wrapper = EmuWasm { core: CoreType::Snes(snes) };
+        let snapshot = wrapper.export_rewind_state();
+        if let CoreType::Snes(emu) = &mut wrapper.core { emu.cart.sram.fill(0); }
+        assert!(wrapper.import_rewind_state(&snapshot));
+        assert!(matches!(&wrapper.core, CoreType::Snes(emu) if emu.cart.sram[321] == 0xc3));
     }
 
     #[test]

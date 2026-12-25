@@ -4,10 +4,12 @@
 import { showN64AudioDiagnostics } from '../../n64/audio-diagnostics-panel';
 import { audioOutputDiagnosticsEnabled, createAudioOutputDiagnostics, type N64AudioOutputBridge } from '../../n64/audio-output-diagnostics';
 import { createN64BenchmarkSession, type N64BenchmarkSession, resolveN64BenchmarkConfig } from '../../n64/benchmark';
+import { createFrameGate } from '../../n64/frame-gate';
 import { type GlCallCounter, type GlCallCounts, glCallStatsEnabled, type GlCallSummary, installGlCallCounter, summarizeGlCalls } from '../../n64/gl-call-stats';
 import { applyN64PerformanceProfile, type N64PerformanceProfile, selectN64PerformanceProfile } from '../../n64/performance';
 import { readRectDiagnostics } from '../../n64/rect-diagnostics';
 import { getN64RuntimeAssetUrl, getN64RuntimeImportUrl, N64_REBUILT_ASSET_VERSION, shouldRetryN64WithNpm } from '../../n64/runtime-assets';
+import { isCoreCrash, needsStableMode, readN64GameCode, rememberStableMode } from '../../n64/stable-mode';
 import { createN64Telemetry } from '../../n64/telemetry';
 import { hasN64RomMagic } from '../../rom-assets';
 import { type EmulatorControls } from 'mupen64plus-web';
@@ -33,9 +35,14 @@ type N64EmulatorControls = EmulatorControls & {
 export let n64Controls: N64EmulatorControls | null = null;
 
 /** 暫停中：主迴圈照樣排程，但不進核心。 */
-let n64Frozen = false;
+let n64Gate = createFrameGate();
 
 let stopFollowingStage: (() => void) | null = null;
+
+let stopWatchingForCrash: (() => void) | null = null;
+
+/** 核心當掉了，記憶體裡的東西不能信。 */
+let n64Crashed = false;
 
 let n64PerformanceProfile: N64PerformanceProfile = selectN64PerformanceProfile();
 
@@ -55,7 +62,7 @@ let n64LatestGlCalls: GlCallSummary | null = null;
  * 核心自己的 pause() 會停在一個畫面的中間，剛好跑在動態編譯的程式裡時接不回來，會直接當掉。
  */
 export function setN64Frozen(frozen: boolean): void {
-  n64Frozen = frozen;
+  n64Gate.setFrozen(frozen);
 }
 
 
@@ -261,7 +268,44 @@ let n64Telemetry = createN64Telemetry({
 });
 
 
-export async function startN64Game(romData: ArrayBuffer, forceNpmRuntime = false): Promise<void> {
+/**
+ * 核心當掉時整個畫面會停住不動：用穩定模式重開一次；穩定模式也當掉就回到選單並說明。
+ * 遊戲內存檔不會不見：核心在每次存檔後半秒內就自己寫進瀏覽器，重開後讀的是那一份。
+ */
+function watchForCrash(romData: ArrayBuffer, forceNpmRuntime: boolean, stable: boolean): () => void {
+  const onFailure = (reason: unknown) => {
+    if (runtime.activeBackend !== 'mupen64' || !isCoreCrash(reason)) return;
+    stop();
+    n64Crashed = true;
+    void (async () => {
+      if (stable) {
+        await showRomSelector();
+        await showAppAlert('這款遊戲在這台裝置上會停住，沒辦法繼續。', 'N64 停住了');
+        return;
+      }
+      console.warn('[N64] 核心停住了，改用穩定模式重開:', reason);
+      rememberStableMode(readN64GameCode(romData));
+      await startN64Game(romData, forceNpmRuntime, true);
+      showToast('遊戲剛剛停住了，已改用穩定模式重新開始', true);
+    })();
+  };
+  const onError = (event: ErrorEvent) => onFailure(event.error);
+  const onUnhandledRejection = (event: PromiseRejectionEvent) => onFailure(event.reason);
+  const stop = () => {
+    window.removeEventListener('error', onError);
+    window.removeEventListener('unhandledrejection', onUnhandledRejection);
+  };
+  window.addEventListener('error', onError);
+  window.addEventListener('unhandledrejection', onUnhandledRejection);
+  return stop;
+}
+
+
+export async function startN64Game(
+  romData: ArrayBuffer,
+  forceNpmRuntime = false,
+  stable = needsStableMode(readN64GameCode(romData)),
+): Promise<void> {
   globalThis.__n64RectPhases = undefined; // Never export a previous runtime's rectangle capture.
   globalThis.__n64CullStateCacheEnabled = undefined;
   if (!hasN64RomMagic(romData)) {
@@ -371,11 +415,11 @@ export async function startN64Game(romData: ArrayBuffer, forceNpmRuntime = false
       document.body.classList.remove('n64-initializing');
       resumeAudio();
     };
+    const gate = n64Gate = createFrameGate();
     n64Controls = await createMupen64PlusWeb({
       canvas: n64Canvas,
       romData,
-      // Emscripten 每一圈開始前會先問；回傳 false 就跳過這一圈。
-      preMainLoop: () => !n64Frozen,
+      preMainLoop: gate.mayRun,
       beginStats: () => {
         finalizeN64Canvas();
         n64Telemetry.beginStats();
@@ -438,7 +482,8 @@ export async function startN64Game(romData: ArrayBuffer, forceNpmRuntime = false
       },
       coreConfig: {
         // iOS 預設使用量測較穩定的 cached interpreter；benchmark 可明確切換 1/2 做 A/B。
-        emuMode: benchmarkConfig.emuMode,
+        // 會讓動態重新編譯停住的遊戲也改用它（見 n64/stable-mode.ts）。
+        emuMode: stable && !benchmarkConfig.enabled ? 1 : benchmarkConfig.emuMode,
         // 高更新率手機若綁定 requestAnimationFrame，可能每秒執行 90/120 次 VI。
         // 1ms timer 讓模擬器依 N64 自身節流，不跟著螢幕更新率增加 CPU 負載。
         mainLoopTimingMode: n64PerformanceProfile.mainLoopTimingMode,
@@ -458,6 +503,9 @@ export async function startN64Game(romData: ArrayBuffer, forceNpmRuntime = false
       },
     });
 
+    if (!benchmarkConfig.enabled) {
+      stopWatchingForCrash = watchForCrash(romData, forceNpmRuntime, stable || benchmarkConfig.emuMode === 1);
+    }
     configureN64AudioWorklet();
     console.log(`[N64] Mupen64Plus-web backend ready for ${runtime.currentRomFilename}`);
     resumeAudio();
@@ -553,8 +601,10 @@ export async function stopN64Backend(): Promise<void> {
   removeN64BenchmarkDiagnostics?.();
   removeN64BenchmarkDiagnostics = null;
   if (n64Controls) {
+    if (!n64Crashed) await n64Gate.park();
     try {
-      await n64Controls.forceDumpSaveFiles?.();
+      // 當掉的核心可能停在存檔寫到一半的地方，再倒一次會蓋掉瀏覽器裡完整的那一份。
+      if (!n64Crashed) await n64Controls.forceDumpSaveFiles?.();
     } catch (error) {
       console.warn('[N64] 儲存 Mupen64Plus 存檔時發生問題:', error);
     }
@@ -566,7 +616,9 @@ export async function stopN64Backend(): Promise<void> {
     }
     n64Controls = null;
   }
-  n64Frozen = false;
+  n64Crashed = false;
+  stopWatchingForCrash?.();
+  stopWatchingForCrash = null;
   stopFollowingStage?.();
   stopFollowingStage = null;
   globalThis.__n64WebCounters = undefined;

@@ -1,0 +1,33 @@
+# 每週把公開網站上的每一款遊戲都開一次，確認有畫面；也可以在 Actions 頁面手動執行。
+# 不會改動網站，有遊戲開不起來時這個工作會失敗並列出是哪幾款。
+
+name: Check all games
+
+on:
+  schedule:
+    # 台灣時間每週一早上 5 點
+    - cron: '0 21 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  games:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Open every game
+        run: npm run test:browser -- --url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" --only=games --software

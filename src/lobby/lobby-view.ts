@@ -9,10 +9,15 @@ import { lobbyPrefs } from '../app/preferences';
 import type { GameMetadataResponse, RomInfo, RomListResponse, SystemKey } from '../app/types';
 import { LOBBY_MARIO_ROM_FILE, MACHINES, detectRomSystem, getRomCoverUrl, getRomDisplayName } from '../catalog/machines';
 import { GENRE_FILTER_MIN_GAMES, GENRE_GROUPS, type GenreGroupKey, genreGroupOf } from '../catalog/genre-groups';
+import { setupCoverTitle } from './cover-title';
+import { type Issue, issueAt } from './weekly-issue';
 import { setupLobbyCrt, startLobbyCrtPreview } from './crt-preview';
+import { syncBackButton } from '../session/back-button';
 import { loadRomFromFile, loadRomFromServer } from '../session/game-loader';
+import { offerInvite } from '../session/invite';
 import { showToast } from '../ui/dialogs';
 import { escapeHtml } from '../ui/html';
+import { largeCover, loadCoverList } from '../room3d/covers';
 
 export let romCatalog: RomInfo[] = [];
 
@@ -26,8 +31,10 @@ const genreFilterBySystem = new Map<SystemKey, GenreGroupKey | 'all'>();
 export function setupRomSelector(): void {
   loadRomList();
   setupLobbyCrt();
+  setupCoverTitle();
 
   document.getElementById('rom-back-btn')?.addEventListener('click', renderMachineSelector);
+  document.getElementById('cover-feature')?.addEventListener('click', openWeeklyFeature);
   const selectorEl = document.getElementById('rom-selector');
   const scrollTopButton = document.getElementById('rom-scroll-top') as HTMLButtonElement | null;
   selectorEl?.addEventListener('scroll', () => {
@@ -98,6 +105,7 @@ async function loadRomList(): Promise<void> {
     setupLobbyTools();
     renderMachineSelector();
     void startLobbyCrtPreview();
+    offerInvite(romCatalog, (file) => { void loadRomFromServer(file); });
   } catch (error) {
     console.error('載入 ROM 列表失敗:', error);
     if (machineGridEl) machineGridEl.style.display = 'none';
@@ -111,6 +119,12 @@ async function loadRomList(): Promise<void> {
       </div>
     `;
   }
+}
+
+
+/** 正在看某一台主機的遊戲或最愛（不是首頁）。 */
+export function isRomListOpen(): boolean {
+  return document.getElementById('rom-browser-header')?.classList.contains('is-visible') ?? false;
 }
 
 
@@ -147,6 +161,7 @@ export function renderMachineSelector(): void {
   romListEl.style.display = 'none';
   renderGenreFilter(null);
   machineGridEl.style.display = 'grid';
+  syncBackButton();
 
   const machineCounts = MACHINES.map((machine) => romCatalog.filter((rom) => detectRomSystem(rom) === machine.key).length);
   const activeMachines = MACHINES.filter((_, index) => machineCounts[index] > 0);
@@ -199,11 +214,68 @@ export function renderMachineSelector(): void {
     `;
   }).join('');
 
+  renderWeeklyEntrance(machineGridEl);
   machineGridEl.querySelectorAll('.machine-card').forEach((item) => {
     item.addEventListener('click', () => {
       const system = (item as HTMLElement).dataset.system as SystemKey | undefined;
       if (system) renderRomList(system);
     });
+  });
+}
+
+
+/** 這一期的特集，以及這個網站上真的有的那幾款；不到三款就不登。 */
+function weeklyFeature(): { issue: Issue; roms: RomInfo[] } | null {
+  const issue = issueAt(new Date()), byFile = new Map(romCatalog.map((rom) => [rom.file, rom]));
+  const roms = issue.feature.picks.map(([file]) => byFile.get(file)).filter((rom): rom is RomInfo => Boolean(rom));
+  return roms.length >= 3 ? { issue, roms } : null;
+}
+
+/** 前三款的封面；有大圖就用大圖，直的、橫的、方的都縮成差不多大。 */
+const coverImages = (roms: RomInfo[], large = false) => roms.slice(0, 3).map((rom) => {
+  const big = large ? largeCover(rom) : null, side = Math.sqrt(big?.aspect ?? 0.75);
+  return `<img src="${escapeHtml(big?.url ?? getRomCoverUrl(rom))}" alt="" decoding="async" style="--w:${side.toFixed(3)};--h:${(1 / side).toFixed(3)}">`;
+}).join('');
+
+/** 特集的入口：一般版面是封面下方那條跑馬燈，手機橫拿時是主機格最後空著的那一格。 */
+function renderWeeklyEntrance(machineGridEl: HTMLElement): void {
+  const weekly = weeklyFeature(), button = document.getElementById('cover-feature'), track = document.getElementById('cover-ticker-track');
+  document.getElementById('cover-ticker')?.classList.toggle('has-feature', Boolean(weekly));
+  if (button) button.hidden = !weekly;
+  if (!weekly) return;
+  const { title } = weekly.issue.feature;
+  button?.setAttribute('aria-label', `本期特集：${title}`);
+  if (track) {
+    // 內容重複兩次，捲到一半時正好接回開頭。
+    const line = [`<span class="is-title">${escapeHtml(title)}</span>`, ...weekly.roms.map((rom) => `<span>${escapeHtml(getRomDisplayName(rom))}</span>`)].join('');
+    track.innerHTML = line + line;
+  }
+  machineGridEl.insertAdjacentHTML('beforeend', `
+    <button class="machine-feature" type="button" aria-label="本期特集：${escapeHtml(title)}">
+      <span class="machine-feature-covers" aria-hidden="true">${coverImages(weekly.roms)}</span>
+      <span class="machine-feature-copy"><small>本期特集</small><b>${escapeHtml(title)}</b></span>
+    </button>
+  `);
+  machineGridEl.querySelector('.machine-feature')?.addEventListener('click', openWeeklyFeature);
+}
+
+function openWeeklyFeature(): void {
+  const weekly = weeklyFeature();
+  if (!weekly) return;
+  const { number, dates, feature } = weekly.issue;
+  renderGenreFilter(null);
+  renderRomListView({
+    system: 'nes',
+    roms: weekly.roms,
+    title: feature.title,
+    year: dates,
+    issue: `第 ${number} 期`,
+    label: '特集',
+    summary: feature.lead,
+    artFile: null,
+    emptyText: '沒有可用的遊戲',
+    collection: true,
+    notes: new Map(feature.picks),
   });
 }
 
@@ -387,6 +459,10 @@ function renderRomListView(view: {
   artFile: string | null;
   emptyText: string;
   collection?: boolean;
+  /** 摘要前面的小標籤。 */
+  label?: string;
+  /** 特集：每一款的編輯短評，取代平常的簡介；開頭放前三款的封面。 */
+  notes?: ReadonlyMap<string, string>;
 }): void {
   const selectorEl = document.getElementById('rom-selector');
   const machineGridEl = document.getElementById('machine-grid');
@@ -418,6 +494,14 @@ function renderRomListView(view: {
   if (browserHeader) {
     browserHeader.dataset.system = system;
     browserHeader.classList.toggle('is-collection', Boolean(view.collection));
+    browserHeader.classList.toggle('is-weekly', Boolean(view.notes));
+  }
+  const labelEl = document.getElementById('rom-browser-label'), coversEl = document.getElementById('rom-browser-covers');
+  if (labelEl) labelEl.textContent = view.label ?? '專題';
+  if (coversEl) {
+    coversEl.hidden = !view.notes;
+    coversEl.replaceChildren();
+    if (view.notes) void loadCoverList().then(() => { if (!coversEl.hidden) coversEl.innerHTML = coverImages(roms, true); });
   }
   romListEl.dataset.system = system;
   if (browserTitle) browserTitle.textContent = view.title;
@@ -433,6 +517,7 @@ function renderRomListView(view: {
     }
   }
   romListEl.style.display = 'grid';
+  syncBackButton();
 
   if (roms.length === 0) {
     romListEl.innerHTML = `<div class="rom-empty">${escapeHtml(view.emptyText)}</div>`;
@@ -447,7 +532,7 @@ function renderRomListView(view: {
     const coverMarkup = coverUrl
       ? `<img class="rom-cover-image" src="${escapeHtml(coverUrl)}" alt="" loading="lazy" decoding="async"><span class="rom-cover-placeholder" aria-hidden="true" hidden>${escapeHtml(getRomDisplayName(rom).slice(0, 18))}</span>`
       : `<span class="rom-cover-placeholder" aria-hidden="true">${escapeHtml(getRomDisplayName(rom).slice(0, 18))}</span>`;
-    const description = rom.description?.trim() || '中文簡介待核對';
+    const description = view.notes?.get(rom.file) ?? (rom.description?.trim() || '中文簡介待核對');
     const itemSystem = view.collection ? detectRomSystem(rom) : system;
     const isFavorite = favorites.has(rom.file);
     const favoriteMarkup = `<span class="rom-fav${isFavorite ? ' is-on' : ''}" role="button" tabindex="0" aria-pressed="${isFavorite}" aria-label="${isFavorite ? '從最愛移除' : '加入最愛'}" title="${isFavorite ? '從最愛移除' : '加入最愛'}">${isFavorite ? '★' : '☆'}</span>`;

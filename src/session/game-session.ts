@@ -3,7 +3,7 @@
  */
 import { runtime } from '../app/runtime';
 import { lobbyPrefs } from '../app/preferences';
-import { mobileTools, refreshToolsPanels } from '../features/player-features';
+import { mobileTools, offerRewindHint, refreshToolsPanels } from '../features/player-features';
 import { resetSpeedControls, syncFastForwardBackend } from '../features/speed';
 import { heldNativeButtons } from '../input/native-input';
 import { autosaveNow, hideResumeBanner, offerAutoSaveResume } from '../saves/autosave';
@@ -23,6 +23,7 @@ export function onGameStarted(): void {
   syncFastForwardBackend();
   refreshToolsPanels();
   void offerAutoSaveResume();
+  offerRewindHint();
 }
 
 

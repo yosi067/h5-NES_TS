@@ -31,7 +31,6 @@
 body.room3d-live #game-loading-overlay { opacity: 0; pointer-events: none; }
 /* 雜誌大廳還在底下：不繪製、也不會被 Tab 鍵選到。 */
 body.room3d-live #rom-selector { visibility: hidden; }
-body.room3d-live .ios-install-hint { display: none !important; }
 
 .r3-hud { position: absolute; inset: 0; pointer-events: none; }
 .r3-hud [hidden] { display: none !important; }
@@ -60,6 +59,7 @@ body.room3d-live .ios-install-hint { display: none !important; }
 .r3-btn:active { background: #453550; }
 .r3-btn:focus-visible, .r3-hit:focus-visible, .r3-search-input:focus-visible { outline: 2px solid var(--r3-amber); outline-offset: 2px; }
 .r3-btn kbd { padding: 3px 5px; border-radius: 3px; background: rgba(255, 236, 210, 0.13); font: 600 11px/1 ui-monospace, Consolas, monospace; }
+.r3-cancel { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 28px); left: 50%; min-width: 112px; transform: translateX(-50%); }
 .r3-primary { border-color: transparent; background: var(--r3-amber); color: var(--r3-ink); }
 .r3-primary:hover { border-color: transparent; background: #ffc987; }
 .r3-primary:active { background: #eb9d43; }

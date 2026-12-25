@@ -72,6 +72,10 @@ jobs:
             exit 1
           fi
 
+      # 真的開瀏覽器玩一遍要上線的這一份：按鈕位置、舊存檔、返回鍵、大廳。有問題就不上線。
+      - name: Browser checks
+        run: npm run test:browser -- --dist --software
+
       - name: Setup Pages
         uses: actions/configure-pages@v6
 

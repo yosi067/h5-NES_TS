@@ -7,6 +7,11 @@ let appDialogResolve: ((confirmed: boolean) => void) | null = null;
 let appDialogPreviousFocus: HTMLElement | null = null;
 
 
+export function isAppDialogOpen(): boolean {
+  return appDialogResolve !== null;
+}
+
+
 export function closeAppDialog(confirmed: boolean): void {
   const overlay = document.getElementById('app-dialog-overlay');
   if (!overlay || overlay.hidden || !appDialogResolve) return;
@@ -81,6 +86,9 @@ export function showToast(message: string, quietly = false): void {
     position: fixed;
     top: 50%;
     left: 50%;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - 32px);
     transform: translate(-50%, -50%);
     background: rgba(0, 0, 0, 0.8);
     color: white;
@@ -89,6 +97,7 @@ export function showToast(message: string, quietly = false): void {
     font-size: 16px;
     font-weight: bold;
     z-index: 10000;
+    pointer-events: none;
     animation: toastFade 1.5s ease-out forwards;
   `;
   if (quietly) {
@@ -98,11 +107,11 @@ export function showToast(message: string, quietly = false): void {
       bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
       left: 12px;
       width: fit-content;
+      max-width: none;
       margin: 0 auto;
       transform: none;
       padding: 10px 18px;
       font-size: 14px;
-      pointer-events: none;
       animation: toastQuiet 4.5s ease-out forwards;
     `;
   }

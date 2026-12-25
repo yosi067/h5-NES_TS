@@ -1,3 +1,5 @@
+import { makeLocalRoom } from '../saves/local-space';
+
 export interface Snes9xBackend {
   /** player 預設 0（1P）；1 為 2P。 */
   setButton(button: number, pressed: boolean, player?: number): void;
@@ -103,12 +105,13 @@ function toCachedBytes(value: unknown): Uint8Array | null {
   return bytes;
 }
 
-function cacheSnes9xSaveData(gameManager: EmulatorJsGameManager): boolean {
-  if (typeof localStorage === 'undefined') return false;
+/** @returns 有沒有存好；none 是這款遊戲沒有電池存檔，full 是 localStorage 放不下 */
+function cacheSnes9xSaveData(gameManager: EmulatorJsGameManager): 'saved' | 'none' | 'full' {
+  if (typeof localStorage === 'undefined') return 'none';
 
   try {
     const savePath = gameManager.getSaveFilePath();
-    if (!gameManager.FS.analyzePath(savePath).exists) return false;
+    if (!gameManager.FS.analyzePath(savePath).exists) return 'none';
     const rtcPath = getSnes9xRtcPath(savePath);
     const rtcExists = gameManager.FS.analyzePath(rtcPath).exists;
     const cache: Snes9xSaveCache = {
@@ -116,10 +119,10 @@ function cacheSnes9xSaveData(gameManager: EmulatorJsGameManager): boolean {
       rtc: rtcExists ? Array.from(gameManager.FS.readFile(rtcPath)) : null,
     };
     localStorage.setItem(getSnes9xSaveCacheKey(savePath), JSON.stringify(cache));
-    return true;
+    return 'saved';
   } catch (error) {
     console.warn('[Snes9x] SRAM fallback 快取失敗:', error);
-    return false;
+    return 'full';
   }
 }
 
@@ -485,11 +488,11 @@ window.parent.postMessage({source:'h5-emu-snes9x-shortcut',action,slot:action===
         gameManager.FS.writeFile(savePath, new Uint8Array(saveData));
         gameManager.FS.writeFile(rtcPath, new Uint8Array(rtcData));
         gameManager.loadSaveFiles();
-        const cached = cacheSnes9xSaveData(gameManager);
+        const cache = cacheSnes9xSaveData(gameManager);
         try {
           await syncFileSystem(gameManager.FS);
         } catch (error) {
-          if (!cached) throw error;
+          if (cache !== 'saved') throw error;
           console.warn('[Snes9x] IDBFS bootstrap 同步不可用，已改用 localStorage fallback');
         }
         return true;
@@ -501,13 +504,19 @@ window.parent.postMessage({source:'h5-emu-snes9x-shortcut',action,slot:action===
       const gameManager = getEmulator()?.gameManager;
       if (!gameManager) throw new Error('Snes9x 尚未準備好儲存資料');
       gameManager.saveSaveFiles();
-      const cached = cacheSnes9xSaveData(gameManager);
+      const cache = cacheSnes9xSaveData(gameManager);
       try {
         await syncFileSystem(gameManager.FS);
       } catch (error) {
-        if (!cached) throw error;
+        if (cache !== 'saved') throw error;
         console.warn('[Snes9x] IDBFS 同步不可用，已保留 localStorage fallback');
+        return;
       }
+      if (cache !== 'full') return;
+      // 開遊戲時 localStorage 那一份優先；放不下新的，留在那裡的就是舊進度，要拿掉才會讀到剛寫好的。
+      localStorage.removeItem(getSnes9xSaveCacheKey(gameManager.getSaveFilePath()));
+      // 騰出空間就再放一次：備份檔只看得到 localStorage 這一份。
+      if (await makeLocalRoom(true) > 0) cacheSnes9xSaveData(gameManager);
     },
     restoreSaveData() {
       const gameManager = getEmulator()?.gameManager;

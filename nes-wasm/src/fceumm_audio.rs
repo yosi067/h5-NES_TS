@@ -328,6 +328,13 @@ impl FceummFirResampler {
         // 乘積確定不會超出 i32 時改用 32 位元乘法（FC 混音後輸入最大約 82,019，係數最大 21,588），
         // 否則退回 64 位元；兩條路徑的結果都與逐項 i64 計算完全相同。
         let products_fit_i32 = max_abs(&input) * max_abs(&self.coefficients) <= i64::from(i32::MAX);
+        // 向量指令版一次讀四個係數，要先倒過來放。
+        let use_simd = HAS_SIMD && products_fit_i32 && tap_count % 4 == 0;
+        let reversed: Vec<i32> = if use_simd {
+            self.coefficients.iter().rev().copied().collect()
+        } else {
+            Vec::new()
+        };
 
         while position < max {
             let center = (position >> 16) as usize;
@@ -339,7 +346,9 @@ impl FceummFirResampler {
             let window_start = center + 1 - tap_count;
             let current_window = &input[window_start..window_start + tap_count];
             let next_window = &input[window_start + 1..window_start + 1 + tap_count];
-            let (current, next) = if products_fit_i32 {
+            let (current, next) = if use_simd {
+                fir_pair_simd(&reversed, &input[window_start..window_start + 1 + tap_count])
+            } else if products_fit_i32 {
                 fir_pair_i32(&self.coefficients, current_window, next_window)
             } else {
                 fir_pair_i64(&self.coefficients, current_window, next_window)
@@ -363,6 +372,53 @@ impl FceummFirResampler {
 
 fn max_abs(values: &[i32]) -> i64 {
     values.iter().map(|&value| i64::from(value).abs()).max().unwrap_or(0)
+}
+
+/// 這一份核心有沒有用到向量指令；看不懂的舊瀏覽器由網頁改載另一份（見 Cargo.toml 的 simd）。
+const HAS_SIMD: bool = cfg!(all(target_arch = "wasm32", feature = "simd"));
+
+#[cfg(not(all(target_arch = "wasm32", feature = "simd")))]
+fn fir_pair_simd(_reversed: &[i32], _window: &[i32]) -> (i64, i64) {
+    unreachable!("這一份核心沒有向量指令")
+}
+
+/// 和 fir_pair_i32 相同的計算，一次做四項。
+/// 每項最大 2^25，32 位元的一格累加 16 項就換到 64 位元，不會溢位。
+#[cfg(all(target_arch = "wasm32", feature = "simd"))]
+#[target_feature(enable = "simd128")]
+fn fir_pair_simd(reversed: &[i32], window: &[i32]) -> (i64, i64) {
+    use core::arch::wasm32::*;
+
+    let taps = reversed.len();
+    assert!(taps % 4 == 0 && window.len() > taps);
+    let mut current = i64x2_splat(0);
+    let mut next = i64x2_splat(0);
+    let mut start = 0;
+    while start < taps {
+        let end = (start + 64).min(taps);
+        let mut current_part = i32x4_splat(0);
+        let mut next_part = i32x4_splat(0);
+        for i in (start..end).step_by(4) {
+            // SAFETY：i + 4 <= taps < window.len()，三次讀取都在切片內；wasm 允許不對齊的位址。
+            let (coefficients, current_inputs, next_inputs) = unsafe {
+                (
+                    v128_load(reversed.as_ptr().add(i).cast()),
+                    v128_load(window.as_ptr().add(i).cast()),
+                    v128_load(window.as_ptr().add(i + 1).cast()),
+                )
+            };
+            current_part = i32x4_add(current_part, i32x4_shr(i32x4_mul(coefficients, current_inputs), 6));
+            next_part = i32x4_add(next_part, i32x4_shr(i32x4_mul(coefficients, next_inputs), 6));
+        }
+        let widen = |part| i64x2_add(i64x2_extend_low_i32x4(part), i64x2_extend_high_i32x4(part));
+        current = i64x2_add(current, widen(current_part));
+        next = i64x2_add(next, widen(next_part));
+        start = end;
+    }
+    (
+        i64x2_extract_lane::<0>(current) + i64x2_extract_lane::<1>(current),
+        i64x2_extract_lane::<0>(next) + i64x2_extract_lane::<1>(next),
+    )
 }
 
 #[inline(always)]

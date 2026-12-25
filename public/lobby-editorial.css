@@ -351,6 +351,76 @@ body:not(.lobby-compact) #rom-selector.rom-selector .cover-ticker-track span::be
   transform: rotate(45deg);
 }
 
+/* 本期特集：蓋在跑馬燈上的按鈕，只露出頭尾，中間讓主題和遊戲名稱捲過去。 */
+#rom-selector .cover-feature[hidden] {
+  display: none;
+}
+
+body:not(.lobby-compact) #rom-selector.rom-selector .cover-ticker.has-feature {
+  --feature-tag: clamp(92px, 11vw, 132px);
+  position: relative;
+  padding-left: calc(var(--feature-tag) + 18px);
+}
+
+body:not(.lobby-compact) #rom-selector.rom-selector .cover-feature:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #fff;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+body:not(.lobby-compact) #rom-selector.rom-selector .cover-feature-tag {
+  display: grid;
+  place-items: center;
+  width: var(--feature-tag);
+  background: var(--ed-red);
+  font: 800 clamp(14px, 1.5vw, 18px)/1 var(--ed-sans);
+  letter-spacing: 0.1em;
+  text-indent: 0.1em;
+}
+
+body:not(.lobby-compact) #rom-selector.rom-selector .cover-feature-go {
+  display: grid;
+  place-items: center end;
+  width: 84px;
+  padding: 0 18px 3px 0;
+  box-sizing: border-box;
+  color: var(--ed-gold);
+  background: linear-gradient(90deg, transparent, var(--ed-ink) 55%);
+  font: 700 26px/1 var(--ed-sans);
+}
+
+body:not(.lobby-compact) #rom-selector.rom-selector .cover-feature:hover .cover-feature-go {
+  color: #fff;
+}
+
+body:not(.lobby-compact) #rom-selector.rom-selector .cover-feature:focus-visible {
+  outline: 3px solid var(--ed-gold);
+  outline-offset: -3px;
+}
+
+body:not(.lobby-compact) #rom-selector.rom-selector .cover-ticker-track .is-title {
+  color: var(--ed-gold);
+}
+
+body:not(.lobby-compact) #rom-selector.rom-selector .cover-ticker-track .is-title::before {
+  display: none;
+}
+
+body:not(.lobby-compact) #rom-selector .machine-feature {
+  display: none;
+}
+
 /* ---------- Machine index ---------- */
 
 body:not(.lobby-compact) #rom-selector.rom-selector .machine-grid {
@@ -1373,6 +1443,11 @@ body:not(.lobby-compact) #rom-selector.rom-selector .rom-scroll-top[hidden] {
     animation: ed-ticker 42s linear infinite;
   }
 
+  /* 先停一下，讓人看清楚這一期的主題再開始捲。 */
+  body:not(.lobby-compact) #rom-selector.rom-selector .has-feature .cover-ticker-track {
+    animation-delay: 4s;
+  }
+
   body:not(.lobby-compact) #rom-selector.rom-selector .crt-caption-dot {
     animation: ed-pulse 1.8s ease-out infinite;
   }
@@ -1899,6 +1974,53 @@ body:not(.touch-device-mode):not(.mobile-landscape-mode) .gameboy-shell .keyboar
   color: rgba(242, 231, 189, 0.7);
 }
 
+/* ---------- iPhone：把網站加到主畫面的提示（首頁最後面） ---------- */
+
+.ios-install-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 520px;
+  margin: 28px auto 0;
+  padding: 12px 8px 12px 16px;
+  border: 1px solid rgba(21, 19, 14, 0.22);
+  border-radius: 14px;
+  color: var(--ed-ink-2);
+}
+
+/* 手機橫放時高度很寶貴，留給主機；直拿時看得到就好。 */
+.ios-install-hint[hidden],
+.rom-browser-header.is-visible ~ .ios-install-hint,
+body.lobby-compact .ios-install-hint {
+  display: none;
+}
+
+.ios-install-hint-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ios-install-hint-copy strong {
+  color: var(--ed-ink);
+  font-size: 14px;
+}
+
+.ios-install-hint-close {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 /* ---------- Compact mobile landscape: same structure, editorial finish ---------- */
 
 body.lobby-compact #rom-selector.rom-selector {
@@ -2215,6 +2337,163 @@ body.lobby-compact #rom-selector .machine-index,
 body.lobby-compact #rom-selector .machine-cta,
 body.lobby-compact #rom-selector .rom-play {
   display: none !important;
+}
+
+/* 手機橫拿時沒有跑馬燈：特集放在主機格最後空著的那一格。 */
+body.lobby-compact #rom-selector.rom-selector .machine-feature {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 0 10px;
+  height: 88px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  color: #fff;
+  background: var(--ed-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+body.lobby-compact #rom-selector.rom-selector .machine-feature:active {
+  transform: scale(0.98);
+}
+
+body.lobby-compact #rom-selector.rom-selector .machine-feature:focus-visible {
+  outline: 3px solid var(--ed-gold);
+  outline-offset: 2px;
+}
+
+.machine-feature-covers,
+.rom-feature-covers {
+  position: relative;
+  display: block;
+}
+
+.rom-feature-covers[hidden] {
+  display: none;
+}
+
+.machine-feature-covers {
+  height: 56px;
+}
+
+/* 三張封面攤成一把，第一張在最上面。--side 是一張封面大約的邊長。 */
+.machine-feature-covers {
+  --side: 38px;
+}
+
+.rom-feature-covers {
+  --side: clamp(62px, 13vw, 176px);
+}
+
+body.lobby-compact .rom-feature-covers {
+  --side: 42px;
+}
+
+.machine-feature-covers img,
+body #rom-selector.rom-selector .rom-browser-header .rom-feature-art .rom-feature-covers img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--side) * var(--w));
+  max-width: none;
+  height: calc(var(--side) * var(--h));
+  max-height: none;
+  padding: 0;
+  object-fit: cover;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #fbf7ec, 0 8px 16px -6px rgba(20, 12, 2, 0.65);
+  filter: none;
+  translate: -50% -50%;
+  rotate: -3deg;
+}
+
+.machine-feature-covers img:nth-child(1),
+#rom-selector.rom-selector .rom-feature-covers img:nth-child(1) {
+  z-index: 2;
+}
+
+.machine-feature-covers img:nth-child(2),
+body #rom-selector.rom-selector .rom-browser-header .rom-feature-art .rom-feature-covers img:nth-child(2) {
+  z-index: 1;
+  margin-left: calc(var(--side) * -0.42);
+  rotate: -14deg;
+}
+
+.machine-feature-covers img:nth-child(3),
+body #rom-selector.rom-selector .rom-browser-header .rom-feature-art .rom-feature-covers img:nth-child(3) {
+  margin-left: calc(var(--side) * 0.42);
+  rotate: 9deg;
+}
+
+.machine-feature-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.machine-feature-copy small {
+  color: var(--ed-gold);
+  font: 800 11px/1 var(--ed-sans);
+  letter-spacing: 0.1em;
+}
+
+.machine-feature-copy b {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 800 14px/1.3 var(--ed-sans);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (max-width: 720px) {
+  body.lobby-compact #rom-selector.rom-selector .machine-feature {
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 0 8px;
+    padding: 8px 6px 8px 10px;
+  }
+
+  .machine-feature-covers {
+    --side: 28px;
+  }
+
+  .machine-feature-copy b {
+    font-size: 12px;
+    -webkit-line-clamp: 3;
+  }
+}
+
+/* 特集的開頭沿用主機專題的版面，只把主機照片換成封面，標題是中文所以小一號。 */
+#rom-browser-header.is-collection.is-weekly .rom-feature-art {
+  display: grid;
+}
+
+#rom-browser-header.is-weekly .rom-feature-art > img {
+  display: none;
+}
+
+#rom-browser-header.is-weekly .rom-feature-covers {
+  align-self: center;
+  width: calc(var(--side) * 2);
+  max-width: 100%;
+  height: calc(var(--side) * 1.35);
+}
+
+body:not(.lobby-compact) #rom-selector.rom-selector .is-weekly .rom-browser-title {
+  font-family: var(--ed-sans);
+  font-size: clamp(30px, 4.2vw, 54px);
+  font-stretch: 100%;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+body.lobby-compact #rom-selector.rom-selector .is-weekly .rom-browser-title {
+  font: 800 22px/1.15 var(--ed-sans);
+  letter-spacing: 0;
 }
 
 /* 遊戲列表次級分類列（全部／動作・冒險／射擊…）：單行左右滑動，兩側有箭頭。 */

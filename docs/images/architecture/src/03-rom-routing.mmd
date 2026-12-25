@@ -5,7 +5,7 @@ flowchart TB
   N64 -- 是 --> MU["Mupen64Plus 後端"]
   N64 -- 否 --> MD{"Mega Drive？<br/>.md .gen .smd"}
   MD -- 是 --> GEN["EmulatorJS<br/>Genesis Plus GX"]
-  MD -- 否 --> SFC{"SFC 且使用<br/>SA-1 / S-DD1？"}
+  MD -- 否 --> SFC{"SFC 且使用 SA-1 / S-DD1<br/>或在改用名單上？"}
   SFC -- 是 --> S9X["EmulatorJS<br/>Snes9x"]
   SFC -- 否 --> NATIVE["自製 Rust/WASM 核心<br/>FC・GB・GG・SMS・SFC"]
-  NATIVE -- "FC Mapper 不支援<br/>或已知黑畫面" --> FCE["EmulatorJS<br/>FCEUmm"]
+  NATIVE -- "FC Mapper 不支援<br/>已知黑畫面<br/>或在改用名單上" --> FCE["EmulatorJS<br/>FCEUmm"]

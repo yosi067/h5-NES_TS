@@ -26,11 +26,19 @@ body.game-active:not(.desktop-ui) #gameboy-shell :is(input, textarea) {
 }
 
 /* ---------- 功能面板（桌機「操作」分頁與手機底部選單共用） ---------- */
-.tools-fast {
+.tools-fast,
+.tools-share {
   width: 100%;
   min-height: 44px;
   margin-bottom: 14px;
   font-size: 15px;
+}
+
+.tools-tip {
+  margin: -6px 4px 14px;
+  color: rgba(242, 238, 228, 0.72);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .stage-play-extras:empty {
@@ -289,6 +297,17 @@ body.game-active.mobile-landscape-mode:not(.desktop-ui) .mobile-tools-sheet.is-o
   display: none;
 }
 
+/* 3D 房間的右上角有按鈕，手機畫面窄，字往左靠才不會疊在一起。 */
+body.room3d-live:not(.desktop-ui) .speed-indicator {
+  left: 10px;
+  transform: none;
+}
+
+/* 兩根手指按住畫面是倒帶（src/features/rewind-gesture.ts），不要變成放大網頁。 */
+body.game-active :is(.screen-bezel, .room3d) {
+  touch-action: pan-x pan-y;
+}
+
 /* 用左右邊界加自動外距置中：以 left 50% 置中時，直式手機只剩一半寬度可用，文字會被擠到看不見。 */
 .resume-banner {
   position: fixed;
@@ -362,6 +381,156 @@ body.game-active.mobile-landscape-mode:not(.desktop-ui) .mobile-tools-sheet.is-o
 @keyframes resume-banner-in {
   from { opacity: 0; transform: translateY(-8px); }
   to { opacity: 1; transform: none; }
+}
+
+/* ---------- 朋友分享的連結：先介紹遊戲，按了才開始（src/session/invite.ts） ---------- */
+.invite {
+  position: fixed;
+  inset: 0;
+  z-index: 1150;
+  display: grid;
+  overflow-y: auto;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(20, 15, 8, 0.62);
+  color: #1f1a14;
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+
+.invite:focus {
+  outline: none;
+}
+
+.invite-card {
+  width: min(400px, 100%);
+  margin: auto;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #fffaf0;
+  box-shadow: 0 24px 60px rgba(20, 12, 2, 0.45);
+  animation: resume-banner-in 260ms ease-out;
+}
+
+.invite-cover {
+  display: grid;
+  place-items: center;
+  height: min(250px, 34vh);
+  padding: 18px;
+  box-sizing: border-box;
+  background: #15130e;
+}
+
+.invite-cover img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.invite-copy {
+  padding: 20px 22px 22px;
+}
+
+.invite-kicker {
+  color: #c2321f;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.invite-title {
+  margin: 6px 0 4px;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.invite-meta {
+  margin: 0;
+  color: #6b5f52;
+  font-size: 13px;
+}
+
+.invite-about {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.invite-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.invite-actions button {
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #6b5f52;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.invite-actions .invite-start {
+  background: #c2321f;
+  color: #fff;
+  font-size: 17px;
+  letter-spacing: 0.08em;
+}
+
+.invite-actions button:focus-visible {
+  outline: 3px solid #e5a92a;
+  outline-offset: 2px;
+}
+
+/* 手機橫拿時高度不夠：封面放左邊。 */
+@media (orientation: landscape) and (max-height: 520px) {
+  .invite-card {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    width: min(620px, 100%);
+  }
+
+  .invite-cover {
+    height: auto;
+    max-height: calc(100vh - 32px);
+  }
+
+  .invite-copy {
+    align-self: center;
+    padding: 14px 18px;
+  }
+
+  .invite-title {
+    font-size: 20px;
+  }
+
+  .invite-about {
+    margin-top: 8px;
+    font-size: 13px;
+    -webkit-line-clamp: 3;
+  }
+
+  .invite-actions {
+    grid-template-columns: 3fr 2fr;
+    margin-top: 12px;
+  }
+
+  .invite-actions button {
+    min-height: 44px;
+    font-size: 14px;
+  }
 }
 
 /* ---------- 觸控按鍵外觀（只在使用者調整過時套用） ---------- */

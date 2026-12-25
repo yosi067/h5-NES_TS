@@ -12,6 +12,7 @@ import { cornerPose, type Space, splits } from './corner-view';
 import type { Choice, Hud } from './hud';
 import type { FigureModel } from './models';
 import { canSharePictures, pictureName, savePicture, sharePicture } from './photo-share';
+import type { Film } from './photo-film';
 import { type CorkAnchor, PAPER, photoDate, PhotoWall, printPhoto } from './photo-wall';
 import { type Photo, PhotoStore } from './photo-store';
 import type { Session } from './play-diary';
@@ -68,6 +69,8 @@ interface Held {
   size: THREE.Vector3;
   /** 剛從扭蛋裡拿到，還沒放進櫃子。 */
   fresh: boolean;
+  /** 會動的照片。 */
+  film?: Film | null;
   /** 照片帶得走的那一份。拿到手上就先印好：iPhone 只肯在按下按鈕的當下打開分享選單。 */
   print?: Promise<File | null>;
   /** 在手上停好了；飛的途中由動畫控制。 */
@@ -244,7 +247,7 @@ export class Corner {
       const single = await this.wall!.single(index, this.studio);
       this.busy = false;
       if (!single) return;
-      const size = new THREE.Vector3(PAPER.w, PAPER.h, 0.001), held: Held = { kind, index, toy: null, group: single.group, size, fresh: false, settled: false, ...this.hand(size, true), dispose: single.dispose }, from = this.home(held);
+      const size = new THREE.Vector3(PAPER.w, PAPER.h, 0.001), held: Held = { kind, index, toy: null, group: single.group, size, fresh: false, settled: false, ...this.hand(size, true), film: single.film, dispose: single.dispose }, from = this.home(held);
       this.wall!.hide(index);
       sfx.pin();
       await this.lift(held, from, 0.7);
@@ -273,6 +276,7 @@ export class Corner {
       held.fresh = false;
     }
     held.settled = false;
+    held.film?.finish();
     const goal = this.home(held), from = group.position.clone(), turned = group.quaternion.clone(), size = group.scale.x;
     await host.tween(0.65, (t) => {
       const e = ease(t);
@@ -399,9 +403,10 @@ export class Corner {
     ], 'hand');
   }
 
-  /** 點一下手上的玩具。 */
+  /** 點一下手上的玩具；會動的照片就從頭再播一次。 */
   poke(): void {
     const { held } = this;
+    if (held?.settled) held.film?.play();
     if (!held?.toy || !held.settled) return;
     held.toy.poke();
     thump(12);
@@ -423,6 +428,14 @@ export class Corner {
     if (photo >= 0) return { kind: 'photo', index: photo };
     const toy = this.cabinet?.ready ? this.cabinet.aim(ray) : -1;
     return toy >= 0 ? { kind: 'toy', index: toy } : null;
+  }
+
+  /** 指到的照片馬上動起來。 */
+  glance(index: number): void { this.wall?.films.glance(index); }
+
+  /** 站在回憶牆前面時，照片輪流動起來。 @returns 有照片在動 */
+  play(dt: number, on: boolean): boolean {
+    return this.wall?.films.update(dt, on && !this.held && !this.busy && !(this.low && this.halved)) ?? false;
   }
 
   /** 指到的東西叫什麼。 */
@@ -459,6 +472,7 @@ export class Corner {
     sfx.hover();
     const { kind, index, at } = list[next];
     this.look(kind === 'toy');
+    if (kind === 'photo') this.glance(index);
     return { at, tag: this.tag(kind, index) };
   }
 
@@ -485,6 +499,7 @@ export class Corner {
     this.phase += dt;
     if (!dragging) this.spin *= Math.exp(-dt * 2.2);
     held.toy?.update(dt);
+    if (held.film) { if (!calm && held.film.over) held.film.play(); held.film.advance(dt); }
     const { group, rest, scale, size } = held, { hop = 0, roll = 0, turn = 0, squash = 0 } = group.userData as Record<string, number>;
     const sway = calm ? 0 : Math.sin(this.phase * 0.9) * (held.kind === 'photo' ? 0.1 : 0.22);
     group.rotation.set(held.kind === 'photo' ? -0.04 : 0, held.face + this.spin + sway + turn, roll);

@@ -1,6 +1,6 @@
 # ROM 遊戲庫稽核
 
-> 現況：最新紀錄（2026-10-14）遊戲目錄為 197 款、Arcade 31 款；新增三款 Mega Drive 中文化 RPG（光明與黑暗系列）。2026-09-06 新增 `nbbatman.zip`（US 版 `nbbatmanu` driver），Mega Man 2: The Power Fighters 因缺 CPS2 key 已移除。
+> 現況：2026-12-25 把目錄裡的遊戲全部實際開過一遍。9 款玩不了，其中 8 款已修好，1 款改不好的先從清單隱藏；目錄現在是 234 款，公開網站是 229 款。之後每週會自動檢查一次公開網站。
 > 入庫原則：必須由目前核心實際完成 ROM audit 並產生非黑 framebuffer，檔名對上 driver 不算驗證。
 
 ## 目前狀態
@@ -10,6 +10,7 @@
 | 2026-07-19 掃描後 | 133（與 `public/roms.json` 一致） | 37 | 本文〈2026-07-19 掃描〉 |
 | 2026-09-06 新增 nbbatman 後 | 194 | 31 | 本文〈2026-09-06 新增街機 ROM 驗證〉 |
 | 2026-10-14 新增光明與黑暗三款後 | 197 | 31 | 本文〈2026-10-14 新增 Mega Drive 中文化 RPG〉 |
+| 2026-12-25 全部實際開過一遍後 | 234 | 31 | 本文〈2026-12-25 每一款都實際開一次〉 |
 
 ## 相關指令
 
@@ -19,6 +20,7 @@
 | `node tools/audit-rom-library.mjs` | 掃描 ROM 目錄、以 SHA-256 去重，並以 WASM 核心執行 600 frame 檢查（無對應 npm script） |
 | `node tools/audit-new-arcade-roms.mjs` | 以已安裝套件的 driver 定義稽核 2026-09-06 保留的街機 ZIP |
 | `node tools/probe-new-arcade-roms.mjs` | 以已安裝的 production WASM 離線實跑保留的街機 ZIP |
+| `npm run test:browser -- --only=games` | 用瀏覽器把每一款都開一次，確認有畫面、能離開（加 `--url=<網址>` 檢查公開網站） |
 
 ## 2026-07-19 掃描
 
@@ -197,6 +199,26 @@
 - 目錄與 metadata：[roms.json](../public/roms.json)、[game-metadata.json](../public/game-metadata.json)、[consoles.ts](../src/data/rom-metadata/consoles.ts)、[import-user-covers.mjs](../tools/import-user-covers.mjs)，及 3 張封面與 3 個 ROM 壓縮檔。
 - 測試：[rom-catalog.test.ts](../tests/rom-catalog.test.ts)、[rom-magazine-metadata.test.ts](../tests/rom-magazine-metadata.test.ts)（總數 197、Mega Drive 8）。
 - `npm run audit:games`：目錄 197 款、封面 194/197（缺者為既有的 115 合 1、260 合 1、1200 合 1）、簡介 197/197、無缺少的資產。
+
+## 2026-12-25 每一款都實際開一次
+
+用瀏覽器把目錄裡的遊戲一款一款打開、按過開始，再看畫面。以下 9 款玩不了：
+
+| 遊戲 | 原本的狀況 | 處理 |
+|---|---|---|
+| 1943（FC） | 開不起來：檔名和街機版相同，被送去街機核心 | 先看目錄上寫的主機，再決定要不要用街機核心（`session/game-loader.ts`） |
+| 勇者鬥惡龍 3（FC） | 一開始就是灰畫面 | 改用 EmulatorJS FCEUmm |
+| 勇者鬥惡龍 4（FC） | 一開始就是灰畫面 | 改用 EmulatorJS FCEUmm |
+| 半熟英雄 | 選完劇本後全黑 | 改用 EmulatorJS FCEUmm |
+| 瘋狂賽車 | 標題畫面按開始沒有反應 | 改用 EmulatorJS FCEUmm |
+| 幽遊白書 爆鬥暗黑武術會 | 畫面圖案錯亂 | 改用 EmulatorJS FCEUmm |
+| 皇家騎士團 2（繁體中文 Beta 2） | 全黑 | 改用 EmulatorJS Snes9x |
+| 瑪利歐網球 64 | 開頭商標就停住 | N64 改用穩定模式（直譯） |
+| 神龍之謎 36 計 | 兩種核心都跑不好 | 從清單隱藏，ROM 檔案保留 |
+
+- 改用另一顆核心的名單在 `src/backends/core-overrides.ts` 與 `src/n64/stable-mode.ts`，認的是檔案內容，不是檔名。
+- 改用另一顆核心後，存檔 key 也不同，不會蓋到以前的存檔；這幾款原本就玩不下去，沒有可用的舊進度。
+- `1943.zip` 列在 `vite.config.ts` 的 `pagesExcludedRomFiles`，公開網站上本來就沒有這一款。
 
 ## 限制與待辦
 

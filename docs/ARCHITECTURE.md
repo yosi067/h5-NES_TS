@@ -39,11 +39,11 @@
 | 層 | 技術 |
 |---|---|
 | 前端 | TypeScript、Vite |
-| 自製核心 | Rust → WebAssembly（wasm-pack、wasm-opt -O3） |
+| 自製核心 | Rust → WebAssembly（wasm-pack、wasm-opt -O3），一般版與快速版各一份 |
 | 街機 | FinalBurn Neo（Emscripten） |
 | Mega Drive 與備援核心 | EmulatorJS（同源 iframe） |
 | N64 | Mupen64Plus Web（WebGL2、自建 fork） |
-| 測試 | Vitest、`cargo test`、Playwright 視覺回歸 |
+| 測試 | Vitest、`cargo test`、Playwright 瀏覽器檢查 |
 | 部署 | GitHub Actions → GitHub Pages |
 
 ---
@@ -55,16 +55,17 @@
 | 目錄 | 職責 | 重要檔案 |
 |---|---|---|
 | `app/` | 共用狀態、偏好設定、儲存小工具、除錯入口 | `runtime.ts`、`preferences.ts`、`storage.ts`、`debug-globals.ts` |
-| `backends/` | 後端介面、登錄表、四種後端的啟動與 adapter | `types.ts`、`registry.ts`、`lifecycle.ts`、`active.ts` |
-| `backends/native/` | 自製核心：載入 ROM、幀迴圈、繪製、存檔、SFC 開發診斷 | `native-core.ts`、`native-loop.ts`、`native-saves.ts` |
+| `backends/` | 後端介面、登錄表、四種後端的啟動與 adapter、哪些遊戲改用備援核心 | `types.ts`、`registry.ts`、`lifecycle.ts`、`active.ts`、`core-overrides.ts` |
+| `backends/native/` | 自製核心：挑選並載入核心、載入 ROM、幀迴圈、繪製、存檔、SFC 開發診斷 | `load-core.ts`、`native-core.ts`、`native-loop.ts`、`native-saves.ts` |
 | `backends/fbneo/` | 街機：ROM set、幀迴圈、畫面旋轉 | `fbneo-backend.ts`、`fbneo-adapter.ts` |
 | `backends/emulatorjs/` | EmulatorJS iframe 的啟停與存檔佇列 | `emulatorjs-backend.ts`、`emulatorjs-saves.ts` |
 | `backends/n64/` | Mupen64Plus 的啟停、WebGL 畫布、遙測 | `n64-backend.ts`、`n64-canvas.ts` |
-| `saves/` | 存檔 key、即時存檔入口、自動存檔、SRAM、備份 | `save-keys.ts`、`save-states.ts`、`autosave.ts` |
-| `session/` | 下載 ROM、載入畫面、返回大廳、一局的開始與結束 | `game-loader.ts`、`game-session.ts` |
+| `saves/` | 存檔 key、即時存檔入口與存放位置、自動存檔、SRAM、備份 | `save-keys.ts`、`save-states.ts`、`persistent-slot.ts`、`autosave.ts` |
+| `session/` | 下載 ROM、載入畫面、返回大廳、返回鍵、分享連結的邀請、一局的開始與結束 | `game-loader.ts`、`game-session.ts`、`back-button.ts`、`invite.ts` |
 | `input/` | 鍵盤、手把、觸控按鍵對應、快捷鍵 | `keyboard.ts`、`gamepad.ts`、`native-input.ts` |
-| `lobby/` | 大廳、主機目錄、遊戲列表、大廳電視 | `lobby-view.ts`、`crt-preview.ts` |
-| `features/` | 快轉、倒帶、手機工具選單、效能面板、設定 | `speed.ts`、`player-features.ts`、`perf-monitor.ts` |
+| `lobby/` | 大廳、主機目錄、遊戲列表、本期特集、大廳電視 | `lobby-view.ts`、`weekly-features.ts`、`crt-preview.ts` |
+| `catalog/` | 主機與遊戲分類、分享連結的代號與預覽頁 | `machines.ts`、`game-link.ts`、`share-page.ts` |
+| `features/` | 快轉、倒帶、分享遊戲、手機工具選單、效能面板、設定 | `speed.ts`、`rewind-gesture.ts`、`player-features.ts`、`perf-monitor.ts` |
 | `audio/` | AudioContext、AudioWorklet 佇列、靜音 | `audio-output.ts` |
 | `ui/` | 手把版面、觸控引擎、電腦版舞台、對話框、RWD | `controller-layout.ts`、`desktop-stage.ts`、`controls/` |
 | `arcade/` `n64/` `snes/` | 外部核心的底層橋接 | `fbneo-core.ts`、`snes9x-backend.ts` |
@@ -108,7 +109,7 @@ getActiveBackend().saveState(slot);
 |---|---|---|---|---|
 | 即時存檔與自動存檔 | ✔ | ✔ | ✔ | ✘ |
 | 快轉 | 幀迴圈多跑 | 幀迴圈多跑 | libretro 快轉 | ✘ |
-| 倒帶（電腦版） | ✔（中文化遊戲除外） | ✔ | ✘ | ✘ |
+| 倒帶 | ✔（中文化遊戲除外） | ✔ | ✘ | ✘ |
 | 第二玩家 | FC、SFC | ✔ | ✔ | ✘ |
 | 電池存檔 | localStorage | 無 | EmulatorJS 自行同步 | Mupen64Plus 自行寫入 |
 | 重置 | 核心 reset | 不做事（核心無 API） | libretro reset | 重新開機 |
@@ -124,8 +125,13 @@ getActiveBackend().saveState(slot);
 
 路由分兩個地方：
 
-- `session/game-loader.ts` 先判斷街機 ROM set（`isFbNeoArcadeRomName`）。
+- `session/game-loader.ts` 先判斷街機 ROM set：檔名要對得上（`isFbNeoArcadeRomName`），而且目錄上寫的主機也是街機。有些 FC 遊戲的檔名和街機版相同。
 - 其餘交給 `backends/native/native-core.ts` 的 `startGame()`。它依副檔名送去 N64 或 Mega Drive；SFC 用 `shouldUseSnes9x()` 判斷是否有 SA-1、S-DD1。FC 遇到自製核心不支援的 Mapper 或已知黑畫面時，改用 EmulatorJS FCEUmm。
+
+有兩份名單處理「開得起來，但玩不了」的遊戲：
+
+- `backends/core-overrides.ts`：自製核心目前跑不對的遊戲，改交給 EmulatorJS。認的是檔案內容（大小加 CRC-32），不是檔名。自製核心修好某一款之後，刪掉那一行就會換回來。
+- `n64/stable-mode.ts`：動態重新編譯會讓它停住的 N64 遊戲，改用直譯模式執行。名單以外的遊戲萬一停住，會自動用直譯模式重開一次，並記在這台裝置上。
 
 每個後端啟動前都會先停掉其他後端，再設定 `runtime.activeBackend`，所以同一時間只會有一個 adapter 生效。
 
@@ -137,7 +143,7 @@ getActiveBackend().saveState(slot);
 
 ### 開始
 
-- `game-loader` 建立 `AbortController`。玩家在下載中返回大廳時，整個載入會被取消。
+- `game-loader` 建立 `AbortController`。玩家在下載中按「取消」、按返回鍵或回大廳時，整個載入會被取消。
 - 後端啟動成功後呼叫 `session/game-session.ts` 的 `onGameStarted()`：記錄「最近玩過」、重設快轉、同步按鍵狀態，並詢問是否繼續上次進度。
 
 ### 結束
@@ -148,6 +154,14 @@ getActiveBackend().saveState(slot);
 - 頁面切到背景（`visibilitychange`）
 - 關閉頁面（`pagehide`）
 - 匯出備份之前
+
+N64 核心要停在兩個畫面之間才能關（`n64/frame-gate.ts` 的 `park()`）。停在一個畫面的中間就關掉，它醒來後會在空的卡帶上一直跑，整個分頁會卡死。
+
+### 返回鍵
+
+手機的返回鍵和瀏覽器的上一頁一次只退一層，不會一按就離開網站。做法是只要不在首頁，就在瀏覽紀錄最上面多放一筆同樣的網址；按返回時被拿掉的是這一筆，再由 `session/back-button.ts` 決定要做什麼。
+
+每一層是一個 `{ isOpen(), goBack() }`，在 `main.ts` 依疊放的順序登錄，最上面的排最前面。新增蓋住畫面的面板時要一起登錄，並在它開關時呼叫 `syncBackButton()`。
 
 ---
 
@@ -160,7 +174,7 @@ getActiveBackend().saveState(slot);
 - **固定步長**：依實機幀率累加時間，FC 60.0988、GB 59.7275、GG 59.92、FBNeo 60 fps。螢幕更新率不同也能維持正確遊戲速度。
 - **防止雪崩**：落後超過 3 幀就直接重設，不會為了追進度連跑幾十幀。
 - **快轉**：每個時間片多跑 1～3 幀，多跑的幀丟棄聲音，避免音訊佇列爆量。
-- **倒帶**：電腦版每 20 幀存一份快照到環形緩衝，最多約 10 秒。按住時每 5 個顯示幀退回一份。
+- **倒帶**：每隔幾幀存一份快照到環形緩衝，最多 20 秒，記憶體上限是手機 12 MB、電腦 32 MB。自製核心用專用的二進位快照（`exportRewindState()`，一份幾十 KB），不走玩家存檔的格式；街機沿用核心的存檔。手機上拍一份平均超過 5 毫秒就自動停用，玩得順比較重要。
 - **SFC 開發診斷**：開機狀態、黑屏與綠屏偵測、DSP 聲道。只在開發模式或網址帶 `?snesDiag=1` 時執行。
 
 EmulatorJS 在 iframe 裡用自己的迴圈。Mupen64Plus 直接畫在 WebGL2 畫布上。這兩種後端的 `render()` 都不做事。
@@ -175,7 +189,7 @@ EmulatorJS 在 iframe 裡用自己的迴圈。Mupen64Plus 直接畫在 WebGL2 �
 
 | 資料 | 位置 | Key |
 |---|---|---|
-| 即時存檔 | 依後端，見上圖 | `emu_savestate_<存檔標籤>_<ROM 名稱>_<欄位>` |
+| 即時存檔 | IndexedDB 優先，見下方「即時存檔的存放順序」 | `emu_savestate_<存檔標籤>_<ROM 名稱>_<欄位>` |
 | 自動存檔 | IndexedDB | 同上，欄位為 `auto` |
 | 電池存檔（自製核心） | localStorage | `emu_sram_<ROM 檔名>` |
 | 存檔時間 | localStorage | 由 `features/save-meta.ts` 管理 |
@@ -185,9 +199,21 @@ EmulatorJS 在 iframe 裡用自己的迴圈。Mupen64Plus 直接畫在 WebGL2 �
 ### FC 的兩種存檔
 
 - **同核心暫存 token**（`#NES-TEMP-2:`）：存在記憶體的 `WeakMap`，綁定目前的核心實例，速度最快、狀態最完整。永遠不寫進 localStorage。
-- **持久存檔**（`NES-SAVE-1:`）：可跨重新整理。先寫 localStorage，額度不足時改寫 IndexedDB。
+- **持久存檔**（`NES-SAVE-1:`）：可跨重新整理，存放順序同下。
 
 讀檔時，同一次遊玩中存過的欄位優先用 token，否則讀持久存檔。
+
+### 即時存檔的存放順序
+
+自製核心（FC、GB、GG、SFC）與 FBNeo 共用 `saves/persistent-slot.ts`：
+
+- **寫入**：先寫 IndexedDB（沒有 localStorage 約 5 MB 的上限）；確認寫入後才清掉 localStorage 裡同一格的舊資料。IndexedDB 不能用時退回 localStorage。兩邊都寫不進去時，原本那一格不動，畫面會告訴玩家這次沒有存到。
+- **讀取**：先看 localStorage，再看 IndexedDB。舊版存在 localStorage 的存檔照原樣讀取，不轉換；玩家覆寫那一格，或 localStorage 快滿時，才會換位置。
+- **快滿時騰空間**（`saves/local-space.ts`）：localStorage 用到約八成，或電池存檔寫不進去時，把舊的即時存檔搬到 IndexedDB，夠用就停。每一格都要複製、讀回來逐字比對、確認原件沒被改過，才刪掉原件；任何一步不對就留在原位。認不得的舊格式不搬也不刪。
+- 兩邊的內容格式都沿用舊版：字串存檔在 IndexedDB 是 UTF-8 位元組，街機存檔在 localStorage 是 base64。各核心用哪一種格式定義在 `saves/slot-formats.ts`，存讀與騰空間共用。
+- 存讀一律排隊執行；第一次存檔成功後會向瀏覽器請求持久儲存（`storage/persistence.ts`）。
+
+EmulatorJS 另有自己的流程（`backends/emulatorjs/emulatorjs-saves.ts`），同樣是 IndexedDB 優先。
 
 ### 相容性守則
 
@@ -241,28 +267,30 @@ N64 用 Mupen64Plus 自己的 SDL 音訊。EmulatorJS 在 iframe 內出聲。
 
 ### 量測結果
 
-在桌機 Chrome 量測，另用 DevTools 把 CPU 降速 4 倍，模擬中低階手機。數字是每次畫面更新花在模擬上的平均時間，一幀的預算約 16.7 ms。
+2026 年 12 月在桌機 Chrome 量測，另用 DevTools 把 CPU 降速 4 倍，模擬中低階手機。數字是每個遊戲畫面平均花在模擬上的時間，預算約 16.7 ms。
 
 | 遊戲 | 後端 | 一般 CPU | 降速 4 倍 |
 |---|---|---|---|
-| 超級瑪利歐（FC） | 自製 WASM | 60 fps，約 4 ms | 約 44 fps，有斷音 |
-| 瑪利歐樂園 2（GB） | 自製 WASM | 60 fps，約 1 ms | 60 fps |
-| 超級瑪利歐世界（SFC） | 自製 WASM | 60 fps，約 3.5 ms | 約 45 fps，有斷音 |
+| 超級瑪利歐 3（FC） | 自製 WASM | 60 fps，約 2.3 ms | 60 fps，約 10 ms |
+| 瑪利歐樂園 2（GB） | 自製 WASM | 60 fps，約 0.7 ms | 60 fps，約 3 ms |
+| 超級瑪利歐世界（SFC） | 自製 WASM | 60 fps，約 3 ms | 60 fps，約 12 ms |
 | 瑪利歐賽車、阿拉丁 | EmulatorJS | 60 fps | 60 fps |
-| Pac-Man、KOF 97 | FBNeo | 60 fps，約 1 ms | 60 fps |
+| KOF 97 | FBNeo | 60 fps，約 1.1 ms | 60 fps，約 5 ms |
 
 ### 已完成的最佳化
 
 - **FC 音訊重取樣**：具名剖析顯示，FC 每幀約三成時間花在 FCEUmm 品質的 1,024 階 FIR 重取樣。內迴圈改成正向切片；乘積確定在 32 位元範圍內時用 32 位元乘法。輸出與原演算法逐位元相同，並有測試保證。
 - **wasm-opt**：重新啟用 `-O3`，只允許 Rust 本來就會輸出的 WASM 功能，不提高瀏覽器需求。
 - 合計 FC 每幀約 3.6 ms → 2.9 ms，GB 約快 13%，WASM 檔小 5%。
+- **兩份核心**：`npm run wasm:build` 把同一份程式編成一般版（`nes_wasm_bg.wasm`）和用向量指令算聲音濾波的快速版（`nes_wasm_simd_bg.wasm`），`load-core.ts` 在開啟時依裝置挑一份，舊裝置照樣能用一般版。兩份的畫面、聲音與存檔逐位元相同，由 `tests/core-builds.test.ts` 保證。
+- **FC 畫面**：一個畫面將近九萬個點，先分出只要計時或只要輸出像素的點，不必每一點都把所有時機檢查一遍。連同快速版，FC 每幀再少約四成（多款遊戲平均 5.1 ms → 3.1 ms），結果與原本的做法逐點比對過。
 
 ### Worker 的評估
 
 目前**不把自製核心搬到 Web Worker**：
 
 - 一般 CPU 下，所有核心都只用掉不到三成的幀預算，沒有長幀也沒有斷音。
-- 只有 FC、SFC 在降速 4 倍時掉幀。
+- 降速 4 倍時也都能維持 60 fps；最吃力的 SFC 約用掉七到八成的預算。
 - 搬遷需要改寫輸入、畫面傳遞（OffscreenCanvas）、音訊、同步存檔與自動存檔、倒帶，以及每幀讀取核心記憶體的中文化圖層，風險高。
 
 下一步是用效能面板在實機手機收集數據。若 FC、SFC 的模擬 fps 低於 60，或斷音持續增加，再把 Worker 遷移當成獨立專案進行。
@@ -297,6 +325,7 @@ N64 用 Mupen64Plus 自己的 SDL 音訊。EmulatorJS 在 iframe 內出聲。
 | `npx tsc --noEmit -p .` | 型別檢查 |
 | `npm run test:ci` | Vitest 前端測試 |
 | `npm run test:rust` | Rust 核心單元測試（含 FIR 逐位元比對） |
+| `npm run test:browser` | 開真的瀏覽器檢查按鈕位置、舊存檔、返回鍵、大廳與分享連結；選項見[開發指南](DEVELOPMENT.md#瀏覽器檢查) |
 | `npm run build` | 重建 WASM、型別檢查、產生正式版 |
 | `npm run docs:pdf` | 把使用手冊與本說明書匯出成 PDF（`docs/pdf/`，需要本機 Chrome） |
 
@@ -311,7 +340,9 @@ N64 用 Mupen64Plus 自己的 SDL 音訊。EmulatorJS 在 iframe 內出聲。
 
 ### 部署
 
-推送到 `main` 後，GitHub Actions 會安裝 Rust 與 wasm-pack，依序執行 Rust 測試、前端測試與 `npm run build`，確認 `dist` 小於 1 GiB 後部署到 GitHub Pages。
+推送到 `main` 後，GitHub Actions 會安裝 Rust 與 wasm-pack，依序執行 Rust 測試、前端測試與 `npm run build`，確認 `dist` 小於 1 GiB，再用瀏覽器檢查要上線的這一份；全部通過才會部署到 GitHub Pages。
+
+另有一個工作每週把公開網站上的每一款遊戲都開一次（`.github/workflows/check-all-games.yml`），有遊戲開不起來就會失敗並列出是哪幾款。
 
 ---
 

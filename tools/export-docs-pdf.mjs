@@ -12,6 +12,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const docsDir = join(root, 'docs');
 const outDir = join(docsDir, 'pdf');
 
+/** PDF 常被單獨傳給別人，連到其他文件要用網路上打得開的位址，不能是這台電腦的路徑。 */
+const ONLINE_DOCS = 'https://github.com/yosi067/h5-NES_TS/blob/main/docs/';
+
 const DOCUMENTS = [
   {
     source: 'USER_MANUAL.md',
@@ -55,8 +58,7 @@ function renderMarkdown(markdown) {
         return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
       },
       link({ href, title, tokens }) {
-        // 兩份文件互相引用時，改成連到對應的 PDF。
-        const target = DOCUMENTS.reduce((value, doc) => value.replace(doc.source, doc.output), href);
+        const target = href.startsWith('#') ? href : new URL(href, ONLINE_DOCS).href;
         const titleAttr = title ? ` title="${title}"` : '';
         return `<a href="${target}"${titleAttr}>${this.parser.parseInline(tokens)}</a>`;
       },
@@ -87,7 +89,7 @@ function leadParagraphs(markdown) {
 }
 
 function buildHtml(doc, markdown, today) {
-  const lead = new Marked({ gfm: true }).parse(leadParagraphs(markdown));
+  const lead = renderMarkdown(leadParagraphs(markdown));
   const body = renderMarkdown(stripLeadingTitle(markdown));
   return `<!doctype html>
 <html lang="zh-Hant">
@@ -193,7 +195,8 @@ function buildHtml(doc, markdown, today) {
 
 async function main() {
   mkdirSync(outDir, { recursive: true });
-  const today = new Date().toISOString().slice(0, 10);
+  // 用電腦當地的日期；瑞典的寫法剛好是 2026-12-26 這種格式。
+  const today = new Date().toLocaleDateString('sv-SE');
   const browser = await chromium.launch(process.env.CHROME_PATH
     ? { executablePath: process.env.CHROME_PATH }
     : { channel: 'chrome' });

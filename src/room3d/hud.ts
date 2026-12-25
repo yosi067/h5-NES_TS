@@ -73,6 +73,7 @@ export interface HudActions {
   cycleView(): void;
   menu(): void;
   leaveGame(): void;
+  cancelLoad(): void;
 }
 
 const icon = (path: string) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
@@ -151,6 +152,7 @@ export class Hud {
   private festiveButton!: HTMLButtonElement;
   private readonly musicParts = {} as Record<'title' | 'detail' | 'toggle' | 'mute', HTMLElement> & { volume: HTMLInputElement; ambience: HTMLInputElement };
   private favoriteButton!: HTMLButtonElement;
+  private readonly cancel: HTMLButtonElement;
   private hintTimer = 0;
   private playTimer = 0;
   private searchReturn: HTMLElement | null = null;
@@ -176,6 +178,8 @@ export class Hud {
     for (const node of [this.resume, this.keys, this.card, this.searchPanel, this.tag, this.play, this.title, this.moods, this.music, this.sorts, this.daily, this.dailyButton, this.offer, this.souvenir]) node.hidden = true;
     this.souvenir.type = 'button';
     this.root.append(this.title, this.tools, this.tag, this.hint, this.keys, this.stations, this.deck, this.dock, this.offer, this.sorts, this.moods, this.music, this.daily, this.souvenir, this.card, this.searchPanel, this.play, this.status);
+    this.cancel = this.button(this.root, 'r3-btn r3-cancel', '', '取消', () => this.actions.cancelLoad());
+    this.cancel.hidden = true;
     // 點面板以外的地方就收起來。
     this.root.ownerDocument.addEventListener('pointerdown', this.onOutside, true);
   }
@@ -582,8 +586,12 @@ export class Hud {
     if (link) this.button(this.title, 'r3-btn r3-link', '', link.text, link.run);
   }
 
+  /** 讀取卡帶時可以反悔；換到別的模式就自己收起來。 */
+  offerCancel(on: boolean): void { this.cancel.hidden = !on; }
+
   setMode(mode: 'room' | 'shelf' | 'spot' | 'card' | 'busy' | 'play'): void {
     this.root.dataset.mode = mode;
+    this.offerCancel(false);
     this.play.hidden = mode !== 'play';
     this.dock.hidden = mode !== 'room' && mode !== 'shelf';
     this.places.hidden = mode !== 'room' && mode !== 'spot';

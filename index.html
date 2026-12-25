@@ -58,6 +58,7 @@
       <div class="game-loading-progress" id="game-loading-progress" role="progressbar" aria-label="遊戲讀取進度" hidden>
         <div class="game-loading-progress-bar" id="game-loading-progress-bar"></div>
       </div>
+      <button class="app-dialog-button game-loading-cancel is-off" id="game-loading-cancel" type="button" disabled>取消</button>
     </div>
   </div>
 
@@ -70,14 +71,6 @@
         <button class="app-dialog-button app-dialog-button-primary" id="app-dialog-confirm" type="button">是</button>
       </div>
     </div>
-  </div>
-
-  <div class="ios-install-hint" id="ios-install-hint" role="status" hidden>
-    <div class="ios-install-hint-copy">
-      <strong>想要隱藏 Safari 網址列？</strong>
-      <span>請點分享，再選「加入主畫面」開啟 H5-EMU。</span>
-    </div>
-    <button class="ios-install-hint-close" id="ios-install-hint-close" type="button" aria-label="關閉提示">×</button>
   </div>
 
   <!-- ROM 選擇器 (初始顯示) -->
@@ -115,8 +108,13 @@
           </span>
           <span class="crt-caption" aria-hidden="true"><span class="crt-caption-dot"></span>ON AIR<span class="crt-caption-text">點擊電視，立即開玩</span></span>
         </button>
-        <div class="cover-ticker" aria-hidden="true">
-          <div class="cover-ticker-track">
+        <!-- 載入遊戲清單後改成「本期特集」的入口（src/lobby/lobby-view.ts），高度不變。 -->
+        <div class="cover-ticker" id="cover-ticker">
+          <button class="cover-feature" id="cover-feature" type="button" hidden>
+            <span class="cover-feature-tag">本期特集</span>
+            <span class="cover-feature-go" aria-hidden="true">›</span>
+          </button>
+          <div class="cover-ticker-track" id="cover-ticker-track" aria-hidden="true">
             <span>FAMICOM</span><span>GAME BOY</span><span>SUPER FAMICOM</span><span>ARCADE</span><span>GAME GEAR</span><span>MEGA DRIVE</span><span>NINTENDO 64</span>
             <span>FAMICOM</span><span>GAME BOY</span><span>SUPER FAMICOM</span><span>ARCADE</span><span>GAME GEAR</span><span>MEGA DRIVE</span><span>NINTENDO 64</span>
           </div>
@@ -136,11 +134,12 @@
             <span id="rom-browser-issue">VOL.01</span>
           </div>
           <div class="rom-browser-title" id="rom-browser-title">遊戲列表</div>
-          <div class="rom-feature-label">專題</div>
+          <div class="rom-feature-label" id="rom-browser-label">專題</div>
           <div class="rom-feature-summary" id="rom-browser-summary">本月精選作品</div>
         </div>
         <div class="rom-feature-art" aria-hidden="true">
           <img id="rom-browser-art" alt="">
+          <span class="rom-feature-covers" id="rom-browser-covers" hidden></span>
         </div>
       </div>
 
@@ -156,6 +155,15 @@
           <span class="upload-label-compact">選擇 ROM 檔案</span>
         </label>
         <input type="file" id="rom-file-input" accept=".nes,.gb,.gbc,.gg,.sms,.md,.gen,.smd,.smc,.sfc,.fig,.z64,.n64,.v64,.zip" style="display: none;">
+      </div>
+
+      <!-- iPhone 才顯示：排在首頁最後面，不浮在任何按鈕上。 -->
+      <div class="ios-install-hint" id="ios-install-hint" role="status" hidden>
+        <div class="ios-install-hint-copy">
+          <strong>想要隱藏 Safari 網址列？</strong>
+          <span>點分享，選「加入主畫面」，以後從主畫面打開就沒有網址列。</span>
+        </div>
+        <button class="ios-install-hint-close" id="ios-install-hint-close" type="button" aria-label="關閉提示">×</button>
       </div>
       <button class="rom-scroll-top" id="rom-scroll-top" type="button" aria-label="回到遊戲列表最上方" title="回到最上方" hidden>↑</button>
     </div>

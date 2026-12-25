@@ -141,7 +141,7 @@
 | 路徑 | 行為 |
 | --- | --- |
 | 快速欄位 | 16 個獨立欄位（0–15），完整硬體深拷貝（CPU、PPU、APU、匯流排、mapper／卡帶、手把、時鐘、DMC DMA）的同核心暫存 token；走 `exportSaveStateForSlot()`，覆寫一欄只替換該欄。診斷用 `exportSaveState()` 另保留最近 16 次。返回選單、重建核心或重新整理後失效 |
-| 儲存／讀取按鈕 | 完整硬體快照 `NES-SAVE-1`（版本前綴 + Base64／bincode，含 ROM SHA-256）。key 為 `emu_savestate_nes_<ROM名稱>_<slot>`，主寫 `localStorage`，失敗才改 IndexedDB；重新整理後同 ROM 仍可讀 |
+| 儲存／讀取按鈕 | 完整硬體快照 `NES-SAVE-1`（版本前綴 + Base64／bincode，含 ROM SHA-256）。key 為 `emu_savestate_nes_<ROM名稱>_<slot>`，主寫 IndexedDB，失敗才改 `localStorage`（舊的 `localStorage` 存檔照樣讀得到）；重新整理後同 ROM 仍可讀 |
 | 匯出檔 | 文字形式 `.nes-save` 容器（非 NESW v1、非 JSON），只能匯入相同 ROM 身分與相容格式 |
 
 - 讀取檢查格式、大小、硬體資料範圍與 ROM 雜湊；未知、舊格式、過期或不同 ROM 會整體拒絕，不修改執行狀態。成功後清空未播放音訊並更新畫面。

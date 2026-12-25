@@ -9,6 +9,27 @@ import { nextAnimationFrameOrTimeout } from '../app/async';
 let gameLoadingSequence = 0;
 
 
+export function isGameLoading(): boolean {
+  const overlay = document.getElementById('game-loading-overlay');
+  return overlay !== null && !overlay.hidden;
+}
+
+
+/** 還在下載或解壓縮時才給取消；按鈕的位置一直留著，卡片才不會忽大忽小。 */
+export function showLoadCancel(on: boolean): void {
+  const button = document.getElementById('game-loading-cancel') as HTMLButtonElement | null;
+  if (!button) return;
+  button.disabled = !on;
+  button.classList.toggle('is-off', !on);
+}
+
+
+export function canCancelLoad(): boolean {
+  const button = document.getElementById('game-loading-cancel') as HTMLButtonElement | null;
+  return button !== null && !button.disabled;
+}
+
+
 export function cancelPendingGameLoad(): void {
   gameLoadingSequence++;
   runtime.gameLoadAbortController?.abort();
@@ -83,6 +104,17 @@ export function hideGameLoading(sequence: number): void {
 }
 
 
+const MEGABYTE = 1024 * 1024;
+
+/** 大一點的遊戲寫出下載了多少；小的一下就好，數字只會閃過去。 */
+export function downloadStatus(received: number, total: number): string {
+  const percentage = Math.min(100, Math.round(received / total * 100));
+  if (total < MEGABYTE || received > total) return `正在下載遊戲檔案… ${percentage}%`;
+  const digits = total < 10 * MEGABYTE ? 1 : 0;
+  return `已下載 ${(received / MEGABYTE).toFixed(digits)} / ${(total / MEGABYTE).toFixed(digits)} MB（${percentage}%）`;
+}
+
+
 export async function readResponseWithProgress(response: Response, sequence: number): Promise<ArrayBuffer> {
   const totalBytes = Number(response.headers.get('Content-Length'));
   if (!response.body || !Number.isFinite(totalBytes) || totalBytes <= 0) {
@@ -104,8 +136,7 @@ export async function readResponseWithProgress(response: Response, sequence: num
     }
     bytes.set(value, receivedBytes);
     receivedBytes += value.length;
-    const percentage = receivedBytes / totalBytes * 100;
-    updateGameLoadingProgress(sequence, percentage, `正在下載遊戲檔案… ${Math.min(100, Math.round(percentage))}%`);
+    updateGameLoadingProgress(sequence, receivedBytes / totalBytes * 100, downloadStatus(receivedBytes, totalBytes));
   }
 
   if (receivedBytes === bytes.byteLength) return bytes.buffer;

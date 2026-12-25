@@ -8,6 +8,7 @@ import { mountToolsPanel, type ToolsApi, type ToolsPanel } from './tools-panel';
 export interface MobileTools {
   refresh(): void;
   close(): void;
+  isOpen(): boolean;
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {
@@ -165,5 +166,5 @@ export function mountMobileTools(api: MobileToolsApi): MobileTools {
     }
   });
 
-  return { refresh: () => { if (open) panel.refresh(); }, close: hide };
+  return { refresh: () => { if (open) panel.refresh(); }, close: hide, isOpen: () => open };
 }

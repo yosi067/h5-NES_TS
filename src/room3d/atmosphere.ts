@@ -1,4 +1,5 @@
 /** 天氣與節日：照日期決定，純計算。使用者可以自己指定天氣，也可以不掛節日布置。 */
+import { lunar } from '../app/lunar';
 import type { Mood } from './lighting';
 import type { Weather } from './skyline';
 
@@ -25,17 +26,6 @@ export function parseAtmosphere(raw: string | null): Atmosphere {
     festive: saved.festive !== false,
     ambience: Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0.5,
   };
-}
-
-/** 農曆的月與日；瀏覽器沒有農曆就回傳 null。 */
-export function lunar(date: Date): { month: number; day: number } | null {
-  try {
-    const format = new Intl.DateTimeFormat('en-u-ca-chinese', { month: 'numeric', day: 'numeric' });
-    if (format.resolvedOptions().calendar !== 'chinese') return null;
-    const parts = format.formatToParts(date), read = (type: string) => parseInt(parts.find((part) => part.type === type)?.value ?? '', 10);
-    const month = read('month'), day = read('day');
-    return month && day ? { month, day } : null;
-  } catch { return null; }
 }
 
 /** 十二月到元旦是聖誕，十月是萬聖節，臘月二十到元宵是過年。 */

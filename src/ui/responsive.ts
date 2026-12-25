@@ -3,6 +3,7 @@
  */
 import { computePortraitFit, isInAppBrowser, shouldUseDesktopUi } from './browser-env';
 import { runtime } from '../app/runtime';
+import { getSafeStorage } from '../app/storage';
 
 export function isIOSDevice(): boolean {
   return /iPad|iPhone|iPod/i.test(navigator.userAgent)
@@ -19,9 +20,14 @@ function isStandaloneDisplayMode(): boolean {
 }
 
 
+const HINT_KEY = 'h5emu.ios-install-hint.v1';
+
+const isHintClosed = (): boolean => getSafeStorage()?.getItem(HINT_KEY) === 'closed';
+
+
 export function updateIOSInstallHint(): void {
   const hint = document.getElementById('ios-install-hint');
-  if (!hint || hint.dataset.dismissed === 'true') return;
+  if (!hint || hint.dataset.dismissed === 'true' || isHintClosed()) return;
 
   const isIOSBrowser = isIOSDevice() && !isStandaloneDisplayMode() && !isInAppBrowser(navigator.userAgent);
   const isLobbyVisible = runtime.romSelector ? getComputedStyle(runtime.romSelector).display !== 'none' : false;
@@ -104,6 +110,11 @@ export function setupIOSInstallHint(): void {
     if (!hint) return;
     hint.dataset.dismissed = 'true';
     hint.hidden = true;
+    try {
+      getSafeStorage()?.setItem(HINT_KEY, 'closed');
+    } catch {
+      // 空間滿了：這次先收起來，下次開網頁再問一次。
+    }
   });
 }
 

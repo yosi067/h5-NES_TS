@@ -14,10 +14,11 @@ flowchart LR
   AUTO --> AD
   SRAM --> AD
 
-  AD -- "FC" --> K1["NES-SAVE-1: 持久存檔<br/>localStorage → 額度不足改 IndexedDB"]
-  AD -- "GB・GG・SFC・街機" --> K2["localStorage<br/>emu_savestate_核心_ROM_欄位"]
-  AD -- "EmulatorJS" --> K3["IndexedDB<br/>（舊 localStorage 自動搬移）"]
+  AD -- "FC" --> K1["NES-SAVE-1: 持久存檔<br/>IndexedDB 優先<br/>舊的 localStorage 照讀"]
+  AD -- "GB・GG・SFC・街機" --> K2["emu_savestate_核心_<br/>ROM_欄位<br/>IndexedDB 優先<br/>舊的 localStorage 照讀"]
+  AD -- "EmulatorJS" --> K3["IndexedDB<br/>舊的 localStorage 自動搬移"]
   AD -- "N64" --> K4["只有遊戲內建存檔<br/>Mupen64Plus 自己寫入"]
   AUTO --> K5["IndexedDB<br/>同一個 key 的 auto 欄位"]
   SRAM --> K6["localStorage<br/>emu_sram_ROM名稱"]
+  K6 -- "快滿時" --> K8["saves/local-space.ts<br/>把舊的即時存檔<br/>搬到 IndexedDB"]
   BK --> K7["一個 JSON 檔<br/>所有存檔・最愛"]
