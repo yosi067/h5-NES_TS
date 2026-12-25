@@ -19,6 +19,7 @@ import { startLobbyCrtPreview, stopLobbyCrtPreview } from '../lobby/crt-preview'
 import { renderMachineSelector, romCatalog } from '../lobby/lobby-view';
 import { autosaveNow, hideResumeBanner } from '../saves/autosave';
 import { saveSram } from '../saves/sram';
+import { gameHold } from './auto-pause';
 import { endGameSession } from './game-session';
 import { touchControls } from '../ui/controller-layout';
 import { showAppAlert, showAppConfirm } from '../ui/dialogs';
@@ -52,7 +53,7 @@ export async function loadRomFromServer(filename: string): Promise<void> {
     loadingSequence = await showGameLoading(rom.name, '正在下載遊戲檔案…');
     // 使用 Vite 的 BASE_URL 確保在 GitHub Pages 等子目錄部署時路徑正確
     const baseUrl = import.meta.env.BASE_URL;
-    const response = await fetch(getRomAssetUrl(baseUrl, filename), { signal: loadController.signal });
+    const response = await fetch(getRomAssetUrl(baseUrl, filename, rom.rev), { signal: loadController.signal });
     if (!response.ok) {
       throw new Error(`無法載入 ROM: ${filename}`);
     }
@@ -230,7 +231,11 @@ export async function showRomSelector(): Promise<void> {
 
 
 export async function confirmReturnToMachineMenu(): Promise<void> {
-  if (await showAppConfirm('是否返回遊戲主機選單')) {
-    await showRomSelector();
+  // 還在考慮的時候遊戲先停著，選「否」就接著玩。
+  const letGo = gameHold.hold();
+  try {
+    if (await showAppConfirm('是否返回遊戲主機選單')) await showRomSelector();
+  } finally {
+    letGo();
   }
 }

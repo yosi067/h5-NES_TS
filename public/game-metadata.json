@@ -628,8 +628,8 @@
       "descriptionSource": "editorial",
       "descriptionStatus": "editorial-verified",
       "cover": "assets/covers/cover-5c0c01cc155d.jpg",
-      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Nekketsu%20Kakutou%20Densetsu%20(Japan).png",
-      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Nekketsu%20Kakutou%20Densetsu%20(Japan).png",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Nekketsu%20Kakutou%20Densetsu%20(Japan)%5Bp%5D.png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Nekketsu%20Kakutou%20Densetsu%20(Japan)%5Bp%5D.png",
       "coverConfidence": "high",
       "descriptionReferences": [
         "https://ja.wikipedia.org/wiki/熱血格闘伝説"
@@ -669,8 +669,8 @@
       "descriptionSource": "editorial",
       "descriptionStatus": "editorial-verified",
       "cover": "assets/covers/cover-6f15bc7cd7b4.jpg",
-      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Nekketsu!%20Street%20Basket%20-%20Ganbare%20Dunk%20Heroes%20(Japan).png",
-      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Nekketsu!%20Street%20Basket%20-%20Ganbare%20Dunk%20Heroes%20(Japan).png",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Nekketsu!%20Street%20Basket%20-%20Ganbare%20Dunk%20Heroes%20(Japan)%5Btr%20en%5D%5Bv0.50%5D.png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Nekketsu!%20Street%20Basket%20-%20Ganbare%20Dunk%20Heroes%20(Japan)%5Btr%20en%5D%5Bv0.50%5D.png",
       "coverConfidence": "high",
       "descriptionReferences": [
         "https://ja.wikipedia.org/wiki/くにおくんシリーズ",
@@ -746,8 +746,8 @@
     },
     "忍者龍劍傳.zip": {
       "cover": "assets/covers/cover-599991c7e970.jpg",
-      "coverSource": "https://zh.wikipedia.org/wiki/%E5%BF%8D%E8%80%85%E9%BE%8D%E5%8A%8D%E5%82%B3#File%3A%25E5%25BF%258D%25E8%2580%2585%25E9%25BE%2599%25E5%2589%2591%25E4%25BC%25A0.png",
-      "coverImageSource": "https://upload.wikimedia.org/wikipedia/zh/thumb/d/d4/%E5%BF%8D%E8%80%85%E9%BE%99%E5%89%91%E4%BC%A0.png/250px-%E5%BF%8D%E8%80%85%E9%BE%99%E5%89%91%E4%BC%A0.png?utm_source=zh.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Ninja%20Ryukenden%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Ninja%20Ryukenden%20(Japan).png",
       "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%BF%8D%E8%80%85%E9%BE%8D%E5%8A%8D%E5%82%B3%20%E9%81%8A%E6%88%B2%20%E5%B0%81%E9%9D%A2",
       "coverStatus": "candidate-box-art",
       "coverConfidence": "high",
@@ -766,8 +766,8 @@
     },
     "忍者龍劍傳2.zip": {
       "cover": "assets/covers/cover-92095fd269a7.jpg",
-      "coverSource": "https://zh.wikipedia.org/wiki/%E5%BF%8D%E8%80%85%E9%BE%8D%E5%8A%8D%E5%82%B32#File%3ANinja_Gaiden_2.jpg",
-      "coverImageSource": "https://upload.wikimedia.org/wikipedia/zh/thumb/0/03/Ninja_Gaiden_2.jpg/250px-Ninja_Gaiden_2.jpg?utm_source=zh.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Ninja%20Ryukenden%20II%20-%20Ankoku%20no%20Jashin%20Ken%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Ninja%20Ryukenden%20II%20-%20Ankoku%20no%20Jashin%20Ken%20(Japan).png",
       "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%BF%8D%E8%80%85%E9%BE%8D%E5%8A%8D%E5%82%B3%202%20%E6%9A%97%E9%BB%91%E9%82%AA%E7%A5%9E%E5%8A%8D%20%E9%81%8A%E6%88%B2%20%E5%B0%81%E9%9D%A2",
       "coverStatus": "candidate-box-art",
       "coverConfidence": "high",
@@ -786,8 +786,8 @@
     },
     "忍者龍劍傳3.zip": {
       "cover": "assets/covers/cover-eea895421119.jpg",
-      "coverSource": "https://zh.wikipedia.org/wiki/%E5%BF%8D%E8%80%85%E9%BE%8D%E5%8A%8D%E5%82%B33#File%3ANinja_Gaiden_3_Cover.jpg",
-      "coverImageSource": "https://upload.wikimedia.org/wikipedia/zh/thumb/5/51/Ninja_Gaiden_3_Cover.jpg/250px-Ninja_Gaiden_3_Cover.jpg?utm_source=zh.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Ninja%20Ryukenden%20III%20-%20Yomi%20no%20Hakobune%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Ninja%20Ryukenden%20III%20-%20Yomi%20no%20Hakobune%20(Japan).png",
       "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%BF%8D%E8%80%85%E9%BE%8D%E5%8A%8D%E5%82%B3%203%20%E9%BB%83%E6%B3%89%E6%96%B9%E8%88%B9%20%E9%81%8A%E6%88%B2%20%E5%B0%81%E9%9D%A2",
       "coverStatus": "candidate-box-art",
       "coverConfidence": "high",
@@ -1483,15 +1483,15 @@
       }
     },
     "貓之迷宮(貓咪小鎮).zip": {
-      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E5%B0%8F%E7%B2%BE%E9%9D%88%E9%BC%A0%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
+      "coverSearchUrl": "https://www.google.com/search?tbm=isch&q=%E8%B2%93%E5%92%AA%E5%B0%8F%E9%8E%AE%E9%81%8A%E6%88%B2%E5%8D%A1%E5%B8%B6%2B%E5%B0%81%E9%9D%A2",
       "coverStatus": "candidate-box-art",
       "verified": false,
       "description": "化身貓媽媽在棋盤般的街道穿梭，閃過野狗、車輛和打開的人孔蓋，把迷路的小貓帶回家；吃到魚還能短暫無敵。",
       "descriptionSource": "editorial",
       "descriptionStatus": "editorial-verified",
       "cover": "assets/covers/cover-2f2969e3f203.jpg",
-      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Onyanko%20Town%20(Japan).png",
-      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Onyanko%20Town%20(Japan).png",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Onyanko%20Town%20(Japan)%5Bp%5D.png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Onyanko%20Town%20(Japan)%5Bp%5D.png",
       "coverConfidence": "high",
       "descriptionReferences": [
         "https://www.hardcoregaming101.net/onyanko-town/",
@@ -1789,8 +1789,8 @@
       "coverStatus": "candidate-box-art",
       "verified": false,
       "cover": "assets/covers/cover-769ccf601a52.jpg",
-      "coverSource": "https://en.wikipedia.org/wiki/1942%20(video%20game)#File%3A1942_arcade_flyer.png",
-      "coverImageSource": "https://upload.wikimedia.org/wikipedia/en/5/52/1942_arcade_flyer.png?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail_unscaled",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/1942%20(Japan)%5Bp%5D.png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/1942%20(Japan)%5Bp%5D.png",
       "coverConfidence": "high",
       "description": "駕駛 P-38 飛越太平洋戰場，按鍵翻筋斗閃過彈幕，撿 POW 強化火力，擊落敵方大型轟炸機。",
       "descriptionSource": "editorial",
@@ -1812,8 +1812,8 @@
       "descriptionSource": "editorial",
       "descriptionStatus": "editorial-verified",
       "cover": "assets/covers/cover-3e75a669c871.jpg",
-      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Zippy%20Race%20(Japan).png",
-      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Zippy%20Race%20(Japan).png",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Zippy%20Race%20(1985-07-18)(Irem)(JP)%5Bb%5D.png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Zippy%20Race%20(1985-07-18)(Irem)(JP)%5Bb%5D.png",
       "coverConfidence": "high",
       "descriptionReferences": [
         "https://en.wikipedia.org/wiki/MotoRace_USA",
@@ -4240,8 +4240,8 @@
         "yearSource": "https://en.wikipedia.org/wiki/Ninja_Hattori-kun_(video_game)"
       },
       "cover": "assets/covers/cover-c678291edc1c.jpg",
-      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Ninja%20Hattori-kun%20-%20Ninja%20wa%20Syugyou%20de%20Gozaru%20no%20Maki%20(Japan).png",
-      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Ninja%20Hattori-kun%20-%20Ninja%20wa%20Syugyou%20de%20Gozaru%20no%20Maki%20(Japan).png",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Ninja%20Hattori%20Kun%20-%20Ninja%20ha%20Syugyou%20de%20Gozaru%20(Japan).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Ninja%20Hattori%20Kun%20-%20Ninja%20ha%20Syugyou%20de%20Gozaru%20(Japan).png",
       "coverStatus": "candidate-box-art",
       "coverConfidence": "high",
       "verified": false
@@ -4620,8 +4620,8 @@
         "yearSource": "https://ja.wikipedia.org/wiki/鳥人戦隊ジェットマン"
       },
       "cover": "assets/covers/cover-14d50567c421.jpg",
-      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Choujin%20Sentai%20-%20Jetman%20(Japan).png",
-      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Choujin%20Sentai%20-%20Jetman%20(Japan).png",
+      "coverSource": "https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/blob/master/Named_Boxarts/Choujin%20Sentai%20-%20Jetman%20(Japan)%20(En).png",
+      "coverImageSource": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Choujin%20Sentai%20-%20Jetman%20(Japan)%20(En).png",
       "coverStatus": "candidate-box-art",
       "coverConfidence": "high",
       "verified": false

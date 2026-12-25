@@ -7,6 +7,7 @@
  */
 import { getPublicAssetUrl } from '../app/assets';
 import { NES_OVERSCAN_BOTTOM, NES_OVERSCAN_TOP } from '../backends/native/native-render';
+import { getRomCatalogEntry } from '../catalog/machines';
 import { getRomAssetUrl } from '../rom-assets';
 
 export interface Channel { id: string; file: string }
@@ -133,7 +134,7 @@ export class DemoPlayer {
         } else this.show(reply.pixels, reply.spent);
       });
       try {
-        send({ kind: 'load', id, rom: absolute(getRomAssetUrl(import.meta.env.BASE_URL, channel.file)), state: absolute(getPublicAssetUrl(`${FOLDER}${channel.id}.zip`)), overscan: [NES_OVERSCAN_TOP, NES_OVERSCAN_BOTTOM] });
+        send({ kind: 'load', id, rom: absolute(getRomAssetUrl(import.meta.env.BASE_URL, channel.file, getRomCatalogEntry(channel.file).rev)), state: absolute(getPublicAssetUrl(`${FOLDER}${channel.id}.zip`)), overscan: [NES_OVERSCAN_TOP, NES_OVERSCAN_BOTTOM] });
       } catch (error) {
         // 沒有背景執行緒可用：停在靜止的畫面。
         console.warn('[3D 電視] 不能播示範:', error);

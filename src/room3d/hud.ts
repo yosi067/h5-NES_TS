@@ -4,6 +4,7 @@
 import { pageAssetUrl } from './asset-url';
 import type { SystemKey } from '../app/types';
 import { escapeHtml } from '../ui/html';
+import { dailyHtml, type DailyView } from './daily-panel';
 
 export interface ConsoleItem { system: SystemKey; label: string; count: number }
 export interface MoodItem { label: string; swatch: [string, string] }
@@ -13,7 +14,8 @@ export type Place = 'sofa' | 'desk' | 'vending' | 'gacha' | 'corner' | 'cat' | '
 type Stop = Exclude<Place, 'cat' | 'tv' | 'arcade'>;
 /** 走過去之後，下方會有自己的選項列的地方。 */
 const OFFERS: Array<Place | null> = ['vending', 'gacha', 'corner', 'tv', 'arcade'];
-export interface Choice { text: string; primary?: boolean; disabled?: boolean; run(): void }
+/** 有 icon 的是附帶的小工具，和主要的選項分開放；直拿的手機上只留圖示。 */
+export interface Choice { text: string; icon?: 'save' | 'share'; primary?: boolean; disabled?: boolean; run(): void }
 
 /** 展示列的主機圖（由 tools/room3d 從 3D 模型拍下），一張圖橫向排列。 */
 const SHOTS: SystemKey[] = ['nes', 'gb', 'snes', 'arcade', 'gg', 'genesis', 'n64'];
@@ -48,6 +50,10 @@ export interface HudActions {
   pickWeather(index: number): void;
   toggleFestive(): void;
   pickSort(index: number): void;
+  /** 每日小挑戰：去做這一題、換一題、面板打開了。 */
+  dailyGo(): void;
+  dailySwap(): void;
+  dailyOpened(): void;
   openPlace(place: Place): void;
   resume(): void;
   music(action: 'toggle' | 'next' | 'previous' | 'mute'): void;
@@ -78,6 +84,10 @@ const ICONS = {
   corner: icon('<rect x="3.500" y="4" width="17" height="16" rx="1.500"/><path d="M3.500 12.500h17M7 12.500V9.500h3v3M14.500 20v-3.500h3V20M13 12.500l2-4 2 4"/>'),
   magazine: icon('<path d="M4 5h7v14H4zM13 5h7v14h-7z"/>'),
   file: icon('<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>'),
+  save: icon('<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>'),
+  daily: icon('<rect x="4" y="5" width="16" height="15.500" rx="2"/><path d="M4 10h16M8.500 2.500v4M15.500 2.500v4M12 12.800l.9 1.800 2 .3-1.450 1.400.350 2-1.800-.95-1.800.95.350-2-1.450-1.400 2-.3z"/>'),
+  done: icon('<rect x="4" y="5" width="16" height="15.500" rx="2"/><path d="M4 10h16M8.500 2.500v4M15.500 2.500v4M8.500 15l2.500 2.500 4.500-4.500"/>'),
+  share: icon('<path d="M12 14.500V3M8 6.500L12 3l4 3.500M8 10H5.500v10.500h13V10H16"/>'),
   handheld: icon('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><rect x="8.5" y="5" width="7" height="6"/><path d="M9 15.5h3M10.5 14v3M15 15.5h.01"/>'),
   view: icon('<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>'),
   menu: icon('<path d="M4 7h16M4 12h16M4 17h16"/>'),
@@ -119,6 +129,8 @@ export class Hud {
   private readonly moodRow = make('div', 'r3-mood-row');
   private readonly weatherRow = make('div', 'r3-weather');
   private readonly sorts = make('div', 'r3-panel r3-sorts');
+  private readonly daily = make('section', 'r3-panel r3-daily');
+  private dailyButton!: HTMLButtonElement;
   private readonly music = make('section', 'r3-panel r3-music');
   private readonly offer = make('section', 'r3-panel r3-offer');
   private readonly tools = make('div', 'r3-tools');
@@ -152,6 +164,7 @@ export class Hud {
     this.card.setAttribute('aria-label', '遊戲資訊');
     this.status.setAttribute('role', 'status');
     this.status.className = 'r3-status r3-sr';
+    this.buildDaily();
     this.buildTools();
     this.buildMusic();
     for (const [place, label] of PLACES) this.button(this.places, 'r3-btn r3-place', ICONS[place], label, () => this.actions.openPlace(place)).dataset.place = place;
@@ -160,9 +173,9 @@ export class Hud {
     this.deck.append(this.resume, this.places);
     this.buildPlay();
     this.buildSearch();
-    for (const node of [this.resume, this.keys, this.card, this.searchPanel, this.tag, this.play, this.title, this.moods, this.music, this.sorts, this.offer, this.souvenir]) node.hidden = true;
+    for (const node of [this.resume, this.keys, this.card, this.searchPanel, this.tag, this.play, this.title, this.moods, this.music, this.sorts, this.daily, this.dailyButton, this.offer, this.souvenir]) node.hidden = true;
     this.souvenir.type = 'button';
-    this.root.append(this.title, this.tools, this.tag, this.hint, this.keys, this.stations, this.deck, this.dock, this.offer, this.sorts, this.moods, this.music, this.souvenir, this.card, this.searchPanel, this.play, this.status);
+    this.root.append(this.title, this.tools, this.tag, this.hint, this.keys, this.stations, this.deck, this.dock, this.offer, this.sorts, this.moods, this.music, this.daily, this.souvenir, this.card, this.searchPanel, this.play, this.status);
     // 點面板以外的地方就收起來。
     this.root.ownerDocument.addEventListener('pointerdown', this.onOutside, true);
   }
@@ -196,7 +209,7 @@ export class Hud {
   /** 目前畫面上可以選的按鈕；有面板打開時只在面板裡移動。 */
   private choices(): HTMLElement[] {
     const asked = this.offer.classList.contains('is-hand') ? [this.offer] : [];
-    const scope = [this.searchPanel, this.card, this.moods, this.music, this.sorts, ...asked].find((node) => !node.hidden && !node.classList.contains('is-docked')) ?? this.root;
+    const scope = [this.searchPanel, this.card, this.moods, this.music, this.sorts, this.daily, ...asked].find((node) => !node.hidden && !node.classList.contains('is-docked')) ?? this.root;
     return [...scope.querySelectorAll<HTMLButtonElement>('button')].filter((node) => node.offsetParent !== null && !node.disabled);
   }
 
@@ -272,7 +285,7 @@ export class Hud {
   }
 
   /** 浮動面板與叫出它的按鈕。 */
-  private get panels(): Array<[HTMLElement, HTMLButtonElement]> { return [[this.moods, this.moodButton], [this.music, this.musicButton], [this.sorts, this.sortButton]]; }
+  private get panels(): Array<[HTMLElement, HTMLButtonElement]> { return [[this.moods, this.moodButton], [this.music, this.musicButton], [this.sorts, this.sortButton], [this.daily, this.dailyButton]]; }
 
   private buildTools(): void {
     this.sortButton = this.button(this.tools, 'r3-btn is-shelf', ICONS.sort, '排列', () => this.togglePanel(this.sorts, this.sortButton));
@@ -344,6 +357,39 @@ export class Hud {
     const level = Math.round(value * 100), { ambience } = this.musicParts;
     ambience.value = String(level);
     ambience.style.setProperty('--level', `${level}%`);
+  }
+
+  // ===== 每日小挑戰 =====
+
+  private buildDaily(): void {
+    this.daily.setAttribute('aria-label', '今天的小挑戰');
+    this.dailyButton = this.button(this.root, 'r3-btn r3-daily-chip', '', '', () => { if (this.daily.hidden) this.openDaily(); else this.closePanel(this.daily, this.dailyButton); });
+    this.dailyButton.setAttribute('aria-expanded', 'false');
+  }
+
+  /** 左上角的按鈕和面板照著寫；null 代表架上沒有遊戲，不出題。 */
+  setDaily(view: DailyView | null): void {
+    const { daily, dailyButton: chip } = this;
+    chip.hidden = !view;
+    if (!view) { this.closePanel(daily, chip); return; }
+    const text = `今天的小挑戰：${view.goal}，${view.done ? '完成了' : view.note}`, inside = daily.contains(document.activeElement);
+    chip.classList.toggle('is-done', view.done);
+    chip.style.setProperty('--done', `${Math.round(view.ratio * 100)}%`);
+    chip.innerHTML = `${view.done ? ICONS.done : ICONS.daily}<span>今日挑戰</span>`;
+    chip.title = text;
+    chip.setAttribute('aria-label', text);
+    daily.innerHTML = dailyHtml(view);
+    const row = make('div', 'r3-daily-row');
+    if (view.go) this.button(row, 'r3-btn r3-primary', '', view.go, () => this.actions.dailyGo());
+    if (view.swap) this.button(row, 'r3-btn', '', '換一題', () => this.actions.dailySwap());
+    if (row.childElementCount) daily.append(row);
+    if (inside) daily.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  openDaily(): void {
+    if (this.dailyButton.hidden || !this.daily.hidden) return;
+    this.togglePanel(this.daily, this.dailyButton);
+    this.actions.dailyOpened();
   }
 
   // ===== 天氣、節日與卡帶排列 =====
@@ -433,10 +479,11 @@ export class Hud {
     this.offer.classList.toggle('is-hand', hand);
     this.hideHint();
     this.offer.replaceChildren(make('div', 'r3-offer-copy', `<b>${escapeHtml(title)}</b><small>${escapeHtml(detail)}</small>`));
-    const row = make('div', 'r3-offer-row');
-    for (const choice of choices) this.button(row, `r3-btn${choice.primary ? ' r3-primary' : ''}`, '', choice.text, choice.run).disabled = Boolean(choice.disabled);
-    this.offer.append(row);
-    const buttons = [...row.querySelectorAll('button')], open = buttons.filter((node) => !node.disabled);
+    const row = make('div', 'r3-offer-row'), tools = make('div', 'r3-offer-tools');
+    for (const choice of choices) this.button(choice.icon ? tools : row, `r3-btn${choice.primary ? ' r3-primary' : ''}`, choice.icon ? ICONS[choice.icon] : '', choice.text, choice.run).disabled = Boolean(choice.disabled);
+    this.offer.classList.toggle('has-tools', tools.childElementCount > 0);
+    this.offer.append(row, ...(tools.childElementCount ? [tools] : []));
+    const buttons = [...this.offer.querySelectorAll('button')], open = buttons.filter((node) => !node.disabled);
     const first = hand && (kept >= 0 || this.usingPad) ? open.find((node) => node.classList.contains('r3-primary')) ?? open[0] : null;
     (buttons[kept] ?? first)?.focus({ preventScroll: true });
     this.announce(`${title}，${detail}`);
@@ -617,7 +664,7 @@ export class Hud {
     const half = this.tag.offsetWidth / 2 + 8, tall = this.tag.offsetHeight, at = Math.min(Math.max(x, half), this.root.clientWidth - half), { left, top } = this.root.getBoundingClientRect();
     const under = (node: HTMLElement) => { const r = node.getBoundingClientRect(); return !node.hidden && at + half > r.left - left && at - half < r.right - left ? r.bottom - top + 6 : 0; };
     // 不蓋到上方的按鈕與標題；剛好在紀念卡片後面時先不顯示。
-    const down = Math.max(y, 48, under(this.tools) + tall, under(this.title) + tall);
+    const down = Math.max(y, 48, under(this.tools) + tall, under(this.title) + tall, under(this.dailyButton) + tall);
     this.tag.style.visibility = down - tall < under(this.souvenir) ? 'hidden' : '';
     this.tag.style.transform = `translate(${Math.round(at)}px, ${Math.round(down)}px) translate(-50%, -100%)`;
   }
@@ -637,6 +684,12 @@ export class Hud {
   insets(): { top: number; bottom: number } {
     const box = this.root.getBoundingClientRect(), item = this.dock.querySelector('.r3-console')?.getBoundingClientRect();
     return { top: this.tools.getBoundingClientRect().bottom - box.top + 6, bottom: item?.height ? box.bottom - item.top + 4 : 0 };
+  }
+
+  /** 站在某個地方時，上方按鈕和下方地點列各佔掉幾個像素。 */
+  edges(): { top: number; bottom: number } {
+    const box = this.root.getBoundingClientRect(), tools = this.tools.getBoundingClientRect(), deck = this.deck.getBoundingClientRect();
+    return { top: tools.height ? tools.bottom - box.top : 0, bottom: deck.height ? box.bottom - deck.top : 0 };
   }
 
   get searching(): boolean { return !this.searchPanel.hidden; }

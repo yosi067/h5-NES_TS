@@ -50,7 +50,7 @@ body #rom-selector .rom-selector-footer {
 }
 
 .rom-selector .rom-selector-content,
-body:not(.mobile-landscape-mode) .rom-selector .rom-selector-content {
+body:not(.lobby-compact) .rom-selector .rom-selector-content {
   width: min(1120px, 100%);
   max-width: 1120px;
   height: auto;
@@ -71,12 +71,12 @@ body:not(.mobile-landscape-mode) .rom-selector .rom-selector-content {
 }
 
 .rom-selector .rom-selector-content::before,
-body:not(.mobile-landscape-mode) .rom-selector .rom-selector-content::before {
+body:not(.lobby-compact) .rom-selector .rom-selector-content::before {
   display: none;
 }
 
 .rom-selector .rom-selector-header,
-body:not(.mobile-landscape-mode) .rom-selector .rom-selector-header {
+body:not(.lobby-compact) .rom-selector .rom-selector-header {
   min-height: 0;
   margin: 0 0 18px;
   padding: 8px 12px 13px;
@@ -101,7 +101,7 @@ body:not(.mobile-landscape-mode) .rom-selector .rom-selector-header {
 }
 
 .rom-selector .rom-selector-header .brand-name,
-body:not(.mobile-landscape-mode) .rom-selector .rom-selector-header .brand-name {
+body:not(.lobby-compact) .rom-selector .rom-selector-header .brand-name {
   margin-top: 5px;
   font-family: Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif;
   font-size: clamp(56px, 9vw, 112px);
@@ -131,7 +131,7 @@ body:not(.mobile-landscape-mode) .rom-selector .rom-selector-header .brand-name 
 }
 
 .rom-selector .rom-selector-header h2,
-body:not(.mobile-landscape-mode) .rom-selector .rom-selector-header h2 {
+body:not(.lobby-compact) .rom-selector .rom-selector-header h2 {
   width: auto;
   margin: 9px 0 0;
   border: 0;
@@ -145,7 +145,7 @@ body:not(.mobile-landscape-mode) .rom-selector .rom-selector-header h2 {
 }
 
 .rom-selector .selector-subtitle,
-body:not(.mobile-landscape-mode) .rom-selector .selector-subtitle {
+body:not(.lobby-compact) .rom-selector .selector-subtitle {
   display: block;
   width: auto;
   margin-top: 5px;
@@ -170,7 +170,7 @@ body:not(.mobile-landscape-mode) .rom-selector .selector-subtitle {
 }
 
 .rom-selector .machine-grid,
-body:not(.mobile-landscape-mode) .rom-selector .machine-grid {
+body:not(.lobby-compact) .rom-selector .machine-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 20px;
   padding: 0 5px 16px;
@@ -179,13 +179,13 @@ body:not(.mobile-landscape-mode) .rom-selector .machine-grid {
 }
 
 .rom-selector .machine-card-shell,
-body:not(.mobile-landscape-mode) .rom-selector .machine-card-shell {
+body:not(.lobby-compact) .rom-selector .machine-card-shell {
   min-height: 236px;
   padding: 0;
 }
 
 .rom-selector .machine-card,
-body:not(.mobile-landscape-mode) .rom-selector .machine-card {
+body:not(.lobby-compact) .rom-selector .machine-card {
   width: 100%;
   min-height: 236px;
   padding: 12px 13px 10px;
@@ -221,8 +221,8 @@ body:not(.mobile-landscape-mode) .rom-selector .machine-card {
 
 .rom-selector .machine-card:hover,
 .rom-selector .machine-card:focus-visible,
-body:not(.mobile-landscape-mode) .rom-selector .machine-card:hover,
-body:not(.mobile-landscape-mode) .rom-selector .machine-card:focus-visible {
+body:not(.lobby-compact) .rom-selector .machine-card:hover,
+body:not(.lobby-compact) .rom-selector .machine-card:focus-visible {
   transform: translateY(-3px) rotate(-0.15deg);
   filter: none;
   outline: 2px solid var(--mag-red);
@@ -254,7 +254,7 @@ body:not(.mobile-landscape-mode) .rom-selector .machine-card:focus-visible {
 }
 
 .rom-selector .machine-art,
-body:not(.mobile-landscape-mode) .rom-selector .machine-art {
+body:not(.lobby-compact) .rom-selector .machine-art {
   grid-area: art;
   align-self: stretch;
   width: 100%;
@@ -292,7 +292,7 @@ body:not(.mobile-landscape-mode) .rom-selector .machine-art {
 }
 
 .rom-selector .machine-title,
-body:not(.mobile-landscape-mode) .rom-selector .machine-title {
+body:not(.lobby-compact) .rom-selector .machine-title {
   display: block;
   padding: 0;
   font-family: Impact, Haettenschweiler, "Arial Narrow Bold", "Noto Sans TC", sans-serif;
@@ -305,7 +305,7 @@ body:not(.mobile-landscape-mode) .rom-selector .machine-title {
 }
 
 .rom-selector .machine-meta,
-body:not(.mobile-landscape-mode) .rom-selector .machine-meta,
+body:not(.lobby-compact) .rom-selector .machine-meta,
 body.android-device-mode .rom-selector .machine-meta {
   display: block;
   margin-top: 9px;
@@ -371,7 +371,7 @@ body.android-device-mode .rom-selector .machine-meta {
 }
 
 .rom-selector .upload-btn,
-body:not(.mobile-landscape-mode) .rom-selector .upload-btn {
+body:not(.lobby-compact) .rom-selector .upload-btn {
   width: auto;
   min-width: min(100%, 330px);
   padding: 11px 18px 10px 25px;
@@ -628,7 +628,7 @@ body:not(.mobile-landscape-mode) .rom-selector .upload-btn {
   }
 
   .rom-selector .rom-selector-content,
-  body:not(.mobile-landscape-mode) .rom-selector .rom-selector-content {
+  body:not(.lobby-compact) .rom-selector .rom-selector-content {
     min-height: calc(100vh - 16px);
     padding: 10px 8px 14px;
     background:
@@ -638,13 +638,13 @@ body:not(.mobile-landscape-mode) .rom-selector .upload-btn {
   }
 
   .rom-selector .rom-selector-header,
-  body:not(.mobile-landscape-mode) .rom-selector .rom-selector-header {
+  body:not(.lobby-compact) .rom-selector .rom-selector-header {
     margin-bottom: 12px;
     padding-inline: 7px;
   }
 
   .rom-selector .rom-selector-header .brand-name,
-  body:not(.mobile-landscape-mode) .rom-selector .rom-selector-header .brand-name {
+  body:not(.lobby-compact) .rom-selector .rom-selector-header .brand-name {
     padding-right: 66px;
     font-size: clamp(52px, 19vw, 78px);
   }
@@ -655,21 +655,21 @@ body:not(.mobile-landscape-mode) .rom-selector .upload-btn {
   }
 
   .rom-selector .machine-grid,
-  body:not(.mobile-landscape-mode) .rom-selector .machine-grid {
+  body:not(.lobby-compact) .rom-selector .machine-grid {
     grid-template-columns: 1fr;
     gap: 12px;
     padding-inline: 2px;
   }
 
   .rom-selector .machine-card-shell,
-  body:not(.mobile-landscape-mode) .rom-selector .machine-card-shell,
+  body:not(.lobby-compact) .rom-selector .machine-card-shell,
   .rom-selector .machine-card,
-  body:not(.mobile-landscape-mode) .rom-selector .machine-card {
+  body:not(.lobby-compact) .rom-selector .machine-card {
     min-height: 156px;
   }
 
   .rom-selector .machine-card,
-  body:not(.mobile-landscape-mode) .rom-selector .machine-card {
+  body:not(.lobby-compact) .rom-selector .machine-card {
     grid-template: "folio folio" auto "art copy" 1fr "footer footer" auto / 31% minmax(0, 1fr);
     padding: 8px;
     gap: 5px 9px;
@@ -680,17 +680,17 @@ body:not(.mobile-landscape-mode) .rom-selector .upload-btn {
   }
 
   .rom-selector .machine-art,
-  body:not(.mobile-landscape-mode) .rom-selector .machine-art {
+  body:not(.lobby-compact) .rom-selector .machine-art {
     min-height: 76px;
   }
 
   .rom-selector .machine-title,
-  body:not(.mobile-landscape-mode) .rom-selector .machine-title {
+  body:not(.lobby-compact) .rom-selector .machine-title {
     font-size: clamp(24px, 8vw, 32px);
   }
 
   .rom-selector .machine-meta,
-  body:not(.mobile-landscape-mode) .rom-selector .machine-meta {
+  body:not(.lobby-compact) .rom-selector .machine-meta {
     margin-top: 5px;
     padding-top: 5px;
     font-size: 11px;
@@ -707,7 +707,7 @@ body:not(.mobile-landscape-mode) .rom-selector .upload-btn {
   }
 
   .rom-selector .upload-btn,
-  body:not(.mobile-landscape-mode) .rom-selector .upload-btn {
+  body:not(.lobby-compact) .rom-selector .upload-btn {
     width: 100%;
     min-width: 0;
   }
@@ -789,17 +789,17 @@ body:not(.mobile-landscape-mode) .rom-selector .upload-btn {
 @media (max-width: 380px) {
   .cover-topline span:last-child,
   .rom-selector .selector-subtitle,
-  body:not(.mobile-landscape-mode) .rom-selector .selector-subtitle {
+  body:not(.lobby-compact) .rom-selector .selector-subtitle {
     display: none;
   }
 
   .rom-selector .machine-card,
-  body:not(.mobile-landscape-mode) .rom-selector .machine-card {
+  body:not(.lobby-compact) .rom-selector .machine-card {
     grid-template: "folio folio" auto "art copy" 1fr "footer footer" auto / 33% minmax(0, 1fr);
   }
 
   .rom-selector .machine-title,
-  body:not(.mobile-landscape-mode) .rom-selector .machine-title {
+  body:not(.lobby-compact) .rom-selector .machine-title {
     font-size: 25px;
   }
 
@@ -904,7 +904,7 @@ body.android-device-mode .rom-selector .upload-btn {
 }
 
 @media (orientation: landscape) and (max-height: 620px) {
-  body.mobile-landscape-mode .rom-selector .rom-selector-content {
+  body.lobby-compact .rom-selector .rom-selector-content {
     display: flex;
     width: 100%;
     height: calc(var(--app-height, 100dvh) - 8px);
@@ -914,7 +914,7 @@ body.android-device-mode .rom-selector .upload-btn {
     overflow: hidden;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-selector-header.lobby-cover-header {
+  body.lobby-compact .rom-selector .rom-selector-header.lobby-cover-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 122px;
     flex: 0 0 102px;
@@ -927,21 +927,21 @@ body.android-device-mode .rom-selector .upload-btn {
     border-bottom-width: 3px;
   }
 
-  body.mobile-landscape-mode .rom-selector .lobby-cover-copy {
+  body.lobby-compact .rom-selector .lobby-cover-copy {
     display: flex;
     min-width: 0;
     align-items: center;
   }
 
-  body.mobile-landscape-mode .rom-selector .lobby-cover-header .cover-topline,
-  body.mobile-landscape-mode .rom-selector .lobby-cover-header .cover-deck,
-  body.mobile-landscape-mode .rom-selector .lobby-cover-header h2,
-  body.mobile-landscape-mode .rom-selector .lobby-cover-header .selector-subtitle,
-  body.mobile-landscape-mode .rom-selector .lobby-cover-header .cover-issue {
+  body.lobby-compact .rom-selector .lobby-cover-header .cover-topline,
+  body.lobby-compact .rom-selector .lobby-cover-header .cover-deck,
+  body.lobby-compact .rom-selector .lobby-cover-header h2,
+  body.lobby-compact .rom-selector .lobby-cover-header .selector-subtitle,
+  body.lobby-compact .rom-selector .lobby-cover-header .cover-issue {
     display: none;
   }
 
-  body.mobile-landscape-mode .rom-selector .lobby-cover-header .brand-name {
+  body.lobby-compact .rom-selector .lobby-cover-header .brand-name {
     display: block;
     margin: 0;
     padding: 0;
@@ -950,40 +950,40 @@ body.android-device-mode .rom-selector .upload-btn {
     white-space: nowrap;
   }
 
-  body.mobile-landscape-mode .rom-selector .lobby-crt {
+  body.lobby-compact .rom-selector .lobby-crt {
     width: 122px;
     align-self: center;
   }
 
-  body.mobile-landscape-mode .rom-selector .crt-cabinet {
+  body.lobby-compact .rom-selector .crt-cabinet {
     padding: 4px 4px 10px;
     border-width: 2px;
     border-radius: 8px 8px 5px 5px;
     box-shadow: 0 4px 0 #343733, 0 6px 7px rgba(33,31,25,0.3), inset 0 0 0 1px #c7c5b3;
   }
 
-  body.mobile-landscape-mode .rom-selector .crt-bezel {
+  body.lobby-compact .rom-selector .crt-bezel {
     padding: 3px;
     border-width: 2px;
     border-radius: 6px;
   }
 
-  body.mobile-landscape-mode .rom-selector .crt-controls {
+  body.lobby-compact .rom-selector .crt-controls {
     right: 7px;
     bottom: 3px;
   }
 
-  body.mobile-landscape-mode .rom-selector .crt-speaker {
+  body.lobby-compact .rom-selector .crt-speaker {
     width: 22px;
     height: 3px;
   }
 
-  body.mobile-landscape-mode .rom-selector .crt-power-led {
+  body.lobby-compact .rom-selector .crt-power-led {
     width: 4px;
     height: 4px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-grid {
+  body.lobby-compact .rom-selector .machine-grid {
     flex: 1 1 auto;
     min-height: 0;
     grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
@@ -993,13 +993,13 @@ body.android-device-mode .rom-selector .upload-btn {
     overflow-y: auto;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-card-shell {
+  body.lobby-compact .rom-selector .machine-card-shell {
     min-height: 68px;
     height: 68px;
     padding: 0;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-card {
+  body.lobby-compact .rom-selector .machine-card {
     min-height: 68px;
     height: 68px;
     padding: 6px;
@@ -1011,13 +1011,13 @@ body.android-device-mode .rom-selector .upload-btn {
     box-shadow: 2px 3px 0 rgba(58, 45, 26, 0.52), inset 0 0 0 1px #f9d869;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-folio,
-  body.mobile-landscape-mode .rom-selector .machine-meta,
-  body.mobile-landscape-mode .rom-selector .machine-card-footer {
+  body.lobby-compact .rom-selector .machine-folio,
+  body.lobby-compact .rom-selector .machine-meta,
+  body.lobby-compact .rom-selector .machine-card-footer {
     display: none;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-art {
+  body.lobby-compact .rom-selector .machine-art {
     grid-row: 1;
     width: 44px;
     height: 44px;
@@ -1026,11 +1026,11 @@ body.android-device-mode .rom-selector .upload-btn {
     border: 0;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-art-img {
+  body.lobby-compact .rom-selector .machine-art-img {
     padding: 1px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-title {
+  body.lobby-compact .rom-selector .machine-title {
     display: -webkit-box;
     min-width: 0;
     align-self: center;
@@ -1043,13 +1043,13 @@ body.android-device-mode .rom-selector .upload-btn {
     -webkit-line-clamp: 2;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-selector-footer {
+  body.lobby-compact .rom-selector .rom-selector-footer {
     flex: 0 0 auto;
     margin: 5px 2px 0;
     padding: 6px 0 0;
   }
 
-  body.mobile-landscape-mode .rom-selector .upload-btn {
+  body.lobby-compact .rom-selector .upload-btn {
     width: auto;
     min-width: 0;
     max-width: 100%;
@@ -1059,21 +1059,21 @@ body.android-device-mode .rom-selector .upload-btn {
     white-space: nowrap;
   }
 
-  body.mobile-landscape-mode .rom-selector .upload-label-full {
+  body.lobby-compact .rom-selector .upload-label-full {
     display: none;
   }
 
-  body.mobile-landscape-mode .rom-selector .upload-label-compact {
+  body.lobby-compact .rom-selector .upload-label-compact {
     display: inline;
   }
 }
 
 @media (orientation: landscape) and (max-height: 620px) {
-  body.mobile-landscape-mode .rom-selector .rom-selector-content {
+  body.lobby-compact .rom-selector .rom-selector-content {
     flex-direction: column;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-selector-header.lobby-cover-header {
+  body.lobby-compact .rom-selector .rom-selector-header.lobby-cover-header {
     grid-template-columns: minmax(0, 1fr) 104px;
     flex: 0 0 88px;
     min-height: 88px;
@@ -1081,20 +1081,20 @@ body.android-device-mode .rom-selector .upload-btn {
     padding: 6px 8px;
   }
 
-  body.mobile-landscape-mode .rom-selector .lobby-cover-copy {
+  body.lobby-compact .rom-selector .lobby-cover-copy {
     grid-column: 1;
     align-items: center;
   }
 
-  body.mobile-landscape-mode .rom-selector .lobby-cover-header .brand-name {
+  body.lobby-compact .rom-selector .lobby-cover-header .brand-name {
     font-size: clamp(26px, 4.7vw, 38px);
   }
 
-  body.mobile-landscape-mode .rom-selector .lobby-crt {
+  body.lobby-compact .rom-selector .lobby-crt {
     width: 104px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-grid {
+  body.lobby-compact .rom-selector .machine-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-auto-rows: 84px;
     align-content: start;
@@ -1102,12 +1102,12 @@ body.android-device-mode .rom-selector .upload-btn {
     padding: 2px 2px 6px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-card-shell {
+  body.lobby-compact .rom-selector .machine-card-shell {
     min-height: 84px;
     height: 84px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-card {
+  body.lobby-compact .rom-selector .machine-card {
     min-height: 84px;
     height: 84px;
     grid-template-columns: 54px minmax(0, 1fr);
@@ -1116,16 +1116,16 @@ body.android-device-mode .rom-selector .upload-btn {
     padding: 6px 8px 6px 6px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-art {
+  body.lobby-compact .rom-selector .machine-art {
     width: 54px;
     height: 54px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-copy {
+  body.lobby-compact .rom-selector .machine-copy {
     min-width: 0;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-title {
+  body.lobby-compact .rom-selector .machine-title {
     display: -webkit-box;
     min-width: 0;
     max-height: 2.3em;
@@ -1138,7 +1138,7 @@ body.android-device-mode .rom-selector .upload-btn {
     -webkit-line-clamp: 2;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-browser-header.is-visible {
+  body.lobby-compact .rom-selector .rom-browser-header.is-visible {
     display: grid !important;
     grid-template-columns: auto minmax(0, 1fr) 86px;
     grid-template-areas: "back copy art";
@@ -1149,7 +1149,7 @@ body.android-device-mode .rom-selector .upload-btn {
     padding: 6px 8px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-back-btn {
+  body.lobby-compact .rom-selector .rom-back-btn {
     grid-area: back;
     align-self: center;
     margin: 0 8px 0 0;
@@ -1157,7 +1157,7 @@ body.android-device-mode .rom-selector .upload-btn {
     font-size: 11px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-feature-copy {
+  body.lobby-compact .rom-selector .rom-feature-copy {
     grid-area: copy;
     display: flex;
     min-width: 0;
@@ -1167,11 +1167,11 @@ body.android-device-mode .rom-selector .upload-btn {
     text-align: left;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-feature-folio {
+  body.lobby-compact .rom-selector .rom-feature-folio {
     display: none;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-browser-title {
+  body.lobby-compact .rom-selector .rom-browser-title {
     min-width: 0;
     margin: 0;
     overflow: hidden;
@@ -1181,7 +1181,7 @@ body.android-device-mode .rom-selector .upload-btn {
     white-space: nowrap;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-feature-label {
+  body.lobby-compact .rom-selector .rom-feature-label {
     align-self: flex-start;
     margin-top: 4px;
     padding: 2px 8px;
@@ -1189,7 +1189,7 @@ body.android-device-mode .rom-selector .upload-btn {
     line-height: 1.1;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-feature-summary {
+  body.lobby-compact .rom-selector .rom-feature-summary {
     margin-top: 4px;
     overflow: hidden;
     font-size: 11px;
@@ -1198,7 +1198,7 @@ body.android-device-mode .rom-selector .upload-btn {
     white-space: nowrap;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-feature-art {
+  body.lobby-compact .rom-selector .rom-feature-art {
     grid-area: art;
     width: 78px;
     height: 68px;
@@ -1208,12 +1208,12 @@ body.android-device-mode .rom-selector .upload-btn {
     border: 0;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-feature-art img {
+  body.lobby-compact .rom-selector .rom-feature-art img {
     width: 76px;
     height: 64px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-list {
+  body.lobby-compact .rom-selector .rom-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-content: start;
     flex: 1 1 auto;
@@ -1225,7 +1225,7 @@ body.android-device-mode .rom-selector .upload-btn {
     overflow-y: auto;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-item {
+  body.lobby-compact .rom-selector .rom-item {
     min-height: 92px;
     height: 92px;
     margin: 0;
@@ -1234,120 +1234,120 @@ body.android-device-mode .rom-selector .upload-btn {
     gap: 4px 8px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-item-number {
+  body.lobby-compact .rom-selector .rom-item-number {
     align-self: center;
     padding-bottom: 0;
     border-bottom: 0;
     font-size: 10px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-name {
+  body.lobby-compact .rom-selector .rom-name {
     min-height: 0;
     font-size: clamp(14px, 2.3vw, 20px);
     line-height: 1.1;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-item-meta > span {
+  body.lobby-compact .rom-selector .rom-item-meta > span {
     padding: 4px 5px;
     font-size: 9px;
     line-height: 1.1;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-item-meta small {
+  body.lobby-compact .rom-selector .rom-item-meta small {
     margin-bottom: 2px;
     font-size: 7px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-arrow {
+  body.lobby-compact .rom-selector .rom-arrow {
     align-self: center;
     padding: 4px 7px;
     font-size: 10px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-selector-footer {
+  body.lobby-compact .rom-selector .rom-selector-footer {
     margin-top: 5px;
   }
 }
 
 @media (orientation: landscape) and (max-height: 620px) and (max-width: 720px) {
-  body.mobile-landscape-mode .rom-selector .rom-selector-header.lobby-cover-header {
+  body.lobby-compact .rom-selector .rom-selector-header.lobby-cover-header {
     grid-template-columns: minmax(0, 1fr) 96px;
     flex-basis: 78px;
     min-height: 78px;
     height: 78px;
   }
 
-  body.mobile-landscape-mode .rom-selector .lobby-crt {
+  body.lobby-compact .rom-selector .lobby-crt {
     width: 96px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-grid {
+  body.lobby-compact .rom-selector .machine-grid {
     grid-auto-rows: 74px;
     gap: 6px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-card-shell,
-  body.mobile-landscape-mode .rom-selector .machine-card {
+  body.lobby-compact .rom-selector .machine-card-shell,
+  body.lobby-compact .rom-selector .machine-card {
     min-height: 74px;
     height: 74px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-card {
+  body.lobby-compact .rom-selector .machine-card {
     grid-template-columns: 48px minmax(0, 1fr);
     gap: 0 7px;
     padding: 5px 6px 5px 5px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-art {
+  body.lobby-compact .rom-selector .machine-art {
     width: 48px;
     height: 48px;
   }
 
-  body.mobile-landscape-mode .rom-selector .machine-title {
+  body.lobby-compact .rom-selector .machine-title {
     font-size: 12px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-browser-header.is-visible {
+  body.lobby-compact .rom-selector .rom-browser-header.is-visible {
     grid-template-columns: auto minmax(0, 1fr) 76px;
     flex-basis: 76px;
     min-height: 76px;
     height: 76px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-feature-art {
+  body.lobby-compact .rom-selector .rom-feature-art {
     width: 68px;
     height: 60px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-feature-art img {
+  body.lobby-compact .rom-selector .rom-feature-art img {
     width: 66px;
     height: 56px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-browser-title {
+  body.lobby-compact .rom-selector .rom-browser-title {
     font-size: 18px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-feature-summary {
+  body.lobby-compact .rom-selector .rom-feature-summary {
     font-size: 10px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-item {
+  body.lobby-compact .rom-selector .rom-item {
     min-height: 84px;
     height: 84px;
     padding: 6px 7px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-name {
+  body.lobby-compact .rom-selector .rom-name {
     font-size: 14px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-item-meta > span {
+  body.lobby-compact .rom-selector .rom-item-meta > span {
     padding-inline: 4px;
     font-size: 8px;
   }
 
-  body.mobile-landscape-mode .rom-selector .rom-item-meta small {
+  body.lobby-compact .rom-selector .rom-item-meta small {
     font-size: 6.5px;
   }
 }
@@ -1512,8 +1512,8 @@ body.android-device-mode .rom-selector .upload-btn {
 }
 
 #rom-selector .rom-selector-content,
-#rom-selector body:not(.mobile-landscape-mode) .rom-selector-content,
-body:not(.mobile-landscape-mode) #rom-selector .rom-selector-content {
+#rom-selector body:not(.lobby-compact) .rom-selector-content,
+body:not(.lobby-compact) #rom-selector .rom-selector-content {
   width: min(1180px, 100%);
   max-width: 1180px;
   min-height: calc(100vh - clamp(36px, 6vw, 68px));
@@ -1530,7 +1530,7 @@ body:not(.mobile-landscape-mode) #rom-selector .rom-selector-content {
 }
 
 #rom-selector .rom-selector-header,
-body:not(.mobile-landscape-mode) #rom-selector .rom-selector-header {
+body:not(.lobby-compact) #rom-selector .rom-selector-header {
   min-height: 0;
   margin: 0 0 30px;
   padding: 0 0 20px;
@@ -1551,7 +1551,7 @@ body:not(.mobile-landscape-mode) #rom-selector .rom-selector-header {
 }
 
 #rom-selector .rom-selector-header .brand-name,
-body:not(.mobile-landscape-mode) #rom-selector .rom-selector-header .brand-name {
+body:not(.lobby-compact) #rom-selector .rom-selector-header .brand-name {
   margin-top: 20px;
   color: var(--selector-ink);
   font-family: "Avenir Next", "PingFang TC", "Microsoft JhengHei", sans-serif;
@@ -1581,7 +1581,7 @@ body:not(.mobile-landscape-mode) #rom-selector .rom-selector-header .brand-name 
 }
 
 #rom-selector .rom-selector-header h2,
-body:not(.mobile-landscape-mode) #rom-selector .rom-selector-header h2 {
+body:not(.lobby-compact) #rom-selector .rom-selector-header h2 {
   margin: 12px 0 0;
   color: var(--selector-ink);
   font-size: clamp(17px, 2vw, 23px);
@@ -1590,7 +1590,7 @@ body:not(.mobile-landscape-mode) #rom-selector .rom-selector-header h2 {
 }
 
 #rom-selector .selector-subtitle,
-body:not(.mobile-landscape-mode) #rom-selector .selector-subtitle {
+body:not(.lobby-compact) #rom-selector .selector-subtitle {
   margin-top: 8px;
   color: var(--selector-muted);
   font-size: 12px;
@@ -1613,7 +1613,7 @@ body:not(.mobile-landscape-mode) #rom-selector .selector-subtitle {
 }
 
 #rom-selector .machine-grid,
-body:not(.mobile-landscape-mode) #rom-selector .machine-grid {
+body:not(.lobby-compact) #rom-selector .machine-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   padding: 0 0 28px;
@@ -1621,13 +1621,13 @@ body:not(.mobile-landscape-mode) #rom-selector .machine-grid {
 }
 
 #rom-selector .machine-card-shell,
-body:not(.mobile-landscape-mode) #rom-selector .machine-card-shell {
+body:not(.lobby-compact) #rom-selector .machine-card-shell {
   min-height: 278px;
   padding: 0;
 }
 
 #rom-selector .machine-card,
-body:not(.mobile-landscape-mode) #rom-selector .machine-card {
+body:not(.lobby-compact) #rom-selector .machine-card {
   width: 100%;
   min-height: 278px;
   padding: 16px;
@@ -1648,8 +1648,8 @@ body:not(.mobile-landscape-mode) #rom-selector .machine-card {
 
 #rom-selector .machine-card:hover,
 #rom-selector .machine-card:focus-visible,
-body:not(.mobile-landscape-mode) #rom-selector .machine-card:hover,
-body:not(.mobile-landscape-mode) #rom-selector .machine-card:focus-visible {
+body:not(.lobby-compact) #rom-selector .machine-card:hover,
+body:not(.lobby-compact) #rom-selector .machine-card:focus-visible {
   transform: translateY(-2px);
   border-color: #b9c8bf;
   outline: 2px solid rgba(216, 60, 50, 0.22);
@@ -1681,7 +1681,7 @@ body:not(.mobile-landscape-mode) #rom-selector .machine-card:focus-visible {
 }
 
 #rom-selector .machine-art,
-body:not(.mobile-landscape-mode) #rom-selector .machine-art {
+body:not(.lobby-compact) #rom-selector .machine-art {
   grid-area: art;
   align-self: stretch;
   justify-self: stretch;
@@ -1715,7 +1715,7 @@ body:not(.mobile-landscape-mode) #rom-selector .machine-art {
 }
 
 #rom-selector .machine-title,
-body:not(.mobile-landscape-mode) #rom-selector .machine-title {
+body:not(.lobby-compact) #rom-selector .machine-title {
   display: block;
   padding: 0;
   color: var(--selector-ink);
@@ -1727,7 +1727,7 @@ body:not(.mobile-landscape-mode) #rom-selector .machine-title {
 }
 
 #rom-selector .machine-meta,
-body:not(.mobile-landscape-mode) #rom-selector .machine-meta,
+body:not(.lobby-compact) #rom-selector .machine-meta,
 body.android-device-mode #rom-selector .machine-meta {
   margin-top: 9px;
   padding: 9px 0 0;
@@ -1872,13 +1872,13 @@ body.android-device-mode #rom-selector .machine-meta {
   }
 
   #rom-selector .rom-selector-content,
-  body:not(.mobile-landscape-mode) #rom-selector .rom-selector-content {
+  body:not(.lobby-compact) #rom-selector .rom-selector-content {
     min-height: calc(100vh - 24px);
     padding: 18px 16px 22px;
   }
 
   #rom-selector .rom-selector-header,
-  body:not(.mobile-landscape-mode) #rom-selector .rom-selector-header {
+  body:not(.lobby-compact) #rom-selector .rom-selector-header {
     margin-bottom: 22px;
     padding-bottom: 16px;
   }
@@ -1898,7 +1898,7 @@ body.android-device-mode #rom-selector .machine-meta {
   }
 
   #rom-selector .rom-selector-header .brand-name,
-  body:not(.mobile-landscape-mode) #rom-selector .rom-selector-header .brand-name {
+  body:not(.lobby-compact) #rom-selector .rom-selector-header .brand-name {
     padding-right: 0;
     font-size: clamp(34px, 10vw, 42px);
     line-height: 0.95;
@@ -1911,38 +1911,38 @@ body.android-device-mode #rom-selector .machine-meta {
   }
 
   #rom-selector .machine-grid,
-  body:not(.mobile-landscape-mode) #rom-selector .machine-grid {
+  body:not(.lobby-compact) #rom-selector .machine-grid {
     grid-template-columns: 1fr;
     gap: 18px;
     padding-bottom: 24px;
   }
 
   #rom-selector .machine-card-shell,
-  body:not(.mobile-landscape-mode) #rom-selector .machine-card-shell,
+  body:not(.lobby-compact) #rom-selector .machine-card-shell,
   #rom-selector .machine-card,
-  body:not(.mobile-landscape-mode) #rom-selector .machine-card {
+  body:not(.lobby-compact) #rom-selector .machine-card {
     min-height: 260px;
   }
 
   #rom-selector .machine-card,
-  body:not(.mobile-landscape-mode) #rom-selector .machine-card {
+  body:not(.lobby-compact) #rom-selector .machine-card {
     padding: 16px;
     grid-template: "folio folio" auto "art copy" minmax(142px, 1fr) "footer footer" auto / 36% minmax(0, 1fr);
     gap: 12px;
   }
 
   #rom-selector .machine-art,
-  body:not(.mobile-landscape-mode) #rom-selector .machine-art {
+  body:not(.lobby-compact) #rom-selector .machine-art {
     min-height: 142px;
   }
 
   #rom-selector .machine-title,
-  body:not(.mobile-landscape-mode) #rom-selector .machine-title {
+  body:not(.lobby-compact) #rom-selector .machine-title {
     font-size: clamp(24px, 8vw, 31px);
   }
 
   #rom-selector .machine-meta,
-  body:not(.mobile-landscape-mode) #rom-selector .machine-meta {
+  body:not(.lobby-compact) #rom-selector .machine-meta {
     margin-top: 7px;
     font-size: 11px;
   }
@@ -1974,14 +1974,14 @@ body.android-device-mode #rom-selector .machine-meta {
 }
 
 @media (orientation: landscape) and (max-height: 620px) {
-  body.mobile-landscape-mode #rom-selector .rom-selector-content {
+  body.lobby-compact #rom-selector .rom-selector-content {
     width: 100%;
     height: calc(var(--app-height, 100dvh) - 24px);
     min-height: 0;
     padding: 14px;
   }
 
-  body.mobile-landscape-mode #rom-selector .rom-selector-header.lobby-cover-header {
+  body.lobby-compact #rom-selector .rom-selector-header.lobby-cover-header {
     flex-basis: 82px;
     min-height: 82px;
     height: 82px;
@@ -1990,7 +1990,7 @@ body.android-device-mode #rom-selector .machine-meta {
     border-bottom: 1px solid var(--selector-border);
   }
 
-  body.mobile-landscape-mode #rom-selector .machine-grid {
+  body.lobby-compact #rom-selector .machine-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-auto-rows: 112px;
       grid-auto-rows: max-content;
@@ -2003,37 +2003,37 @@ body.android-device-mode #rom-selector .machine-meta {
     -webkit-overflow-scrolling: touch;
   }
 
-  body.mobile-landscape-mode #rom-selector .machine-card-shell,
-  body.mobile-landscape-mode #rom-selector .machine-card {
+  body.lobby-compact #rom-selector .machine-card-shell,
+  body.lobby-compact #rom-selector .machine-card {
     min-height: 112px;
     height: 112px;
   }
 
-  body.mobile-landscape-mode #rom-selector .machine-card {
+  body.lobby-compact #rom-selector .machine-card {
     padding: 10px;
     grid-template: "art copy" minmax(0, 1fr) / 76px minmax(0, 1fr);
     gap: 10px;
     border-radius: 6px;
   }
 
-  body.mobile-landscape-mode #rom-selector .machine-folio,
-  body.mobile-landscape-mode #rom-selector .machine-meta,
-  body.mobile-landscape-mode #rom-selector .machine-card-footer {
+  body.lobby-compact #rom-selector .machine-folio,
+  body.lobby-compact #rom-selector .machine-meta,
+  body.lobby-compact #rom-selector .machine-card-footer {
     display: none;
   }
 
-  body.mobile-landscape-mode #rom-selector .machine-art {
+  body.lobby-compact #rom-selector .machine-art {
     width: 76px;
     height: 76px;
     min-height: 0;
     border: 0;
   }
 
-  body.mobile-landscape-mode #rom-selector .machine-art-img {
+  body.lobby-compact #rom-selector .machine-art-img {
     padding: 2px;
   }
 
-  body.mobile-landscape-mode #rom-selector .machine-title {
+  body.lobby-compact #rom-selector .machine-title {
     display: -webkit-box;
     align-self: center;
     min-width: 0;
@@ -2045,14 +2045,14 @@ body.android-device-mode #rom-selector .machine-meta {
     -webkit-line-clamp: 2;
   }
 
-  body.mobile-landscape-mode #rom-selector .rom-selector-footer {
+  body.lobby-compact #rom-selector .rom-selector-footer {
     margin-top: 10px;
     padding-top: 10px;
   }
 }
 
 @media (orientation: landscape) and (max-height: 620px) {
-  body.mobile-landscape-mode #rom-selector #rom-list {
+  body.lobby-compact #rom-selector #rom-list {
     grid-auto-rows: max-content;
     align-content: start;
   }

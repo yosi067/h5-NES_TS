@@ -6,7 +6,7 @@ import { runtime } from '../../app/runtime';
 import { syncAudioWorkletState } from '../../audio/audio-output';
 import { showToast } from '../../ui/dialogs';
 import type { EmulatorBackend } from '../types';
-import { n64Controls, startN64Game } from './n64-backend';
+import { n64Controls, setN64Frozen, startN64Game } from './n64-backend';
 
 export const n64Adapter: EmulatorBackend = {
   id: 'mupen64',
@@ -20,10 +20,10 @@ export const n64Adapter: EmulatorBackend = {
   resume() {
     runtime.isRunning = true;
     syncAudioWorkletState();
-    n64Controls?.resume();
+    setN64Frozen(false);
   },
   pause() {
-    void n64Controls?.pause().catch((error) => console.warn('[N64] 暫停失敗:', error));
+    setN64Frozen(true);
   },
   // 畫面由 Mupen64Plus 直接畫在 WebGL 畫布上。
   render() {},

@@ -154,6 +154,9 @@ export class FrameClock {
     try { this.view.cancelAnimationFrame(this.handle); } catch { /* iframe 已移除 */ }
   }
 
+  /** 不再使用：訊息通道開著的話，瀏覽器會一直留著它和它背後的整間房間。 */
+  dispose(): void { this.stop(); this.channel.port1.close(); }
+
   follow(view: Window): void {
     if (this.view === view) return;
     try { this.view.cancelAnimationFrame(this.handle); } catch { /* iframe 已移除 */ }

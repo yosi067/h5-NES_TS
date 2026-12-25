@@ -5,12 +5,15 @@
 import * as THREE from 'three';
 import type { RomInfo } from '../app/types';
 import { getRomDisplayName } from '../catalog/machines';
-import { fitDistance, type Pose } from './camera-rig';
-import { COINS_KEY, COIN_SECONDS, drawToy, earn, parsePurse, playedText, type Purse, TOYS, type ToyInfo } from './coins';
-import type { Hud } from './hud';
+import { isIOSDevice } from '../ui/responsive';
+import type { Pose } from './camera-rig';
+import { award, COINS_KEY, COIN_SECONDS, drawToy, earn, parsePurse, playedText, type Purse, TOYS, type ToyInfo } from './coins';
+import { cornerPose, type Space, splits } from './corner-view';
+import type { Choice, Hud } from './hud';
 import type { FigureModel } from './models';
-import { type CorkAnchor, PAPER, photoDate, PhotoWall } from './photo-wall';
-import { PhotoStore } from './photo-store';
+import { canSharePictures, pictureName, savePicture, sharePicture } from './photo-share';
+import { type CorkAnchor, PAPER, photoDate, PhotoWall, printPhoto } from './photo-wall';
+import { type Photo, PhotoStore } from './photo-store';
 import type { Session } from './play-diary';
 import type { RoomScene } from './room-scene';
 import { thump } from './room-pad';
@@ -35,9 +38,9 @@ export interface CornerHost {
   prepare(what: THREE.Object3D): Promise<void>;
   /** 目前這個地方的視角；鏡頭還在走的話，是要走到的位置。 */
   pose(): Pose;
-  /** 整個畫面有幾個像素高。 */
-  height(): number;
-  /** 視角換了（橫拿手機時看上半或下半），鏡頭移過去。 */
+  /** 整個畫面的大小，以及上下的按鈕各佔掉多少（像素）。 */
+  space(): Space;
+  /** 視角換了（矮的手機上看上半或下半），鏡頭移過去。 */
   look(): void;
   find(file: string): RomInfo | undefined;
   /** 從架上把這款拿來插進主機。 */
@@ -65,6 +68,8 @@ interface Held {
   size: THREE.Vector3;
   /** 剛從扭蛋裡拿到，還沒放進櫃子。 */
   fresh: boolean;
+  /** 照片帶得走的那一份。拿到手上就先印好：iPhone 只肯在按下按鈕的當下打開分享選單。 */
+  print?: Promise<File | null>;
   /** 在手上停好了；飛的途中由動畫控制。 */
   settled: boolean;
   rest: THREE.Vector3;
@@ -77,7 +82,7 @@ export class Corner {
   readonly purse: Purse;
   readonly photos = new PhotoStore();
   busy = false;
-  /** 橫拿的手機高度不夠，一次看一半：true 是下面的展示櫃，false 是上面的軟木板。 */
+  /** 手機高度不夠時一次看一半：true 是下面的展示櫃，false 是上面的軟木板。 */
   low = false;
   private readonly cabinet: ToyCabinet | null;
   private readonly wall: PhotoWall | null;
@@ -141,6 +146,9 @@ export class Corner {
     return { coins, picture: keep ? new Blob([picture!.bytes], { type: picture!.type }) : null };
   }
 
+  /** 每日小挑戰送的遊戲幣。 */
+  award(coins: number): void { award(this.purse, coins); this.save(); }
+
   /** 再玩幾分鐘就多一枚遊戲幣。 */
   get short(): number { return Math.ceil((COIN_SECONDS - this.purse.seconds) / 60); }
 
@@ -168,7 +176,7 @@ export class Corner {
   private hand(size: THREE.Vector3, photo: boolean): { rest: THREE.Vector3; scale: number; face: number } {
     const { position, target, fov, shift } = this.host.pose(), { aspect } = this.host.camera, tall = aspect < 1;
     const forward = target.clone().sub(position).normalize(), right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize(), up = new THREE.Vector3().crossVectors(right, forward);
-    const h = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * 2, w = h * aspect, screen = this.host.height(), short = screen < 480;
+    const h = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * 2, w = h * aspect, screen = this.host.space().h, short = screen < 480;
     const scale = Math.min(w * (tall ? photo ? 0.8 : 0.56 : 0.42) / size.x, h * (tall ? photo ? 0.5 : 0.34 : short ? 0.56 : photo ? 0.62 : 0.5) / size.y);
     // 中心放在畫面由上往下的這個位置；視角本身可能已經把畫面往上或往下移。
     const middle = tall ? 0.35 : short ? 0.475 : 0.42;
@@ -240,6 +248,7 @@ export class Corner {
       this.wall!.hide(index);
       sfx.pin();
       await this.lift(held, from, 0.7);
+      held.print = this.print(index);
     }
     if (this.held) this.offerHeld();
   }
@@ -319,9 +328,12 @@ export class Corner {
     hud.showOffer('收藏角', `玩具 ${purse.toys.length}／${TOYS.length}　照片 ${photos.list.length} 張　遊戲幣 ${purse.coins} 枚`, [...(this.halved ? [other] : []), { text: '去轉扭蛋', run: () => this.host.visitGacha() }], 'aside');
   }
 
-  private get halved(): boolean { return this.host.camera.aspect >= 1 && this.host.height() < 480; }
+  private get halved(): boolean { return splits(this.host.space()); }
 
-  /** 橫拿的手機：蹲下來看展示櫃，或站起來看軟木板。 */
+  /** 站在收藏角的視角。 */
+  view(): Pose { return cornerPose(this.host.space(), this.low); }
+
+  /** 矮的手機：蹲下來看展示櫃，或站起來看軟木板。 */
   private look(low: boolean): void {
     if (!this.halved || this.low === low || this.held) return;
     this.low = low;
@@ -335,7 +347,38 @@ export class Corner {
     hud.showOffer(secret ? '？？？' : '還沒收集到', secret ? '收集超過一半以後，可能會出現' : `遊戲幣 ${this.purse.coins} 枚，玩遊戲就會得到`, [{ text: '去轉扭蛋', primary: true, run: () => this.host.visitGacha() }], 'aside');
   }
 
-  private offerHeld(): void {
+  private async print(index: number): Promise<File | null> {
+    const { photo, title } = this.wall!.items[index] ?? {};
+    if (!photo) return null;
+    const picture = await printPhoto(photo, title).catch(() => null);
+    return picture && new File([picture], pictureName(this.titleOf(photo, title), photo.at), { type: picture.type });
+  }
+
+  private titleOf(photo: Photo, otherwise: string): string {
+    const rom = this.host.find(photo.file);
+    return rom ? getRomDisplayName(rom) : otherwise;
+  }
+
+  /** 把照片帶出收藏室：存成圖檔，或打開手機自己的分享選單。 */
+  private takeAway(): Choice[] {
+    const share = canSharePictures(), ios = isIOSDevice();
+    const send = async (way: 'save' | 'share'): Promise<void> => {
+      const { held } = this, file = await held?.print;
+      if (!held || this.held !== held) return;
+      if (!file) { this.offerHeld('這張照片印不出來，等一下再試試'); return; }
+      if (way === 'share' && await sharePicture(file)) return;
+      savePicture(file);
+      if (this.held === held) this.offerHeld('已經存到「下載」裡了');
+    };
+    // iPhone 的分享選單裡就有「儲存影像」，會直接放進相簿；另外下載的話反而只會存到「檔案」。
+    return [
+      ...(share && ios ? [] : [{ icon: 'save' as const, text: '存下來', run: () => { void send('save'); } }]),
+      ...(share ? [{ icon: 'share' as const, text: ios ? '存到相簿或分享' : '分享', run: () => { void send('share'); } }] : []),
+    ];
+  }
+
+  /** @param note 剛剛做了什麼；沒有的話寫日期和玩了多久 */
+  private offerHeld(note = ''): void {
     const { held, host: { hud } } = this;
     if (!held) return;
     if (held.kind === 'toy') {
@@ -348,10 +391,11 @@ export class Corner {
     }
     const { photo, title } = this.wall!.items[held.index], rom = photo && this.host.find(photo.file);
     if (!photo) return;
-    hud.showOffer(rom ? getRomDisplayName(rom) : title, `${photoDate(photo.at)}　玩了 ${playedText(photo.seconds)}`, [
+    hud.showOffer(this.titleOf(photo, title), note || `${photoDate(photo.at)}　玩了 ${playedText(photo.seconds)}`, [
       { text: '再玩一次', primary: true, disabled: !rom, run: () => { this.release(); this.host.play(photo.file); } },
       { text: '貼回去', run: () => { void this.putBack(); } },
       { text: '丟掉', run: () => hud.showOffer('要丟掉這張照片嗎？', '丟掉就找不回來了，遊戲和存檔不受影響', [{ text: '丟掉', run: () => { void this.tearOff(); } }, { text: '留著', primary: true, run: () => this.offerHeld() }], 'hand') },
+      ...this.takeAway(),
     ], 'hand');
   }
 
@@ -456,19 +500,4 @@ export class Corner {
     this.wall?.dispose();
     this.photos.close();
   }
-}
-
-/**
- * 收藏角的視角：軟木板和展示櫃都入鏡。房間前面沒有牆，所以畫面右緣停在牆的盡頭，寬螢幕上收藏角會偏右。
- * @param half 橫拿的手機高度不夠，一次只看其中一半
- */
-export function cornerPose(aspect: number, half: 'board' | 'cabinet' | null = null): Pose {
-  const wall = 5.72, end = 4.14, middle = 2.8;
-  if (aspect < 1) {
-    const fov = 44, distance = Math.min(4.6, fitDistance(1.62, 2.62, fov, aspect));
-    return { position: new THREE.Vector3(wall - distance, 1.32, middle), target: new THREE.Vector3(wall, 1.17, middle), fov };
-  }
-  const distance = 3.9, tall = half ? 1.62 : 2.62, z = middle + 0.15, y = half === 'board' ? 1.752 : half ? 0.42 : 1.24;
-  const side = Math.atan(tall / 2 / distance * aspect), turn = Math.max(Math.atan2(z - middle, distance), side - Math.atan2(end - z, distance));
-  return { position: new THREE.Vector3(wall - distance, y + 0.12, z), target: new THREE.Vector3(wall, y, z - Math.tan(turn) * distance), fov: THREE.MathUtils.radToDeg(Math.atan(tall / 2 / distance)) * 2 };
 }

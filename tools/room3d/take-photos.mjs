@@ -1,13 +1,15 @@
 /**
- * 拍下介面用的照片：展示列的主機圖與首頁入口的房間照。
+ * 拍下介面用的照片：展示列的主機圖、首頁入口的房間照、分享連結的預覽圖。
  *
- * 用法：先執行 npm run dev，再執行 node tools/room3d/take-photos.mjs [網址]
- * 模型或燈光改過之後重跑一次即可；輸出在 public/assets/room3d/。
+ * 用法：先執行 npm run dev，再執行 node tools/room3d/take-photos.mjs [網址] [consoles|banner|share]
+ * 模型或燈光改過之後重跑一次即可；沒有指定哪一張就全部重拍。輸出在 public/assets/room3d/ 與 public/assets/share.jpg。
  */
 import { existsSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
-const url = process.argv[2] ?? 'http://localhost:5173/';
+const url = process.argv[2] ?? 'http://localhost:5173/', only = process.argv[3];
+const want = (name) => !only || only === name;
 const out = new URL('../../public/assets/room3d/', import.meta.url);
 const chrome = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome'].find((path) => path && existsSync(path));
 const browser = await chromium.launch({ executablePath: chrome, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
@@ -17,13 +19,16 @@ await page.addInitScript((pass) => {
   if (pass) localStorage.setItem('h5emu.access.v1', pass);
   localStorage.setItem('h5emu.room3d-atmosphere.v1', '{"weather":"clear","festive":false}');
 }, process.env.H5EMU_ACCESS ?? '');
-await page.goto(`${url}?lobby=3d&quality=high`);
-await page.waitForFunction(() => window.room3d && document.body.classList.contains('room3d-live'), null, { timeout: 60000 });
-await page.waitForTimeout(3500);
+const enter = async () => {
+  await page.goto(`${url}?lobby=3d&quality=high`);
+  await page.waitForFunction(() => window.room3d && document.body.classList.contains('room3d-live'), null, { timeout: 60000 });
+  await page.waitForTimeout(4200);
+};
 
 const save = (name, data) => { writeFileSync(new URL(name, out), Buffer.from(data.split(',')[1], 'base64')); console.log(name, `${Math.round(data.length * 0.75 / 1024)} KB`); };
 
-save('consoles.webp', await page.evaluate(async () => {
+if (want('consoles')) await enter();
+if (want('consoles')) save('consoles.webp', await page.evaluate(async () => {
   const app = window.room3d, THREE = await import('/@id/three');
   const { room, renderer } = app;
   app.clock.stop();
@@ -99,19 +104,21 @@ save('consoles.webp', await page.evaluate(async () => {
 }));
 
 // 首頁入口的房間照：黃昏的整個房間。電腦版只看得到中間一條，所以窗外的城市、電視、卡帶牆和街機要排在同一個高度。
-await page.reload();
-await page.waitForFunction(() => window.room3d && document.body.classList.contains('room3d-live'), null, { timeout: 60000 });
-await page.waitForTimeout(4200);
-await page.evaluate(async () => {
-  const app = window.room3d, V = app.rig.to.position.constructor;
-  app.hud.root.style.display = 'none';
-  // changeMood 會等窗外的天空下載好才換。
-  await app.changeMood(1, true);
-  void app.rig.goTo({ position: new V(0.4, 1.62, 4.15), target: new V(0.45, 1.34, -3), fov: 66, shift: { x: 0, y: 0 } }, 0.01);
-});
-await page.waitForTimeout(3500);
-const png = await page.screenshot({ type: 'png' });
-save('banner.webp', await page.evaluate(async (data) => {
+const pose = async (position, target, fov) => {
+  await page.evaluate(async ([at, to, angle]) => {
+    const app = window.room3d, V = app.rig.to.position.constructor;
+    app.hud.root.style.display = 'none';
+    // changeMood 會等窗外的天空下載好才換。
+    await app.changeMood(1, true);
+    void app.rig.goTo({ position: new V(...at), target: new V(...to), fov: angle, shift: { x: 0, y: 0 } }, 0.01);
+  }, [position, target, fov]);
+  await page.waitForTimeout(3500);
+};
+if (want('banner')) {
+  await enter();
+  await pose([0.4, 1.62, 4.15], [0.45, 1.34, -3], 66);
+}
+if (want('banner')) save('banner.webp', await page.evaluate(async (data) => {
   const image = new Image();
   image.src = `data:image/png;base64,${data}`;
   await image.decode();
@@ -121,5 +128,22 @@ save('banner.webp', await page.evaluate(async (data) => {
   c.imageSmoothingQuality = 'high';
   c.drawImage(image, 0, 120, 1600, 693, 0, 0, 1200, 520);
   return canvas.toDataURL('image/webp', 0.8);
-}, png.toString('base64')));
+}, (await page.screenshot({ type: 'png' })).toString('base64')));
+
+// 分享連結的預覽圖：整個房間加上標題，字型借用大廳的。
+if (want('share')) {
+  await page.setViewportSize({ width: 1200, height: 630 });
+  await enter();
+  await pose([4.6, 1.8, 2.9], [-1.85, 1.08, -2.6], 44.5);
+  await page.evaluate(() => {
+    const font = (selector) => getComputedStyle(document.querySelector(selector)).fontFamily.replace(/"/g, "'"), title = document.createElement('div');
+    title.style.cssText = `position:fixed;inset:0;z-index:99999;color:#f4eddb;font-family:${font('.rom-selector')};background:linear-gradient(to top,rgba(10,6,5,.94) 0,rgba(10,6,5,.72) 22%,rgba(10,6,5,0) 48%)`;
+    title.innerHTML = `<div style="position:absolute;left:56px;bottom:44px"><div style="font:900 104px/.9 ${font('.brand-name')};letter-spacing:-1px"><span style="color:#e0402f">H5</span>-EMU</div><div style="font-size:31px;font-weight:700;margin-top:16px">從架上挑一片卡帶，插進主機就能玩</div></div>
+      <div style="position:absolute;right:56px;bottom:48px;font-size:21px;font-weight:700;line-height:1.5;text-align:right;opacity:.86">紅白機・超任・Mega Drive・N64<br>Game Boy・Game Gear・大型電玩</div>`;
+    document.body.append(title);
+  });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: fileURLToPath(new URL('../share.jpg', out)), type: 'jpeg', quality: 84 });
+  console.log('share.jpg');
+}
 await browser.close();

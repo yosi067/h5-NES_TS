@@ -1,7 +1,9 @@
 /**
  * 離開時自動存檔與「繼續上次進度」提示。
  */
+import { gamePicture } from '../features/game-picture';
 import { formatSaveTime, getSaveTime, recordSaveTime } from '../features/save-meta';
+import { keepPicture, savedPicture } from '../features/save-pictures';
 import { readBinaryState, writeBinaryState } from '../storage/binary-state-store';
 import { runtime } from '../app/runtime';
 import { getSafeStorage } from '../app/storage';
@@ -33,8 +35,14 @@ export function autosaveNow(): Promise<void> {
   const key = getAutoSaveKey();
   const data = captureAutoSave();
   if (!data || data.length === 0) return Promise.resolve();
+  // 畫面也要現在就拿：接下來遊戲可能馬上被收掉。
+  const picture = gamePicture();
   return writeBinaryState(key, data)
-    .then(() => recordSaveTime(getSafeStorage(), key))
+    .then(() => {
+      const at = Date.now();
+      recordSaveTime(getSafeStorage(), key, at);
+      void keepPicture(key, at, picture);
+    })
     .catch((error) => console.warn('[自動存檔] 寫入失敗:', error));
 }
 
@@ -75,14 +83,25 @@ export async function offerAutoSaveResume(): Promise<void> {
   } catch {
     exists = false;
   }
-  if (!exists || !runtime.gameSessionActive || getAutoSaveKey() !== key) return;
   const savedAt = getSaveTime(getSafeStorage(), key);
+  const picture = exists ? await savedPicture(key, savedAt) : null;
+  if (!exists || !runtime.gameSessionActive || getAutoSaveKey() !== key) return;
 
   const banner = document.createElement('div');
   banner.className = 'resume-banner';
   banner.setAttribute('role', 'status');
   const text = document.createElement('span');
   text.textContent = savedAt ? `上次玩到 ${formatSaveTime(savedAt)}` : '有上次的進度';
+  if (picture) {
+    // 有當時的畫面就放在最左邊，時間換到第二行，整條才不會變長。
+    banner.classList.add('has-picture');
+    const image = document.createElement('img');
+    image.src = picture;
+    image.alt = '';
+    image.draggable = false;
+    banner.append(image);
+    if (savedAt) text.replaceChildren('上次玩到', document.createElement('br'), formatSaveTime(savedAt));
+  }
   const resume = document.createElement('button');
   resume.type = 'button';
   resume.className = 'resume-banner-go';

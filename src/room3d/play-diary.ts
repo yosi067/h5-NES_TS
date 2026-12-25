@@ -24,8 +24,11 @@ export class PlayDiary {
   private file = '';
   private after: (() => void) | null = null;
 
-  /** @param onAway 頁面被切走時先交出目前的紀錄；手機上常常就這樣直接關掉了。 */
-  constructor(private readonly onAway: (session: Session) => void) { this.channel.port1.onmessage = () => { const { after } = this; this.after = null; after?.(); }; }
+  /**
+   * @param onAway 頁面被切走時先交出目前的紀錄；手機上常常就這樣直接關掉了。
+   * @param onBeat 玩的時候隔幾秒告訴一次：哪一款、這一段到目前玩了幾秒
+   */
+  constructor(private readonly onAway: (session: Session) => void, private readonly onBeat: (file: string, seconds: number) => void) { this.channel.port1.onmessage = () => { const { after } = this; this.after = null; after?.(); }; }
 
   get writing(): boolean { return this.beat !== 0; }
 
@@ -46,6 +49,9 @@ export class PlayDiary {
     return this.cut();
   }
 
+  /** 房間突然要收掉：只交出時間，照片來不及洗。 */
+  tally(): Session { return { file: this.file, seconds: this.timer.stop(performance.now()), picture: null }; }
+
   /** 到目前為止的紀錄；之後的時間重新算起。 */
   private async cut(): Promise<Session> {
     const seconds = this.timer.stop(performance.now()), { file } = this;
@@ -61,6 +67,10 @@ export class PlayDiary {
   /** 排在模擬器這一幀之後讀：WebGL 的畫布只有那一刻有內容，讀到空的就等下一幀再試。 */
   private look(tries = 4): void {
     if (document.hidden || !this.beat) return;
+    // 停著的時間不算在玩；畫面也沒有變，不用拍。
+    if (!runtime.isRunning) { this.timer.pause(performance.now()); return; }
+    this.timer.resume(performance.now());
+    if (tries === 4) this.onBeat(this.file, this.timer.read(performance.now()));
     const found = findEmulatorScreen();
     if (!found) return;
     this.after = () => {

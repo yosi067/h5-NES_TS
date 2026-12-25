@@ -4,6 +4,7 @@ import {
   SKINS,
   type FeatureSettingsStore,
 } from '../features/settings';
+import { mountSlotPicture, type SlotLook } from './slot-picture';
 
 /**
  * 精簡功能面板：只放「點一下就懂」的東西。
@@ -25,6 +26,8 @@ export interface ToolsApi {
     list: number[];
     label(slot: number): string;
     describe(slot: number): Promise<string>;
+    /** 存檔當時的畫面；這款遊戲沒有即時存檔時是 null。 */
+    look(slot: number): Promise<SlotLook | null>;
     save(slot: number): Promise<boolean>;
     load(slot: number): Promise<boolean>;
   };
@@ -76,7 +79,7 @@ const NEXT_FAST_FORWARD: Record<number, 1 | 2 | 4> = { 1: 2, 2: 4, 4: 1 };
 export function mountToolsPanel(
   container: HTMLElement,
   api: ToolsApi,
-  options: { includeSlots: boolean; includeTouch: boolean },
+  options: { includeSlots: boolean; includeTouch: boolean; onLoaded?(): void },
 ): ToolsPanel {
   container.classList.add('tools-panel');
 
@@ -90,6 +93,7 @@ export function mountToolsPanel(
 
   // ---- 存檔欄位 ----
   const slotStatus = new Map<number, HTMLElement>();
+  const slotPictures = new Map<number, ReturnType<typeof mountSlotPicture>>();
   if (options.includeSlots && api.slots) {
     const slots = api.slots;
     container.appendChild(el('h3', 'stage-heading', '存檔'));
@@ -111,8 +115,10 @@ export function mountToolsPanel(
       load.addEventListener('click', async () => {
         const ok = await slots.load(slot);
         api.notify(ok ? '✅ 已讀取' : '這格沒有存檔');
+        if (ok) options.onLoaded?.();
       });
       row.append(name, save, load);
+      slotPictures.set(slot, mountSlotPicture(row));
       list.appendChild(row);
     }
     container.appendChild(list);
@@ -121,6 +127,7 @@ export function mountToolsPanel(
     if (!api.slots) return;
     for (const [slot, node] of slotStatus) {
       try { node.textContent = await api.slots.describe(slot); } catch { node.textContent = ''; }
+      try { slotPictures.get(slot)?.(await api.slots.look(slot)); } catch { /* 沒有圖也能存讀 */ }
     }
   };
 

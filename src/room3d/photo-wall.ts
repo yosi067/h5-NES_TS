@@ -62,6 +62,20 @@ function drawPaper(c: CanvasRenderingContext2D, x: number, y: number, scale: num
   c.globalAlpha = 1;
 }
 
+/** 帶得走的那一份，遊戲畫面有幾個像素寬：常見的 160、256、320 都剛好放大整數倍。 */
+const PRINT_WIDTH = 1280;
+
+const develop = (photo: Photo) => createImageBitmap(new Blob([photo.bytes], { type: photo.type })).catch(() => null);
+
+/** 把一張照片印成圖檔：和牆上那張一樣，只是更清楚，日期也寫上年份。 */
+export async function printPhoto(photo: Photo, title: string): Promise<Blob | null> {
+  const scale = PRINT_WIDTH / 0.9 / PAPER.w, [canvas, c] = makeCanvas(Math.round(PAPER.w * scale), Math.round(PAPER.h * scale), SOLID);
+  const picture = await develop(photo);
+  drawPaper(c, 0, 0, scale, title, `${new Date(photo.at).getFullYear()} 年 ${photoDate(photo.at)}　${playedText(photo.seconds)}`, picture);
+  picture?.close();
+  return new Promise((resolve) => { canvas.toBlob(resolve, 'image/jpeg', 0.93); });
+}
+
 interface Item { photo: Photo | null; title: string; at: THREE.Vector3; turn: number }
 
 export class PhotoWall {
@@ -120,7 +134,7 @@ export class PhotoWall {
   /** 換上目前的照片（由新到舊）。 */
   async show(photos: Photo[], find: (file: string) => RomInfo | undefined): Promise<void> {
     const turn = ++this.turn;
-    const pictures = await Promise.all(photos.map((photo) => createImageBitmap(new Blob([photo.bytes], { type: photo.type })).catch(() => null)));
+    const pictures = await Promise.all(photos.map(develop));
     if (turn !== this.turn) { for (const picture of pictures) picture?.close(); return; }
     const { cork: { center }, context: c, scale, cell } = this, front = center[0] - 0.0016;
     const list = photos.map((photo) => { const rom = find(photo.file); return { photo, title: rom ? shortTitle(rom) : '不在架上的遊戲' }; });
@@ -218,7 +232,7 @@ export class PhotoWall {
     const item = this.items[index];
     if (!item?.photo) return null;
     const { photo } = item, scale = 4200, [canvas, c] = makeCanvas(Math.round(PAPER.w * scale), Math.round(PAPER.h * scale), SOLID);
-    const picture = await createImageBitmap(new Blob([photo.bytes], { type: photo.type })).catch(() => null);
+    const picture = await develop(photo);
     drawPaper(c, 0, 0, scale, item.title, `${photoDate(photo.at)}　${playedText(photo.seconds)}`, picture);
     picture?.close();
     const map = new THREE.CanvasTexture(canvas), geometry = new THREE.PlaneGeometry(PAPER.w, PAPER.h), light = new Float32Array(16);

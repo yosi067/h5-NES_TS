@@ -99,6 +99,52 @@ export function lockN64RenderSize(
 }
 
 
+/** 放得再大也只畫到這麼寬；再上去看不出差別，只是讓顯示卡多做工。 */
+const MAX_RENDER_WIDTH = 1440;
+
+/**
+ * 電腦改了視窗大小（例如按全螢幕）之後，請核心用正確的大小重畫。
+ *
+ * 核心在視窗改變的當下就量畫面大小，那時外框還沒重新排好，量到的是舊的。如果剛好和它記得的一樣，
+ * 它會換掉畫布卻不更新畫面，遊戲就只畫在左下角。所以等排好了再請它量一次。
+ * @param missed 啟動途中視窗已經變過，一開始就要請它量一次
+ * @returns 遊戲結束時呼叫，不再注意視窗大小
+ */
+export function followStageSize(n64Canvas: HTMLCanvasElement, missed: boolean): () => void {
+  let timer = 0, telling = false;
+  const tell = (width: number, height: number): void => {
+    const { style } = n64Canvas, before = style.cssText;
+    style.setProperty('width', `${width}px`, 'important');
+    style.setProperty('height', `${height}px`, 'important');
+    window.dispatchEvent(new Event('resize'));
+    style.cssText = before;
+  };
+  const settled = (): void => {
+    const { width, height } = n64Canvas.getBoundingClientRect();
+    if (!width || !height || !document.body.classList.contains('desktop-ui')) return;
+    const scale = Math.min(1, MAX_RENDER_WIDTH / width);
+    telling = true;
+    // 大小和它記得的一樣時它不會更新，先報一個差一點的。
+    tell(Math.round(width * scale) - 4, Math.round(height * scale) - 3);
+    tell(Math.round(width * scale), Math.round(height * scale));
+    telling = false;
+  };
+  const later = (): void => {
+    if (telling) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(settled, 80);
+  };
+  window.addEventListener('resize', later);
+  document.addEventListener('fullscreenchange', later);
+  if (missed) later();
+  return () => {
+    window.clearTimeout(timer);
+    window.removeEventListener('resize', later);
+    document.removeEventListener('fullscreenchange', later);
+  };
+}
+
+
 export function restoreWasmCanvas(): void {
   document.body.classList.remove('n64-initializing');
   if (!runtime.wasmCanvas || runtime.canvas === runtime.wasmCanvas) return;

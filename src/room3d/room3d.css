@@ -276,8 +276,34 @@ body.room3d-live .ios-install-hint { display: none !important; }
 .r3-offer-copy { display: grid; white-space: nowrap; }
 .r3-offer-copy b { font-size: 18px; line-height: 1.35; }
 .r3-offer-row { display: flex; gap: 8px; }
+/* 附帶的小工具（照片的「存下來」「分享」），和主要的選項隔一條線。 */
+.r3-offer-tools { display: flex; gap: 8px; margin-left: -8px; padding-left: 14px; border-left: 1px solid var(--r3-line); }
 .r3-btn.is-off svg { opacity: 0.45; }
 .r3-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* 每日小挑戰：房間左上角的按鈕，底邊是進度；點開是題目和集點卡。 */
+.r3-daily-chip { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 14px); left: calc(env(safe-area-inset-left, 0px) + 14px); overflow: hidden; }
+.r3-daily-chip::after { position: absolute; right: 0; bottom: 0; left: 0; height: 3px; background: linear-gradient(90deg, var(--r3-amber) var(--done, 0%), transparent 0); content: ""; }
+.r3-daily-chip.is-done svg { color: var(--r3-amber); }
+.r3-hud:not([data-mode="room"]) .r3-daily-chip { display: none; }
+.r3-daily { top: calc(env(safe-area-inset-top, 0px) + 66px); left: calc(env(safe-area-inset-left, 0px) + 14px); box-sizing: border-box; width: 336px; max-width: 400px; padding: 14px; }
+.r3-daily p { margin: 0; }
+.r3-daily-head { display: flex; align-items: baseline; justify-content: space-between; color: #c4b6a5; font-size: 13px; }
+.r3-daily-goal { display: block; margin-top: 3px; font-size: 18px; line-height: 1.45; text-wrap: pretty; }
+.r3-daily-bar { height: 8px; margin: 10px 0 6px; overflow: hidden; border-radius: 4px; background: #3a2f40; }
+.r3-daily-bar i { display: block; height: 100%; border-radius: 4px; background: var(--r3-amber); }
+.r3-daily-note { display: flex; justify-content: space-between; gap: 12px; color: #d6c9b8; font-size: 13px; }
+/* 集點卡是一張米色的紙；還沒蓋的格子寫著第幾格，蓋過的是歪歪的紅章。 */
+.r3-daily-card { margin-top: 12px; padding: 10px 10px 7px; border-radius: 5px; background: var(--r3-paper); color: #5d5148; }
+.r3-daily-card div { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.r3-daily-card i { position: relative; display: grid; aspect-ratio: 1; place-items: center; border: 1.5px dashed #c5b89f; border-radius: 50%; color: #8d8069; font: 600 13px/1 system-ui, sans-serif; }
+.r3-daily-card i.is-on { border-color: transparent; color: transparent; }
+.r3-daily-card i.is-on::after { position: absolute; inset: 0; display: grid; place-items: center; border: 2px solid #c22c20; border-radius: 50%; color: #c22c20; font: 800 13px/1 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; transform: rotate(var(--tilt)); content: "甲上"; }
+.r3-daily-card i.is-new::after { animation: r3-stamp 340ms cubic-bezier(0.3, 0, 0.6, 1) 160ms both; }
+@keyframes r3-stamp { from { opacity: 0; transform: rotate(calc(var(--tilt) - 18deg)) scale(2.5); } 65% { opacity: 1; transform: rotate(var(--tilt)) scale(0.9); } }
+.r3-daily-card small { display: block; margin-top: 6px; font-size: 12px; text-align: center; }
+.r3-daily-row { display: flex; gap: 8px; margin-top: 12px; }
+.r3-daily-row .r3-primary { flex: 1; }
 
 /* 玩完遊戲帶回來的照片與遊戲幣。 */
 .r3-souvenir {
@@ -483,7 +509,9 @@ body:not(.desktop-ui) .r3-play .r3-desktop-only, body:not(.desktop-ui) .r3-play 
   /* 讀取 ROM 與雜誌大廳留在房間裡就好，標題才有位置。 */
   .r3-hud[data-mode="shelf"] .r3-tools .is-extra { display: none; }
   .r3-hud[data-mode="spot"][data-place="desk"] .r3-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 206px); }
-  .r3-moods, .r3-sorts { right: 12px; left: 12px; }
+  .r3-moods, .r3-sorts, .r3-daily { right: 12px; left: 12px; }
+  .r3-daily { width: auto; }
+  .r3-daily-chip { gap: 6px; padding: 0 9px; font-size: 13px; }
   .r3-mood-row, .r3-sorts { justify-content: space-between; }
   .r3-weather > span { display: none; }
   .r3-chip { padding: 0 8px; }
@@ -494,6 +522,9 @@ body:not(.desktop-ui) .r3-play .r3-desktop-only, body:not(.desktop-ui) .r3-play 
   .r3-offer-row { flex: 1; justify-content: flex-end; }
   .r3-offer-row .r3-btn { padding: 0 12px; }
   .r3-offer-copy { white-space: normal; }
+  .r3-offer-tools { margin-left: 0; padding-left: 0; border-left: 0; }
+  .r3-offer-tools .r3-btn { width: 44px; padding: 0; }
+  .r3-offer-tools .r3-btn span { display: none; }
   .r3-souvenir { top: calc(env(safe-area-inset-top, 0px) + 68px); }
   .r3-title .r3-back span, .r3-title > span { display: none; }
   .r3-card figure { width: 78px; margin-left: 12px; }
@@ -511,6 +542,9 @@ body:not(.desktop-ui) .r3-play .r3-desktop-only, body:not(.desktop-ui) .r3-play 
 }
 /* 直拿時卡片從下面升起來；橫拿的話和電腦一樣放在右邊，不蓋住卡帶。 */
 @media (max-width: 760px) and (orientation: portrait) {
+  /* 小工具放在標題右邊，選項自己一排，面板不會變高。 */
+  .r3-offer.has-tools .r3-offer-copy { flex: 1 1 0; min-width: 0; }
+  .r3-offer.has-tools .r3-offer-row { flex: 1 0 100%; order: 1; }
   .r3-card {
     top: auto; right: 0; bottom: 0; left: 0;
     width: auto;
@@ -548,6 +582,10 @@ body:not(.desktop-ui) .r3-play .r3-desktop-only, body:not(.desktop-ui) .r3-play 
   .r3-places { display: flex; order: -1; gap: 5px; width: auto; }
   .r3-hud[data-mode="spot"] .r3-tools .is-extra { display: none; }
   .r3-resume { height: 46px; max-width: 250px; }
+  /* 橫拿的手機左上角是地點列和「繼續玩」，按鈕排在它們下面。 */
+  .r3-daily-chip { top: calc(env(safe-area-inset-top, 0px) + 66px); }
+  .r3-hud.has-resume .r3-daily-chip { top: calc(env(safe-area-inset-top, 0px) + 120px); }
+  .r3-daily { top: calc(env(safe-area-inset-top, 0px) + 8px); right: auto; left: calc(env(safe-area-inset-left, 0px) + 14px); width: 340px; padding: 12px 14px; }
   .r3-resume img { flex-basis: 28px; width: 28px; height: 36px; }
   .r3-hud[data-mode="spot"] .r3-deck { bottom: auto; left: 50%; transform: translateX(-50%); }
   .r3-hud[data-mode="spot"] .r3-title strong, .r3-hud[data-mode="spot"] .r3-title > span { display: none; }
@@ -572,6 +610,10 @@ body:not(.desktop-ui) .r3-play .r3-desktop-only, body:not(.desktop-ui) .r3-play 
   .r3-card dl { gap: 4px 12px; margin-bottom: 8px; }
   .r3-card-actions .r3-btn:nth-child(n + 3) { font-size: 13px; }
 }
+/* 很窄的手機：標題會和右上角的按鈕疊在一起；下方亮著的那一顆已經寫了現在在哪裡。 */
+@media (max-width: 379px) { .r3-hud[data-mode="spot"] .r3-title strong { display: none; } }
+/* 只剩圖示；橫拿的手機寬度夠，不受影響。 */
+@media (max-width: 372px) { .r3-daily-chip { width: 44px; padding: 0; } .r3-daily-chip span { display: none; } }
 @media (max-width: 345px) { .r3-place svg { display: none; } }
 @media (pointer: coarse) { .r3-play kbd { display: none; } }
-@media (prefers-reduced-motion: reduce) { .r3-card, .r3-souvenir, .r3-console i, .r3-curtain { animation: none; transition-duration: 1ms; } }
+@media (prefers-reduced-motion: reduce) { .r3-card, .r3-souvenir, .r3-console i, .r3-curtain, .r3-daily-card i.is-new::after { animation: none; transition-duration: 1ms; } }

@@ -9,6 +9,11 @@ describe('ROM assets', () => {
       .toBe('/h5-NES_TS/roms/%E6%B8%AC%E8%A9%A6%20%231%3F.z64');
   });
 
+  it('puts the content revision in the URL only when the catalog has one', () => {
+    expect(getRomAssetUrl('/h5-NES_TS/', 'mslug3.zip', '0a1b2c3d4e')).toBe('/h5-NES_TS/roms/mslug3.zip?v=0a1b2c3d4e');
+    expect(getRomAssetUrl('/h5-NES_TS/', 'mslug3.zip', undefined)).toBe('/h5-NES_TS/roms/mslug3.zip');
+  });
+
   it('recognizes all supported N64 byte orders', () => {
     expect(hasN64RomMagic(Uint8Array.from([0x80, 0x37, 0x12, 0x40]).buffer)).toBe(true);
     expect(hasN64RomMagic(Uint8Array.from([0x37, 0x80, 0x40, 0x12]).buffer)).toBe(true);

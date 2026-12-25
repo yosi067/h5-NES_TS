@@ -6,6 +6,14 @@ export const SAVE_META_KEY = 'h5emu.save-meta.v1';
 const MAX_ENTRIES = 400;
 
 type SaveMetaMap = Record<string, number>;
+type SaveListener = (saveKey: string, at: number) => void;
+
+const listeners = new Set<SaveListener>();
+
+/** 每次存檔成功都會通知（用來另外記下當時的畫面）。 */
+export function onSaveRecorded(listener: SaveListener): void {
+  listeners.add(listener);
+}
 
 function read(storage: Storage | null): SaveMetaMap {
   try {
@@ -31,6 +39,9 @@ export function recordSaveTime(storage: Storage | null, saveKey: string, at = Da
     storage?.setItem(SAVE_META_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {
     // 時間戳記只是輔助資訊；寫入失敗不影響存檔本身。
+  }
+  for (const listener of listeners) {
+    try { listener(saveKey, at); } catch (error) { console.warn('[存檔] 附加資訊沒有記到:', error); }
   }
 }
 

@@ -17,6 +17,8 @@ let lobbyCrtPreviewAnimationId: number | null = null;
 
 let lobbyCrtPreviewStarting = false;
 
+let lobbyCrtObserver: IntersectionObserver | null = null;
+
 let lobbyMarioRomData: Uint8Array | null = null;
 
 type PreviewPacer = (advance: () => void, timestamp: number) => void;
@@ -89,7 +91,7 @@ export async function startLobbyCrtPreview(): Promise<void> {
   try {
     if (runtime.wasmInitPromise) await runtime.wasmInitPromise;
     if (!lobbyMarioRomData) {
-      const response = await fetch(getRomAssetUrl(import.meta.env.BASE_URL, marioRom.file));
+      const response = await fetch(getRomAssetUrl(import.meta.env.BASE_URL, marioRom.file, marioRom.rev));
       if (!response.ok) throw new Error(`無法載入大廳預覽: ${marioRom.file}`);
       lobbyMarioRomData = new Uint8Array(await response.arrayBuffer());
     }
@@ -140,14 +142,22 @@ export async function startLobbyCrtPreview(): Promise<void> {
       }
     };
 
+    // 看不到電視的時候（翻某一台主機的清單、捲到下面）不必跑，省電。
+    let onScreen = true;
+    lobbyCrtObserver = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; });
+    lobbyCrtObserver.observe(crtCanvas);
+
     const renderPreview = (timestamp: number) => {
       if (lobbyCrtPreviewCore !== previewCore || runtime.romSelector?.style.display === 'none') {
         stopLobbyCrtPreview();
         return;
       }
 
-      if (previewPacer) previewPacer(() => advance(timestamp), timestamp);
-      else advance(timestamp);
+      // 正在讀取遊戲時讓出來：大型街機要解壓縮上百 MB，一起跑會慢好幾倍。
+      if (!runtime.gameLoadAbortController) {
+        if (previewPacer) previewPacer(() => advance(timestamp), timestamp);
+        else if (onScreen) advance(timestamp);
+      }
 
       lobbyCrtPreviewAnimationId = requestAnimationFrame(renderPreview);
     };
@@ -167,6 +177,8 @@ export function stopLobbyCrtPreview(): void {
     cancelAnimationFrame(lobbyCrtPreviewAnimationId);
     lobbyCrtPreviewAnimationId = null;
   }
+  lobbyCrtObserver?.disconnect();
+  lobbyCrtObserver = null;
   lobbyCrtPreviewCore?.free();
   lobbyCrtPreviewCore = null;
   document.getElementById('lobby-crt')?.classList.remove('is-on');

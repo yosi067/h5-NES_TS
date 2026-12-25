@@ -65,6 +65,9 @@ export function earn(purse: Purse, seconds: number): number {
   return added;
 }
 
+/** 另外送的遊戲幣（每日小挑戰）；一樣最多存到 MOST 枚。 */
+export function award(purse: Purse, coins: number): void { purse.coins = Math.min(MOST, purse.coins + Math.max(0, Math.floor(coins))); }
+
 /** 還沒收集到的裡面挑一件，不會重複；全部收齊了回傳 null。 */
 export function drawToy(purse: Purse, random: () => number = Math.random): ToyInfo | null {
   const left = TOYS.filter((toy) => !purse.toys.includes(toy.id)), open = left.filter((toy) => !toy.secret || purse.toys.length >= SECRET_AFTER);
@@ -81,6 +84,8 @@ export class PlayTimer {
   start(now: number): void { this.total = 0; this.since = now; }
   pause(now: number): void { if (this.since === null) return; this.total += now - this.since; this.since = null; }
   resume(now: number): void { this.since ??= now; }
+  /** 到目前為止玩了幾秒，繼續算。 */
+  read(now: number): number { return (this.total + (this.since === null ? 0 : now - this.since)) / 1000; }
   /** @returns 總共玩了幾秒 */
   stop(now: number): number { this.pause(now); const { total } = this; this.total = 0; return total / 1000; }
 }

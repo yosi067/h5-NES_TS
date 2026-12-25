@@ -4,7 +4,7 @@
 import { computePortraitFit, isInAppBrowser, shouldUseDesktopUi } from './browser-env';
 import { runtime } from '../app/runtime';
 
-function isIOSDevice(): boolean {
+export function isIOSDevice(): boolean {
   return /iPad|iPhone|iPod/i.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
@@ -173,6 +173,8 @@ export function setupResponsiveModeDetection(): void {
     document.body.classList.toggle('touch-device-mode', isTouchDevice && !isDesktopUi);
     document.body.classList.toggle('desktop-ui', isDesktopUi);
     document.body.classList.toggle('mobile-landscape-mode', shouldUseMobileLandscape);
+    // 大廳的精簡排版只給矮螢幕（手機）用，條件和 CSS 的一致；平板橫放夠高，用一般的雜誌排版。
+    document.body.classList.toggle('lobby-compact', shouldUseMobileLandscape && window.matchMedia('(orientation: landscape) and (max-height: 620px)').matches);
     document.body.classList.toggle('fullscreen-active', Boolean(document.fullscreenElement) || (isIOSLandscape && !isDesktopUi));
     updateIOSInstallHint();
 

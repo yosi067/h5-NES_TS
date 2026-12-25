@@ -52,6 +52,7 @@ src/
 ├── features/              # 快轉、倒帶、玩家工具、效能面板
 ├── audio/                 # AudioWorklet 輸出
 ├── ui/                    # 控制器版面、電腦版舞台、對話框、RWD
+├── room3d/                # 3D 電玩收藏室，進入時才下載（見 ROOM3D.md）
 ├── catalog/               # 主機與 ROM 分類
 ├── arcade/ n64/ snes/     # 各外部核心的底層橋接
 ├── game-profiles/         # 中文化圖層、選單覆蓋、能力調整、翻譯編輯器
@@ -73,14 +74,16 @@ artifacts/                 # 可重現的研究輸出與 N64 runtime 資產
 - **新增一個後端**：在 `BackendId` 加上代號、實作一個 adapter、在 `registry.ts` 登錄；TypeScript 會檢查每個代號都有 adapter。
 - **存檔位置不可更改**：即時存檔 key 由 `saves/save-keys.ts` 產生（`emu_savestate_<核心標籤>_<ROM>_<欄位>`），核心標籤來自各 adapter 的 `saveKeyTag()`；SRAM 在 `emu_sram_<ROM>`。改動會讓玩家既有存檔讀不到。
 - **共用狀態**：被多個模組寫入的狀態集中在 `src/app/runtime.ts`；其他狀態由各自模組持有並以 `export let` 唯讀公開。
-- **樣式**：`index.html` 的 `<link>` 依序載入 `public/styles/`（基礎到最後覆寫）與 `public/*.css`，順序就是疊加優先序。
+- **自動暫停**：要讓遊戲先停著，一律用 `src/session/auto-pause.ts` 的 `gameHold.hold()`，做完再呼叫它回傳的函式；同時有好幾個地方要它停著時，全部放手才會繼續。規則在 `src/features/game-hold.ts`。N64 核心自己的 `pause()` 會讓核心當掉，改用 `n64-backend.ts` 的 `setN64Frozen()` 停住主迴圈。
+- **存檔縮圖**：`src/features/save-pictures.ts`，放在自己的 IndexedDB `h5emu-save-pictures`，不動存檔、不進備份檔。每張圖都記著是哪一次存的，時間對不上就不顯示。
+- **樣式**：`index.html` 的 `<link>` 依序載入 `public/styles/`（基礎到最後覆寫）與 `public/*.css`，順序就是疊加優先序。大廳的緊湊版面看 `body.lobby-compact`，遊戲中的橫向掌機看 `body.mobile-landscape-mode`，兩者的條件不同（`src/ui/responsive.ts`）。
 - **效能面板**：網址加 `?perf=1` 或遊戲中按 `F9`。顯示畫面／模擬 fps、每幀模擬與繪製耗時、長幀與音訊斷音；`window.h5Perf.snapshot()` 可供自動化量測。自製 SFC 核心的開發診斷記錄需加 `?snesDiag=1`。
 
 ## ROM 與遊戲目錄
 
 1. 將自己依法持有的 ROM 放進 `roms/`（支援 `.nes`、`.gb/.gbc`、`.gg`、`.sms`、`.md/.gen/.smd`、`.sfc/.smc/.fig`、`.z64` 等，及其 `.zip`；街機需完整 FBNeo ROM set ZIP）。
 2. 在 `public/roms.json` 新增 `{ "name", "file", "system" }`。`system` 省略時依副檔名判斷，無法判斷者視為 NES，因此 `.zip` 建議明確填寫。
-3. Vite 的 `copyRomsPlugin()` 會在 build 時把目錄中的 ROM 複製到 `dist/roms/`；Pages 部署會排除 `vite.config.ts` 中 `pagesExcludedRomFiles` 列出的檔案。
+3. Vite 的 `copyRomsPlugin()` 會在 build 時把目錄中的 ROM 複製到 `dist/roms/`；Pages 部署會排除 `vite.config.ts` 中 `pagesExcludedRomFiles` 列出的檔案。`dist/roms.json` 的每一筆會自動加上 `rev`（檔案內容的指紋），不要自己填在 `public/roms.json`。
 
 遊戲大廳的介紹與封面資料流程見 [遊戲資料與卡匣呈現](GAME_METADATA_PLAN.md)；整體遊戲庫稽核見 [ROM 遊戲庫稽核](ROM_LIBRARY_AUDIT.md)。
 
@@ -115,6 +118,7 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 - `src/ui/controls/`：觸控輸入引擎。`direction.ts`（極座標扇形、浮動搖桿、斜角過渡）、`buttons.ts`（容器級多點命中、隱形重疊區、巨集、連發）、`profiles.ts`（`NES_GB` / `SNES` / `ARCADE_FIGHTING` / `ARCADE_SHMUP` / `ARCADE_GENERIC` / `N64_PS1`）、`layouts.ts`（把 DOM 與核心轉接器接起來）。按鈕判定直接讀 DOM 的實際位置，不在 Profile 重複存座標。
 - 街機 Profile 依遊戲名稱選擇（格鬥／射擊對照表在 `profiles.ts`）；巨集鍵只在該遊戲按鈕數足夠時出現。N64 搖桿仍是數位八方向（鍵盤事件），不輸出類比向量。
 - `src/ui/desktop-stage.ts` + `public/game-stage-desktop.css`：電腦版（`body.desktop-ui`）依主機換外框、頂部工具列、側邊抽屜。畫面以 `stage-fit.ts` 計算「不裁切、不變形」的最大尺寸；全螢幕時自動收起抽屜，工具列放進黑邊，沒有黑邊才浮在畫面角落。
+- ☰ 貼在品牌字右側。那裡剛好有按鍵的版面（橫拿的 N64、很矮的手機），由 `src/ui/free-spot.ts` 移到最近的空位；按鍵本身不動。
 - 觸控裝置版面在 `public/game-stage.css`；`browser-env.ts` 負責內嵌瀏覽器（LINE 等）偵測與直立版畫面高度預算。
 
 ## 測試策略
@@ -135,10 +139,12 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 
 ## 部署
 
-推送到 `main` 會觸發 `.github/workflows/deploy.yml`：安裝 Rust、wasm-pack 與 Node 24 → `npm ci` → 以 `PAGES_DEPLOY=true`、`VITE_BASE_PATH=/<repo>/` 執行 `npm run build` → 檢查 `dist` 小於 1 GiB → 部署到 GitHub Pages。
+推送到 `main` 會觸發 `.github/workflows/deploy.yml`：安裝 Rust、wasm-pack 與 Node 24 → `npm ci` → 測試 → 以 `PAGES_DEPLOY=true`、`VITE_BASE_PATH=/<repo>/`、`VITE_SITE_URL=<網站完整網址>` 執行 `npm run build` → 檢查 `dist` 小於 1 GiB → 部署到 GitHub Pages。
 
 注意事項：
 
+- `VITE_SITE_URL` 只用在 `index.html` 的分享資訊（`og:url`、`og:image`），結尾要有 `/`。換網域時改 `deploy.yml` 這一行；本機沒有設定也能正常執行。
+- 離線支援在 `public/sw.js`：遊戲檔的網址帶著 `rev`，內容沒變就直接用副本，不再下載；其他檔案一律先問網路。遊戲副本在 `h5emu-games-v1`，合計最多 400 MB（可用空間小的裝置更少）；其他副本在 `h5emu-runtime-v1`。build 時產生的 `offline.json` 列出這一版用得到的檔案，改版後不在上面的舊副本會清掉。不要更改這兩個名稱，否則玩家要重新下載玩過的遊戲。
 - `.gitattributes` 必須把 `*.data` 視為 binary，否則 N64 preload archive 會被換行正規化破壞。
 - production build 會驗證 `artifacts/n64` 的 manifest 與資產檔名；缺少時需還原 `artifacts/n64/mupen64plus-web-1.5.7-baseline` 或執行 `npm run n64:build`。詳見 [N64 瀏覽器核心優化計畫](N64_CORE_OPTIMIZATION_PLAN.md)。
 

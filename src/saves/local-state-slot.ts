@@ -2,13 +2,15 @@
  * 把核心狀態以 base64 存進 localStorage 欄位（FBNeo 與 EmulatorJS 的同步存讀共用）。
  */
 import { runtime } from '../app/runtime';
-import { base64ToBytes, bytesToBase64 } from '../app/storage';
+import { base64ToBytes, bytesToBase64, getSafeStorage } from '../app/storage';
+import { recordSaveTime } from '../features/save-meta';
 import { getSaveKey } from './save-keys';
 
 export function writeLocalStateSlot(label: string, slot: number, capture: () => Uint8Array): boolean {
   try {
     const saveData = capture();
     localStorage.setItem(getSaveKey(slot), bytesToBase64(saveData));
+    recordSaveTime(getSafeStorage(), getSaveKey(slot));
     console.log(`[${label}] 即時存檔成功 ROM="${runtime.currentRomFilename}" slot=${slot} size=${saveData.length}`);
     return true;
   } catch (error) {

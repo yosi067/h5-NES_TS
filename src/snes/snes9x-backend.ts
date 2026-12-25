@@ -344,6 +344,11 @@ window.parent.postMessage({source:'h5-emu-snes9x-shortcut',action,pressed},windo
 window.addEventListener('keyup',event=>forwardHold(event,false),true);
 window.addEventListener('keydown',event=>{
 forwardHold(event,true);
+if((event.code==='KeyM'||event.code==='F1'||event.code==='Escape')&&!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey){
+event.preventDefault();
+window.parent.postMessage({source:'h5-emu-snes9x-shortcut',action:'key',code:event.code,key:event.key},window.parent.location.origin);
+return;
+}
 const saveSlot=event.shiftKey&&/^F[1-4]$/.test(event.key)?Number(event.key.slice(1)):event.key==='F5'?0:null;
 const loadSlot=event.ctrlKey&&/^[1-4]$/.test(event.key)?Number(event.key):event.key==='F7'?0:null;
 const action=saveSlot!==null?'save':loadSlot!==null?'load':null;

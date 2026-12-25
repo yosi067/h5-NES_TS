@@ -46,6 +46,12 @@
 
 ☰ 旁邊的切換鈕會先找一塊沒有按鍵的空位；找不到就不顯示，改用 ☰ 選單第一項。沒進過 3D 房間時，這顆鈕不會出現。
 
+### 3D 畫面突然中斷
+
+手機記憶體不夠、切到別的 App 太久，或顯示卡重置時，瀏覽器會把 3D 畫面收回去。這時房間會整個收掉，遊戲留在原本的畫面繼續玩，切換鈕、☰ 選單和 F8 都還在：按下去會先暫停遊戲，重新準備一間房間，再接著玩同一局。沒在玩遊戲時則回到雜誌大廳，再點一次入口就好。
+
+同一次開網頁發生第二次時，之後的房間畫質降一級。測試時可以在主控台執行 `room3d.renderer.getContext().getExtension('WEBGL_lose_context').loseContext()`（只有開發版才有 `room3d`）。
+
 ## 燈光
 
 右上角的燈泡可切換白天、黃昏、霓虹夜、暖光、電影院；選「隨時間」會照現在幾點自動換成白天、黃昏或霓虹夜。燈光是固定的，不隨電視畫面閃動；只有遊玩中的電視光會慢慢跟著畫面變色。
@@ -58,7 +64,8 @@
 |---|---|
 | 電視 | 沒人在玩的時候播 FC 遊戲自己的示範，可以一台一台轉，看到喜歡的直接玩 |
 | 街機 | 三台各自輪播一款大型電玩的展示畫面，燈箱換成那一款的名字；點一台就直接玩那一款 |
-| 回憶牆 | 玩過的遊戲會在離開時自動貼上一張最後畫面的拍立得，寫上日期和玩了多久；拿下來可以再玩一次或丟掉。留最近二十四張；同一款在半天內再玩，照片換成新的、時間累加 |
+| 回憶牆 | 玩過的遊戲會在離開時自動貼上一張最後畫面的拍立得，寫上日期和玩了多久；拿下來可以再玩一次、存成圖片、分享或丟掉。留最近二十四張；同一款在半天內再玩，照片換成新的、時間累加 |
+| 今日挑戰（左上角） | 每天一題，十種題目輪流出，可以換一次。完成送兩枚遊戲幣、集點卡蓋一格章，蓋滿七格再送五枚。題目不會指定 N64 |
 | 電腦螢幕 | 播放 lo-fi 音樂：換歌、暫停、靜音；右上角「音樂」也能調音量。進遊戲後自動停止 |
 | 電競椅 | 點一下轉一圈，連點轉更快 |
 | 販賣機 | 選飲料、投幣、掉到取物口；可以喝掉，或放到茶几上 |
@@ -77,7 +84,7 @@
 
 主流程與畫面
 
-- `src/room3d/entry.ts`：進主程式的唯一入口。其餘程式、Three.js 與模型在進入 3D 時才下載。
+- `src/room3d/entry.ts`：進主程式的唯一入口，也管 3D 與掌機畫面的切換，以及 3D 畫面中斷後重新準備房間。其餘程式、Three.js 與模型在進入 3D 時才下載。
 - `src/room3d/room-app.ts`：流程（房間 → 架前 → 卡帶 → 插卡 → 遊玩 → 退卡）。
 - `src/room3d/room-scene.ts`、`models.ts`、`materials.ts`、`refine.ts`：把模型組成房間、配材質；拿到眼前的東西再細分一次。
 - `src/room3d/pipeline.ts`、`reflection.ts`：畫面靜止時房間只畫一次並保留，之後每幀只更新遊戲螢幕；景深、光暈與地板倒影。
@@ -102,6 +109,9 @@
 - `src/room3d/tv.ts`、`demo-player.ts`、`demo-worker.ts`：電視的頻道；在背景執行緒靜音地跑 FC 示範，不讀也不寫存檔。
 - `src/room3d/arcade-clips.ts`：街機輪播的展示畫面（事先錄好的小圖）。
 - `src/room3d/corner.ts`、`photo-wall.ts`、`photo-store.ts`、`play-diary.ts`、`toy-cabinet.ts`、`coins.ts`：收藏角的回憶牆、照片、展示櫃與遊戲幣。
+- `src/room3d/corner-view.ts`：站在收藏角的視角。直拿的手機上，軟木板和展示櫃一定落在上方按鈕和下方面板之間；太矮的手機改成一次看一半。
+- `src/room3d/photo-share.ts`：把照片存下來或交給手機的分享選單。圖在拿起照片時就先印好，按下去才來得及分享。
+- `src/room3d/daily.ts`、`daily-panel.ts`、`daily-board.ts`：今日挑戰的題目與集點規則（純計算）、面板的內容、在房間裡的反應。
 - `src/room3d/gacha.ts`、`gacha-draw.ts`、`gacha-art.ts`：扭蛋機的動作、抽籤規則、貼圖。
 - `src/room3d/toys.ts`、`drinks.ts`、`wall-clock.ts`：椅子、販賣機與茶几上的飲料、時鐘。
 - `src/room3d/cat.ts`、`fur.ts`、`cat-face.ts`、`cat-look.ts`：貓的動作、毛的畫法、臉、毛色。毛的畫法移植自 VirtualBunny 的 `js/fur.js`。
@@ -113,10 +123,12 @@
 
 | 位置 | 內容 |
 |---|---|
-| localStorage，都以 `h5emu.room3d-` 開頭 | `mood.v1` 燈光、`view.v1` 視角、`music.v1` 音樂、`tv.v1` 電視頻道、`atmosphere.v1` 天氣與環境音、`sort.v1` 排列、`drinks.v1` 茶几上的飲料、`gacha.v1` 抽到過的遊戲、`coins.v1` 遊戲幣與玩具、`played.v1` 各款玩了多久 |
+| localStorage，都以 `h5emu.room3d-` 開頭 | `mood.v1` 燈光、`view.v1` 視角、`music.v1` 音樂、`tv.v1` 電視頻道、`atmosphere.v1` 天氣與環境音、`sort.v1` 排列、`drinks.v1` 茶几上的飲料、`gacha.v1` 抽到過的遊戲、`coins.v1` 遊戲幣與玩具、`played.v1` 各款玩了多久、`daily.v1` 今日挑戰與集點卡 |
 | IndexedDB `h5emu-room3d` | 回憶牆的照片 |
 
-修改時請維持兩個前提：不改動存檔 key；3D 畫面不蓋住任何原有按鍵與 ☰。
+修改時請維持三個前提：不改動存檔 key；3D 畫面不蓋住任何原有按鍵與 ☰；雜誌大廳的入口橫幅不擠掉主機格和遊戲清單（它跟著封面一起收，手機橫放時放在封面中間的空位）。
+
+`RoomApp.dispose()` 要把房間收乾淨：新加的背景執行緒、訊息通道、計時器和掛在 `window`、`document` 上的監聽，都要在那裡停掉，不然瀏覽器會一直留著整間舊房間，手機的記憶體就更不夠了。
 
 ### 不要讓畫面頓
 
@@ -151,6 +163,6 @@ npm run room3d:contact   # 約一分鐘
 | 電視頻道 | `node tools/room3d/tune-channels.mjs` | 加 `--scan` 會重新檢查每一款會不會自己播示範 |
 | 街機的展示畫面 | `node tools/room3d/record-arcade.mjs` | 後面可以接遊戲名稱，只重錄那幾款 |
 | 拿在手上的大封面 | `node tools/room3d/fetch-large-covers.mjs` | 只補還沒有的；會和小封面比對，不像就不採用 |
-| 介面照片（底部展示列的主機、雜誌大廳的入口） | `node tools/room3d/take-photos.mjs` | 要先開著 `npm run dev`；模型或燈光改過之後重拍 |
+| 介面照片（底部展示列的主機、雜誌大廳的入口、分享連結的預覽圖） | `node tools/room3d/take-photos.mjs` | 要先開著 `npm run dev`；模型或燈光改過之後重拍。只拍其中一張：後面接網址和 `consoles`、`banner` 或 `share` |
 
 前面兩支會讀寫 `public/assets/room3d/`，不會碰到任何存檔。`take-photos` 用的是全新的瀏覽器，會被通關密碼擋住：先把自己瀏覽器裡 localStorage 的 `h5emu.access.v1` 填進環境變數 `H5EMU_ACCESS` 再執行。

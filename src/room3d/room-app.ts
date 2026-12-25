@@ -26,7 +26,9 @@ import { BLOW, blowPose } from './cart-blow';
 import { RoomCat } from './cat';
 import { CameraRig, fitDistance, type Pose, pose } from './camera-rig';
 import { playedText } from './coins';
-import { Corner, cornerPose } from './corner';
+import { Corner } from './corner';
+import { PRIZE } from './daily';
+import { DailyBoard, dailyGame } from './daily-board';
 import { largeCover, loadCoverList } from './covers';
 import { DemoPlayer } from './demo-player';
 import { Dust } from './dust';
@@ -42,8 +44,8 @@ import type { MonitorAction } from './monitor';
 import { loadRoomModels, type RoomModels } from './models';
 import { Pipeline } from './pipeline';
 import { PlayDiary, type Session } from './play-diary';
-import { CONTROLS, QuickToggle } from './quick-toggle';
-import { chooseQuality, QUALITY, type QualityProfile, type QualityTier, ResolutionGovernor } from './quality';
+import { CONTROLS } from '../ui/free-spot';
+import { chooseQuality, gentler, QUALITY, type QualityProfile, type QualityTier, ResolutionGovernor } from './quality';
 import { type Pickable, LAMP_LIGHT, RoomScene, TV_LIGHT } from './room-scene';
 import type { CrtScreen } from './screen';
 import { sfx } from './sfx';
@@ -62,16 +64,17 @@ import './room3d.css';
 
 type State = 'room' | 'shelf' | 'spot' | 'card' | 'insert' | 'loading' | 'play' | 'eject';
 interface Pick { system: SystemKey; index: number; rom: RomInfo }
-/** 玩這一場帶回來的東西。 */
-interface Earned { coins: number; seconds: number; picture: Blob | null }
+/** 玩這一場帶回來的東西；prize 是完成每日小挑戰送的遊戲幣。 */
+interface Earned { coins: number; prize: number; seconds: number; picture: Blob | null }
+const NOTHING: Readonly<Earned> = { coins: 0, prize: 0, seconds: 0, picture: null };
 interface Options {
   onProgress(ratio: number, text: string): void;
   /** 回到原本的雜誌大廳；broken 代表 3D 畫面已失效，下次要重新建立。 */
   onExit(broken?: boolean): void;
   /** 遊戲開始顯示在電視上。 */
   onPlay(): void;
-  /** 原本就用掌機介面在玩，要換到 3D 畫面。 */
-  onReturn(): void;
+  /** 顯示卡一再重置：畫質降一級，少用一點資源。 */
+  gentle?: boolean;
 }
 
 const MOOD_KEY = 'h5emu.room3d-mood.v1';
@@ -107,6 +110,25 @@ const readStored = (key: string): string | null => { try { return localStorage.g
 const ease = (t: number) => t * t * (3 - 2 * t);
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 
+const onlySwitchKey = (event: KeyboardEvent): boolean => event.key === 'F8';
+
+/**
+ * SFC、MD 的核心在 iframe 裡，焦點在裡面時主畫面收不到按鍵；把 3D 模式的快捷鍵轉出來。
+ * 寫在類別外面，iframe 才不會一直抓著已經收掉的房間。
+ */
+function relayHotkeys(view: Window, relay: { wants(event: KeyboardEvent): boolean }): void {
+  view.addEventListener('keydown', (event) => {
+    if (!document.body.classList.contains('game-active') || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || !relay.wants(event)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    // 選單與離開遊戲沿用主畫面原本的處理；焦點要先回到主畫面，選單才能用鍵盤操作。
+    if (event.code === 'KeyM' || event.key === 'Escape') window.focus();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: event.key, code: event.code, bubbles: true, cancelable: true }));
+  }, true);
+}
+
+export { QuickToggle } from './quick-toggle';
+
 export class RoomApp {
   readonly root = document.createElement('div');
   private readonly view = document.createElement('canvas');
@@ -128,7 +150,6 @@ export class RoomApp {
   private weather: Weather = 'clear';
   private readonly dust = new Dust();
   private readonly toys: RoomToys;
-  private readonly quick: QuickToggle;
   private readonly recent: RecentCarts;
   private readonly gacha: GachaMachine | null;
   private readonly wallClock: WallClock;
@@ -139,6 +160,7 @@ export class RoomApp {
   private readonly stations = new Stations();
   private readonly cat: RoomCat | null;
   private readonly corner: Corner;
+  private readonly daily: DailyBoard;
   private readonly arcades: ArcadeClips;
   /** 方向鍵選到第幾台街機（由左到右）。 */
   private machine = -1;
@@ -146,9 +168,9 @@ export class RoomApp {
   private readonly places = new Map<SystemKey, ShelfSlot[]>();
   private sortIndex = 0;
   /** 玩遊戲時記下時間和畫面。 */
-  private readonly diary = new PlayDiary((session) => { void this.settleSession(session); });
+  private readonly diary = new PlayDiary((session) => { void this.settleSession(session); }, (file, seconds) => { if (this.daily.watch(file, seconds)) showToast(`今日挑戰完成，回房間領 ${PRIZE} 枚遊戲幣`, true); });
   /** 這一場已經結算過的部分（中途切走過畫面）。 */
-  private earned: Earned = { coins: 0, seconds: 0, picture: null };
+  private earned: Earned = { ...NOTHING };
   /** 貓的反應要顯示到什麼時候，期間滑鼠移動不會蓋掉。 */
   private petUntil = 0;
   private petText = '';
@@ -198,6 +220,10 @@ export class RoomApp {
   private console = '';
   private source: FrameSource | null = null;
   private relayed: Window | null = null;
+  /** 哪些按鍵要從遊戲的 iframe 轉出來；房間收掉以後只剩切換 3D 的那一顆。 */
+  private readonly relay = { wants: (event: KeyboardEvent): boolean => onlySwitchKey(event) || (!this.handheld && !this.classicSelected && (event.key === 'F10' || event.code === 'KeyM' || event.key === 'Escape')) };
+  /** 顯示卡把 3D 畫面收回去了，這間房間不能再用。 */
+  private lost = false;
   private exitPath = { above: new THREE.Vector3(), approach: new THREE.Vector3(), seat: new THREE.Vector3() };
   private active: CrtScreen;
   private handheld = false;
@@ -255,9 +281,16 @@ export class RoomApp {
     options.onProgress(0.6, '把卡帶排上架');
     await new Promise((r) => setTimeout(r));
     const app = new RoomApp(models, surfaces, options);
-    if (app.dress(await festive)) app.decorate();
-    options.onProgress(0.85, '接上電視');
-    await app.warmUp();
+    try {
+      if (app.dress(await festive)) app.decorate();
+      options.onProgress(0.85, '接上電視');
+      await app.warmUp();
+      if (app.lost) throw new Error('準備到一半，顯示卡把畫面收回去了');
+    } catch (error) {
+      // 蓋到一半的房間也要收乾淨，不然它會繼續接鍵盤。
+      app.dispose();
+      throw error;
+    }
     options.onProgress(1, '歡迎回來');
     return app;
   }
@@ -278,7 +311,7 @@ export class RoomApp {
       touch: this.touch, deviceMemory: device.deviceMemory, cores: device.hardwareConcurrency,
       renderer: String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)),
     });
-    this.quality = QUALITY[tier];
+    this.quality = QUALITY[options.gentle ? gentler(tier) : tier];
     // 正式版不逐一詢問著色器的編譯結果，才不會卡住主執行緒。
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -313,6 +346,9 @@ export class RoomApp {
       pickWeather: (index) => this.pickWeather(index),
       toggleFestive: () => { void this.toggleFestive(); },
       pickSort: (index) => this.pickSort(index),
+      dailyGo: () => this.daily.go(),
+      dailySwap: () => this.daily.swap(),
+      dailyOpened: () => this.daily.opened(),
       openClassic: () => this.options.onExit(),
       openFile: () => document.getElementById('rom-file-input')?.click(),
       search: (query) => this.search(query),
@@ -348,15 +384,20 @@ export class RoomApp {
       find: (file) => romCatalog.find((rom) => rom.file === file),
       play: (file) => { const at = this.locate(file); if (at) void this.summon(at.system, at.index); },
       walk: () => { this.arrive('corner'); return this.rig.goTo(this.spotPose(), this.seconds(2.3)); },
-      height: () => this.frame.h, look: () => { void this.rig.goTo(this.spotPose(), this.seconds(0.9)); }, visitGacha: () => this.openPlace('gacha'), again: () => { void this.turnToy(); },
+      space: () => ({ w: this.frame.w, h: this.frame.h, ...this.hud.edges() }), look: () => { void this.rig.goTo(this.spotPose(), this.seconds(0.9)); }, visitGacha: () => this.openPlace('gacha'), again: () => { void this.turnToy(); },
       save: (key, value) => this.write(key, value), load: (key) => this.read(key),
     }, models.figures.pin);
+    this.daily = new DailyBoard({
+      hud: this.hud, known: this.played, games: [...this.roms].flatMap(([system, roms]) => roms.map((rom) => dailyGame(system, rom))),
+      ways: new Set([...(this.gacha ? ['gacha' as const] : []), 'tv' as const, ...(this.room.arcades.length ? ['arcade' as const] : [])]),
+      show: (file) => this.openRom(file), visit: (place) => this.openPlace(place), award: (coins) => this.corner.award(coins),
+      save: (key, value) => this.write(key, value), load: (key) => this.read(key),
+    });
     this.arcades = new ArcadeClips(this.room.arcades, {
       find: (file) => romCatalog.find((rom) => rom.file === file),
       sign: (row, rom, accent) => { this.room.setMarquee(row, shortTitle(rom), accent); this.dirty = true; },
     });
     this.room.clearShelf((column, row) => this.zones.some(({ slots }) => slots.some((slot) => Math.floor((slot.x - SHELF.x0) / SHELF.bayPitch) === column && Math.round((slot.y - SHELF.y0) / SHELF.rowPitch) === row)));
-    this.quick = new QuickToggle(() => { if (this.classicSelected) this.options.onReturn(); else this.toggleHandheld(); });
     this.music.onChange = () => this.showMusic();
     this.showMusic();
     this.ambience.volume = this.atmosphere.ambience;
@@ -445,15 +486,14 @@ export class RoomApp {
     // 人在 3D 房間裡時，雜誌大廳那台電視先停著，運算留給這邊的。
     setLobbyCrtPreviewPacer(() => {});
     this.clock.start();
-    if (this.playing) { this.returnToGame(); return; }
+    // 玩到一半才準備好的房間，電視還在播節目，先讓出來。
+    if (this.playing) { this.tv.rest(); this.returnToGame(); return; }
     this.resize();
     if (this.state !== 'room') return;
     void this.rig.goTo(this.entrancePose(), 0);
     void this.rig.goTo(this.roomPose(), this.seconds(this.tall ? 2.6 : 3));
     this.enterRoomState();
     this.view.focus({ preventScroll: true });
-    // 走進房間以後才下載玩具與照片，不拖慢開場。
-    window.setTimeout(() => { void this.corner.load(); }, 2500);
   }
 
   /** 暫時回到雜誌大廳；保留場景，再次進入不必重新載入。 */
@@ -473,9 +513,12 @@ export class RoomApp {
   get suspended(): boolean { return this.root.hidden && !this.handheld; }
 
   dispose(): void {
-    this.clock.stop();
+    this.clock.dispose();
     setLobbyCrtPreviewPacer(null);
     for (const undo of this.cleanup) undo();
+    this.relay.wants = onlySwitchKey;
+    // 玩到一半收掉的話，到現在為止的時間先記下來。
+    if (this.diary.writing) void this.settleSession(this.diary.tally());
     this.source?.dispose();
     this.hero?.dispose();
     this.tv.rest();
@@ -484,7 +527,6 @@ export class RoomApp {
     this.ambience.dispose();
     this.dust.dispose();
     this.understudy?.dispose();
-    this.quick.dispose();
     this.recent.dispose();
     this.gacha?.dispose();
     this.cat?.dispose();
@@ -497,6 +539,8 @@ export class RoomApp {
     this.room.dispose();
     this.renderer.dispose();
     this.root.remove();
+    // 瀏覽器不一定馬上回收舊畫布，先縮到最小，把記憶體讓給下一間。
+    this.view.width = this.view.height = 1;
     document.body.classList.remove('room3d-live', 'room3d-handheld');
   }
 
@@ -527,10 +571,10 @@ export class RoomApp {
     this.view.addEventListener('pointercancel', (event) => { this.pointers.delete(event.pointerId); this.stations.release(); });
     this.view.addEventListener('pointerleave', () => { if (!this.pointers.size) this.hover(null); });
     this.view.addEventListener('wheel', (event) => this.onWheel(event), { passive: false });
-    this.view.addEventListener('webglcontextlost', (event) => {
-      event.preventDefault();
+    this.view.addEventListener('webglcontextlost', () => {
+      if (this.lost) return;
+      this.lost = true;
       // 顯示卡重置時不能中斷遊戲：退回原本的畫面繼續玩。
-      showToast('3D 畫面中斷，已切回原本的介面');
       this.options.onExit(true);
     });
   }
@@ -667,10 +711,7 @@ export class RoomApp {
     const tall = this.aspect < 1;
     if (this.place === 'gacha') return this.gachaPose();
     if (this.place === 'cat' && this.cat) return this.catPose(this.cat);
-    if (this.place === 'corner') {
-      const half = !tall && this.frame.h < 480;
-      return { ...cornerPose(this.aspect, half ? this.corner.low ? 'cabinet' : 'board' : null), shift: { x: 0, y: half ? 0 : this.frame.h * (tall ? -0.09 : -0.03) } };
-    }
+    if (this.place === 'corner') return this.corner.view();
     if (this.place === 'arcade') {
       if (tall) return this.stations.pose(this.frame.h * 0.09);
       const fov = 38, front = 4.95, distance = fitDistance(2.75, 1.5, fov, this.aspect), short = this.frame.h < 480;
@@ -818,6 +859,8 @@ export class RoomApp {
     this.showRecent();
     this.showAttract();
     this.showKeys();
+    // 走進房間以後才下載玩具與照片，不拖慢開場。
+    window.setTimeout(() => { if (this.root.isConnected) void this.corner.load(); }, 2500);
   }
 
   // ===== 最近玩的卡帶 =====
@@ -1007,7 +1050,9 @@ export class RoomApp {
 
   private async playChannel(): Promise<void> {
     const at = this.place === 'tv' && this.tv.rom ? this.locate(this.tv.rom.file) : null;
-    if (at) await this.summon(at.system, at.index);
+    if (!at) return;
+    this.daily.came('tv', this.tv.rom!.file);
+    await this.summon(at.system, at.index);
   }
 
   /** 跑電視示範的背景執行緒最多忙幾成的時間；看不到電視時停著。 */
@@ -1065,6 +1110,7 @@ export class RoomApp {
     const rom = this.roms.get(system)![index], { flow } = this;
     const first = noteDraw(this.gachaLog, rom.file);
     this.write(GACHA_KEY, JSON.stringify(this.gachaLog));
+    this.daily.came('gacha', rom.file);
     this.state = 'card';
     this.place = null;
     this.zone = null;
@@ -1654,24 +1700,26 @@ export class RoomApp {
 
   /** 玩遊戲時記下時間和畫面；玩完換成遊戲幣，最後的畫面貼上回憶牆。 */
   private async witness(): Promise<void> {
-    if (this.playing) { if (!this.diary.writing) { this.earned = { coins: 0, seconds: 0, picture: null }; this.diary.start(); } return; }
+    if (this.playing) { if (!this.diary.writing) { this.earned = { ...NOTHING }; this.diary.start(); } return; }
     if (!this.diary.writing) return;
     const { earned } = this;
     await this.settleSession(await this.diary.stop());
-    const { coins, seconds, picture } = earned, { short } = this.corner;
-    if (!coins && !picture) return;
+    const { coins, prize, seconds, picture } = earned, { short } = this.corner;
+    if (!coins && !prize && !picture) return;
     // 等卡帶拔出來、飛回架上再告訴他。
     window.setTimeout(() => {
       if (this.suspended || (this.state !== 'shelf' && this.state !== 'room' && this.state !== 'spot')) return;
       const played = `玩了 ${playedText(seconds)}`;
-      this.hud.showSouvenir(picture, coins ? `得到 ${coins} 枚遊戲幣` : '貼上回憶牆了',
+      if (prize) this.hud.showSouvenir(picture, '今天的小挑戰完成了！', `得到 ${coins + prize} 枚遊戲幣，${prize > PRIZE ? '集點卡也集滿了' : '集點卡蓋了一格'}`, () => this.hud.openDaily());
+      else this.hud.showSouvenir(picture, coins ? `得到 ${coins} 枚遊戲幣` : '貼上回憶牆了',
         coins ? picture ? `${played}，照片貼上回憶牆了` : played : `${played}，再玩 ${short} 分鐘多一枚遊戲幣`, () => this.openPlace('corner'));
-      if (coins) sfx.coin(); else sfx.photo();
+      if (coins || prize) sfx.coin(); else sfx.photo();
     }, 2300);
   }
 
   private async settleSession(session: Session): Promise<void> {
     const { earned } = this;
+    earned.prize += this.daily.settle(session.file, session.seconds);
     if (session.file) this.write(PLAYED_KEY, JSON.stringify([...this.played, session.file]));
     const { coins, picture } = await this.corner.remember(session);
     earned.seconds += session.seconds;
@@ -1697,7 +1745,6 @@ export class RoomApp {
     this.nextScreenPoll = 0;
     if (this.suspended) return;
     this.options.onPlay();
-    this.quick.place();
     if (!this.handheld) void this.settle(direct);
   }
 
@@ -2196,6 +2243,7 @@ export class RoomApp {
   private followTime(now: number): void {
     if (now < this.nextMoodCheck) return;
     this.nextMoodCheck = now + 20_000;
+    this.daily.turnPage();
     if (this.state !== 'room') return;
     if (this.moodIndex === MOODS.length && this.mood.key !== this.moodShown) void this.changeMood(this.moodIndex, true);
     else if (this.atmosphere.weather === 'auto' && weatherAt(new Date()) !== this.weather) this.melt(() => this.setMood(this.moodIndex, true));
@@ -2387,7 +2435,7 @@ export class RoomApp {
       // 遠遠地點街機是走過去；站在它前面再點，就玩正在播的那一款。
       if (!this.room.arcades.some(({ id }) => id === hit.item.id)) this.openShelf(hit.item.system);
       else if (!this.atArcade) this.openPlace('arcade');
-      else if (rom) this.openRom(rom.file); else this.openShelf(hit.item.system);
+      else if (rom) this.playMachine(rom); else this.openShelf(hit.item.system);
       return;
     }
     if (hit.item.id === 'tv') { if (this.place === 'tv') this.turnChannel(1); else this.openPlace('tv'); } else this.useProp(hit.item.id, event);
@@ -2500,20 +2548,11 @@ export class RoomApp {
     else if (tries > 0) window.setTimeout(() => this.relayFromClassic(tries - 1), 250);
   }
 
-  /** SFC、MD 的核心在 iframe 裡，焦點在裡面時主畫面收不到按鍵；把 3D 模式的快捷鍵轉出來。 */
+  /** 每個遊戲頁面只掛一次。 */
   private relayKeys(view: Window): void {
     if (view === window || view === this.relayed) return;
     this.relayed = view;
-    view.addEventListener('keydown', (event) => {
-      if (!this.playing || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-      const wanted = event.key === 'F8' || (!this.handheld && !this.classicSelected && (event.key === 'F10' || event.code === 'KeyM' || event.key === 'Escape'));
-      if (!wanted) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      // 選單與離開遊戲沿用主畫面原本的處理；焦點要先回到主畫面，選單才能用鍵盤操作。
-      if (event.code === 'KeyM' || event.key === 'Escape') window.focus();
-      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: event.key, code: event.code, bubbles: true, cancelable: true }));
-    }, true);
+    relayHotkeys(view, this.relay);
   }
 
   // ===== 手把 =====
@@ -2638,8 +2677,13 @@ export class RoomApp {
   /** @returns 有選到一台，而且它正在播某一款 */
   private useMachine(): boolean {
     const rom = this.machineAt?.rom;
-    if (rom) this.openRom(rom.file);
+    if (rom) this.playMachine(rom);
     return Boolean(rom);
+  }
+
+  private playMachine(rom: RomInfo): void {
+    this.daily.came('arcade', rom.file);
+    this.openRom(rom.file);
   }
 
   /** 在架上移動選取框，鏡頭跟著走。 */
@@ -2671,15 +2715,8 @@ export class RoomApp {
 
   private onKey(event: KeyboardEvent): void {
     if (document.body.classList.contains('binding-capture')) return;
-    if (this.classicSelected) {
-      if (!this.playing || event.key !== 'F8' || event.repeat) return;
-      event.preventDefault();
-      event.stopPropagation();
-      this.options.onReturn();
-      return;
-    }
+    if (this.classicSelected) return;
     if (this.playing) {
-      if (event.key === 'F8' && !event.repeat) { event.preventDefault(); event.stopPropagation(); this.toggleHandheld(); }
       if (event.key === 'F10' && !event.repeat && !this.handheld) { event.preventDefault(); event.stopPropagation(); this.cycleView(); }
       return;
     }

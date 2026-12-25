@@ -16,7 +16,7 @@ import { configureN64AudioWorklet, resumeAudio } from '../../audio/audio-output'
 import { stopSnes9xBackend } from '../emulatorjs/emulatorjs-backend';
 import { stopFbNeoBackend } from '../fbneo/fbneo-backend';
 import { stopEmulation } from '../lifecycle';
-import { activateN64Canvas, drawN64GraphicsError, getN64GraphicsCapability, lockN64RenderSize, restoreWasmCanvas, settleN64CanvasLayout } from './n64-canvas';
+import { activateN64Canvas, drawN64GraphicsError, followStageSize, getN64GraphicsCapability, lockN64RenderSize, restoreWasmCanvas, settleN64CanvasLayout } from './n64-canvas';
 import { resetWasmCore } from '../native/native-core';
 import { releaseAllN64Inputs } from '../../input/n64-keys';
 import { hideRomSelector, showRomSelector } from '../../session/game-loader';
@@ -32,6 +32,11 @@ type N64EmulatorControls = EmulatorControls & {
 
 export let n64Controls: N64EmulatorControls | null = null;
 
+/** 暫停中：主迴圈照樣排程，但不進核心。 */
+let n64Frozen = false;
+
+let stopFollowingStage: (() => void) | null = null;
+
 let n64PerformanceProfile: N64PerformanceProfile = selectN64PerformanceProfile();
 
 let n64BenchmarkSession: N64BenchmarkSession | null = null;
@@ -43,6 +48,15 @@ let n64GlCallCounter: GlCallCounter | null = null;
 let n64GlCallBaseline: GlCallCounts = {};
 
 let n64LatestGlCalls: GlCallSummary | null = null;
+
+
+/**
+ * 暫停與繼續都停在兩個畫面之間。
+ * 核心自己的 pause() 會停在一個畫面的中間，剛好跑在動態編譯的程式裡時接不回來，會直接當掉。
+ */
+export function setN64Frozen(frozen: boolean): void {
+  n64Frozen = frozen;
+}
 
 
 function describeN64Failure(reason: unknown): { message: string; stack?: string } {
@@ -347,16 +361,21 @@ export async function startN64Game(romData: ArrayBuffer, forceNpmRuntime = false
     const createMupen64PlusWeb = runtimeModule.default;
     console.info(`[N64] runtime: ${useRebuiltRuntime ? 'rebuilt fork' : 'npm 1.5.7'}`);
     let n64CanvasReady = false;
+    const windowSize = () => `${window.innerWidth}x${window.innerHeight}`, sizeAtStart = windowSize();
     const finalizeN64Canvas = () => {
       if (n64CanvasReady) return;
       n64CanvasReady = true;
       lockN64RenderSize(n64Canvas, n64PerformanceProfile);
+      stopFollowingStage?.();
+      stopFollowingStage = followStageSize(n64Canvas, windowSize() !== sizeAtStart);
       document.body.classList.remove('n64-initializing');
       resumeAudio();
     };
     n64Controls = await createMupen64PlusWeb({
       canvas: n64Canvas,
       romData,
+      // Emscripten 每一圈開始前會先問；回傳 false 就跳過這一圈。
+      preMainLoop: () => !n64Frozen,
       beginStats: () => {
         finalizeN64Canvas();
         n64Telemetry.beginStats();
@@ -547,6 +566,9 @@ export async function stopN64Backend(): Promise<void> {
     }
     n64Controls = null;
   }
+  n64Frozen = false;
+  stopFollowingStage?.();
+  stopFollowingStage = null;
   globalThis.__n64WebCounters = undefined;
   n64GlCallCounter?.uninstall();
   n64GlCallCounter = null;

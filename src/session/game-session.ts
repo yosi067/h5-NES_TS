@@ -7,10 +7,15 @@ import { mobileTools, refreshToolsPanels } from '../features/player-features';
 import { resetSpeedControls, syncFastForwardBackend } from '../features/speed';
 import { heldNativeButtons } from '../input/native-input';
 import { autosaveNow, hideResumeBanner, offerAutoSaveResume } from '../saves/autosave';
+import { desktopStage } from '../ui/desktop-controls';
+import { gameHold } from './auto-pause';
 
 /** 每款遊戲成功開始執行後呼叫一次。 */
 export function onGameStarted(): void {
   runtime.gameSessionActive = true;
+  gameHold.reset();
+  // 從選單載入另一款遊戲時選單還開著；新遊戲已經在跑了，收起來。
+  desktopStage?.closeDrawer();
   resetSpeedControls();
   heldNativeButtons[0].clear();
   heldNativeButtons[1].clear();

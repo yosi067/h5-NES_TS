@@ -44,6 +44,9 @@ export function chooseQuality(hints: DeviceHints): QualityTier {
   return 'medium';
 }
 
+/** 低一級的畫質；已經最低就不變。 */
+export const gentler = (tier: QualityTier): QualityTier => (tier === 'high' ? 'medium' : 'low');
+
 /**
  * 動態解析度：連續掉幀就降，長時間寬裕才升，避免來回跳動。
  * 回傳新的比例；不需要變更時回傳 null。

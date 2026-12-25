@@ -12,7 +12,7 @@ import { moodAt, MOODS, withSwitches } from '../src/room3d/lighting';
 import { TRACKS } from '../src/room3d/lofi';
 import { PHOTO_LIMIT, placePhoto } from '../src/room3d/photo-store';
 import { packSheet } from '../src/room3d/print-sheet';
-import { chooseQuality, ResolutionGovernor } from '../src/room3d/quality';
+import { chooseQuality, gentler, ResolutionGovernor } from '../src/room3d/quality';
 import { findFreeSpot } from '../src/room3d/quick-toggle';
 import { recentGames, sinceText } from '../src/room3d/recent-carts';
 import { refine } from '../src/room3d/refine';
@@ -102,6 +102,10 @@ describe('畫質分級', () => {
     expect(chooseQuality({ touch: true, deviceMemory: 8, cores: 8, renderer: 'Adreno (TM) 740' })).toBe('medium');
     expect(chooseQuality({ touch: true, deviceMemory: 4, cores: 8, renderer: 'Mali-G52' })).toBe('low');
     expect(chooseQuality({ touch: false, renderer: 'Google SwiftShader' })).toBe('low');
+  });
+
+  it('3D 畫面一再中斷時降一級，最低就不再降', () => {
+    expect([gentler('high'), gentler('medium'), gentler('low')]).toEqual(['medium', 'low', 'low']);
   });
 
   it('持續掉幀才降解析度，切換分頁的停頓不算，且有下限', () => {

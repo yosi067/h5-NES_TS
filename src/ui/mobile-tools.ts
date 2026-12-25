@@ -1,3 +1,4 @@
+import { CONTROLS, nearestFree } from './free-spot';
 import { mountToolsPanel, type ToolsApi, type ToolsPanel } from './tools-panel';
 
 /**
@@ -19,7 +20,13 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-export function mountMobileTools(api: ToolsApi & { returnToLobby(): void }): MobileTools {
+export interface MobileToolsApi extends ToolsApi {
+  returnToLobby(): void;
+  /** 選單開著時讓遊戲停著；關掉時呼叫回傳的函式。 */
+  hold(): () => void;
+}
+
+export function mountMobileTools(api: MobileToolsApi): MobileTools {
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'mobile-tools-trigger';
@@ -43,6 +50,11 @@ export function mountMobileTools(api: ToolsApi & { returnToLobby(): void }): Mob
   head.className = 'mobile-tools-head';
   const title = document.createElement('strong');
   title.textContent = '遊戲功能';
+  const note = document.createElement('small');
+  note.textContent = '暫停中，關閉就繼續';
+  const heading = document.createElement('div');
+  heading.className = 'mobile-tools-title';
+  heading.append(title, note);
   const lobbyButton = document.createElement('button');
   lobbyButton.type = 'button';
   lobbyButton.className = 'stage-action stage-action-small stage-action-danger';
@@ -55,17 +67,19 @@ export function mountMobileTools(api: ToolsApi & { returnToLobby(): void }): Mob
   const headActions = document.createElement('div');
   headActions.className = 'mobile-tools-head-actions';
   headActions.append(lobbyButton, closeButton);
-  head.append(title, headActions);
+  head.append(heading, headActions);
 
   const body = document.createElement('div');
   body.className = 'mobile-tools-body';
   sheet.append(head, body);
   document.body.append(trigger, scrim, sheet);
 
-  const panel: ToolsPanel = mountToolsPanel(body, api, { includeSlots: true, includeTouch: true });
+  // 讀檔成功就直接接著玩，不用再自己關選單。
+  const panel: ToolsPanel = mountToolsPanel(body, api, { includeSlots: true, includeTouch: true, onLoaded: () => hide() });
 
   // 把按鈕貼在「H5-EMU」品牌字右側：直向是畫面與手把之間的橫條，橫向是左欄的標籤，
-  // 兩處都是裝飾空間，不會蓋到遊戲畫面或任何按鍵。品牌字不可見時才退回視窗左上角。
+  // 兩處通常是裝飾空間；少數版面（橫拿的 N64、很矮的手機）那裡有按鍵，就移到最近的空位。
+  // 品牌字不可見時才退回視窗左上角。
   const TRIGGER_SIZE = 34;
   let placeFrame: number | null = null;
   const placeTrigger = () => {
@@ -86,8 +100,10 @@ export function mountMobileTools(api: ToolsApi & { returnToLobby(): void }): Mob
     const trailing = afterContent && afterContent !== 'none' && afterContent !== 'normal' ? 16 : 0;
     const left = Math.min(window.innerWidth - TRIGGER_SIZE - 4, rect.right + 8 + trailing);
     const top = Math.max(4, rect.top + rect.height / 2 - TRIGGER_SIZE / 2);
-    trigger.style.left = `${Math.round(left)}px`;
-    trigger.style.top = `${Math.round(top)}px`;
+    const taken = [...document.querySelectorAll(`${CONTROLS}, .screen-bezel`)].map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
+    const spot = nearestFree(Math.round(left), Math.round(top), TRIGGER_SIZE, taken, window.innerWidth, window.innerHeight);
+    trigger.style.left = `${spot.x}px`;
+    trigger.style.top = `${spot.y}px`;
     trigger.classList.add('is-anchored');
   };
   const schedulePlace = () => {
@@ -105,9 +121,11 @@ export function mountMobileTools(api: ToolsApi & { returnToLobby(): void }): Mob
   schedulePlace();
 
   let open = false;
+  let letGo: (() => void) | null = null;
   const show = () => {
     if (open) return;
     open = true;
+    letGo = api.hold();
     panel.refresh();
     scrim.hidden = false;
     sheet.hidden = false;
@@ -122,6 +140,8 @@ export function mountMobileTools(api: ToolsApi & { returnToLobby(): void }): Mob
   const hide = () => {
     if (!open) return;
     open = false;
+    letGo?.();
+    letGo = null;
     sheet.classList.remove('is-open');
     scrim.classList.remove('is-open');
     sheet.hidden = true;

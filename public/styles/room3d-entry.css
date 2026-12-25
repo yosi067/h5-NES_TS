@@ -22,6 +22,36 @@
 .room3d-banner-go { flex: 0 0 auto; padding: 11px 16px; border-radius: 6px; background: #ffb45c; color: #17131a; font-size: 15px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
 .room3d-banner:hover .room3d-banner-go { background: #ffc987; }
 .room3d-banner:focus-visible { outline: 3px solid #ffb45c; outline-offset: -3px; }
+.room3d-banner + .lobby-tools > .lobby-shelves { margin-top: clamp(16px, 2.4vw, 26px); }
+
+/* 橫幅屬於封面：進入某台主機的清單時封面會收起來，橫幅跟著收，不佔清單的高度。 */
+.lobby-cover-header[style*="display: none"] + .room3d-banner { display: none; }
+
+/* 手機橫放時高度很寶貴：橫幅放進封面中間的空位，書架、主機和清單維持原本的大小。 */
+@media (orientation: landscape) and (max-height: 620px) {
+  body.lobby-compact .room3d-banner {
+    position: absolute;
+    /* 封面本身的層級是 1；不排在它上面的話，看得到卻點不到。 */
+    z-index: 2;
+    top: 15px;
+    left: 166px;
+    right: 100px;
+    align-items: center;
+    width: auto;
+    height: 62px;
+    min-height: 0;
+    padding: 0 9px 0 14px;
+    border-radius: 6px;
+    background: linear-gradient(90deg, rgba(20, 13, 22, 0.88), rgba(20, 13, 22, 0.3) 70%), var(--room3d-photo) center 46% / cover #1b1420;
+  }
+  body.lobby-compact .room3d-banner b { font-size: 17px; white-space: nowrap; }
+  body.lobby-compact .room3d-banner-copy span { font-size: 12px; }
+  body.lobby-compact .room3d-banner-go { padding: 14px; font-size: 14px; }
+  body.lobby-compact .room3d-banner + .lobby-tools > .lobby-shelves { margin-top: 0; }
+}
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 720px) {
+  body.lobby-compact .room3d-banner-copy span { display: none; }
+}
 
 /* 桌機工具列的「3D 畫面」與手機 ☰ 選單的切換項目：進過 3D 收藏室才會出現。 */
 .room3d-return { display: none !important; }

@@ -1,14 +1,19 @@
 import { mountBindingPanel, type BindingPanel } from './binding-panel';
 import type { BindingLayout, BindingStore } from './input-bindings';
+import { mountSlotPicture, type SlotLook } from './slot-picture';
 import { chooseHudPlacement, computeStageFit, parseAspectRatio } from './stage-fit';
 
 export interface StageActions {
-  isRunning(): boolean;
+  /** 選單開著時讓遊戲停著；關掉時呼叫回傳的函式。 */
+  hold(): () => void;
+  isPaused(): boolean;
+  /** 停著，選單關掉之後也不動。 */
   pause(): void;
   resume(): void;
   reset(): void;
   save(slot: number): void;
-  load(slot: number): void;
+  /** 回傳有沒有讀到存檔。 */
+  load(slot: number): Promise<boolean>;
   returnToLobby(): void;
   openRomFile(): void;
   toggleFullscreen(): void;
@@ -18,6 +23,8 @@ export interface StageActions {
   notify(message: string): void;
   /** 選用：回傳欄位的存檔時間或狀態（「空」「有存檔」）。 */
   describeSlot?(slot: number): Promise<string>;
+  /** 選用：存檔當時的畫面；這款遊戲沒有即時存檔時是 null。 */
+  lookSlot?(slot: number): Promise<SlotLook | null>;
 }
 
 /** 選用：放在「操作」分頁存檔欄位下方的額外區塊（快轉、存檔備份）。 */
@@ -32,6 +39,8 @@ export interface StageSettings {
 }
 
 export interface DesktopStage {
+  /** 存檔格的時間或畫面有更新。 */
+  refreshSlots(): void;
   /** 遊戲或主機切換後呼叫，更新標題、跑馬燈與按鍵配置。 */
   refresh(): void;
   toggleDrawer(): void;
@@ -190,11 +199,15 @@ export function mountDesktopStage(options: {
   pauseButton.type = 'button';
   const resetButton = el('button', 'stage-action', '重置遊戲');
   resetButton.type = 'button';
-  playGroup.append(pauseButton, resetButton);
+  const stayButton = el('button', 'stage-action stage-action-small stage-action-wide', '收起選單，畫面先停著');
+  stayButton.type = 'button';
+  playGroup.append(pauseButton, resetButton, stayButton);
   const slotTitle = el('h3', 'stage-heading', '即時存檔');
   const slotList = el('div', 'stage-slots');
   const slotStatus = new Map<number, HTMLElement>();
+  const slotPictures = new Map<number, ReturnType<typeof mountSlotPicture>>();
   const updateSlotStatus = () => {
+    if (actions.lookSlot) for (const [slot, show] of slotPictures) void actions.lookSlot(slot).then(show).catch(() => {});
     if (!actions.describeSlot) return;
     for (const [slot, node] of slotStatus) {
       void actions.describeSlot(slot).then((text) => { node.textContent = text; }).catch(() => { node.textContent = ''; });
@@ -217,8 +230,10 @@ export function mountDesktopStage(options: {
     });
     const load = el('button', 'stage-action stage-action-small', '讀取');
     load.type = 'button';
-    load.addEventListener('click', () => actions.load(slot));
+    // 讀檔成功就直接接著玩，不用再自己關選單。
+    load.addEventListener('click', () => { void actions.load(slot).then((ok) => { if (ok) playOn(); }); });
     row.append(save, load);
+    slotPictures.set(slot, mountSlotPicture(row));
     slotList.appendChild(row);
   }
   const systemGroup = el('div', 'stage-group');
@@ -268,7 +283,7 @@ export function mountDesktopStage(options: {
   // 說明
   const helpPanel = panelNodes.get('help')!;
   const shortcuts: Array<[string, string]> = [
-    ['M / F1', '開關選單'],
+    ['M / F1', '開關選單（打開時遊戲自動暫停）'],
     ['Esc', '關閉選單（選單關閉時返回大廳）'],
     ['F5 / F7', '快速存檔 / 讀檔（欄位 1）'],
     ['Shift + F1~F4', '存到欄位 2~5'],
@@ -287,6 +302,7 @@ export function mountDesktopStage(options: {
 
   // ---- 行為 ----
   let isOpen = false;
+  let letGo: (() => void) | null = null;
   let lastFocus: HTMLElement | null = null;
 
   const applySettings = () => {
@@ -297,12 +313,14 @@ export function mountDesktopStage(options: {
   };
 
   const updatePauseLabel = () => {
-    pauseButton.textContent = actions.isRunning() ? '暫停' : '繼續';
+    pauseButton.textContent = actions.isPaused() ? '繼續遊戲' : '暫停';
+    stayButton.disabled = !actions.isPaused();
   };
 
   const openDrawer = () => {
     if (isOpen) return;
     isOpen = true;
+    letGo = actions.hold();
     lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     updatePauseLabel();
     updateSlotStatus();
@@ -320,6 +338,8 @@ export function mountDesktopStage(options: {
   const closeDrawer = () => {
     if (!isOpen) return;
     isOpen = false;
+    letGo?.();
+    letGo = null;
     bindingPanel.cancelCapture();
     drawer.classList.remove('is-open');
     scrim.classList.remove('is-open');
@@ -330,15 +350,27 @@ export function mountDesktopStage(options: {
   };
 
   const toggleDrawer = () => (isOpen ? closeDrawer() : openDrawer());
+  const playOn = () => {
+    actions.resume();
+    closeDrawer();
+  };
 
   menuButton.addEventListener('click', toggleDrawer);
   closeButton.addEventListener('click', closeDrawer);
   scrim.addEventListener('click', closeDrawer);
   fullscreenButton.addEventListener('click', () => actions.toggleFullscreen());
   pauseButton.addEventListener('click', () => {
-    if (actions.isRunning()) actions.pause();
-    else actions.resume();
+    if (actions.isPaused()) {
+      playOn();
+      return;
+    }
+    actions.pause();
     updatePauseLabel();
+  });
+  stayButton.addEventListener('click', () => {
+    actions.pause();
+    closeDrawer();
+    actions.notify('遊戲停著，按 M 打開選單再繼續');
   });
   resetButton.addEventListener('click', () => {
     actions.reset();
@@ -522,6 +554,7 @@ export function mountDesktopStage(options: {
       updateSlotStatus();
       scheduleFit();
     },
+    refreshSlots() { if (isOpen) updateSlotStatus(); },
     toggleDrawer,
     closeDrawer,
   };

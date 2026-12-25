@@ -91,6 +91,51 @@ body.game-active:not(.desktop-ui) #gameboy-shell :is(input, textarea) {
   font-size: 11px;
 }
 
+/* 存檔格最左邊的小圖：存檔當時的畫面。沒有圖的時候維持原本的三欄。 */
+.stage-slot.has-picture {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  padding-left: 6px;
+}
+
+.slot-picture {
+  display: grid;
+  place-items: center;
+  position: relative;
+  box-sizing: border-box;
+  width: 60px;
+  height: 45px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #08080b;
+}
+
+.slot-picture[hidden],
+.slot-picture img[hidden] {
+  display: none;
+}
+
+.slot-picture img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.slot-picture[data-look="empty"] {
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  background: none;
+}
+
+/* 以前存的檔沒有拍到畫面。 */
+.slot-picture[data-look="saved"]::after {
+  content: '💾';
+  font-size: 16px;
+  opacity: 0.6;
+}
+
 /* ---------- 手機功能選單 ---------- */
 .mobile-tools-trigger,
 .mobile-tools-scrim,
@@ -193,8 +238,21 @@ body.game-active.mobile-landscape-mode:not(.desktop-ui) .mobile-tools-sheet.is-o
   font-size: 16px;
 }
 
+.mobile-tools-title {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mobile-tools-title small {
+  color: rgba(242, 238, 228, 0.6);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .mobile-tools-head-actions {
   display: flex;
+  flex: none;
   gap: 8px;
 }
 
@@ -231,10 +289,14 @@ body.game-active.mobile-landscape-mode:not(.desktop-ui) .mobile-tools-sheet.is-o
   display: none;
 }
 
+/* 用左右邊界加自動外距置中：以 left 50% 置中時，直式手機只剩一半寬度可用，文字會被擠到看不見。 */
 .resume-banner {
   position: fixed;
   top: calc(env(safe-area-inset-top, 0px) + 10px);
-  left: 50%;
+  right: 12px;
+  left: 12px;
+  width: max-content;
+  margin: 0 auto;
   z-index: 890;
   display: flex;
   align-items: center;
@@ -248,7 +310,6 @@ body.game-active.mobile-landscape-mode:not(.desktop-ui) .mobile-tools-sheet.is-o
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
   color: #f2eee4;
   font: 13px/1.4 system-ui, 'Noto Sans TC', sans-serif;
-  transform: translateX(-50%);
   animation: resume-banner-in 220ms ease-out;
 }
 
@@ -257,6 +318,22 @@ body.game-active.mobile-landscape-mode:not(.desktop-ui) .mobile-tools-sheet.is-o
   color: rgba(242, 238, 228, 0.75);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 有當時畫面的提示：圖在最左邊，時間換到第二行。 */
+.resume-banner.has-picture {
+  gap: 8px;
+  padding-left: 8px;
+}
+
+.resume-banner img {
+  flex: none;
+  width: 52px;
+  height: 39px;
+  border-radius: 7px;
+  background: #08080b;
+  object-fit: contain;
+  pointer-events: none;
 }
 
 .resume-banner-go {
@@ -283,8 +360,8 @@ body.game-active.mobile-landscape-mode:not(.desktop-ui) .mobile-tools-sheet.is-o
 }
 
 @keyframes resume-banner-in {
-  from { opacity: 0; transform: translate(-50%, -8px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
 }
 
 /* ---------- 觸控按鍵外觀（只在使用者調整過時套用） ---------- */
@@ -536,12 +613,12 @@ body.pad-scale-custom :is(.ab-container, .snes-right-area, .arcade-panel, .n64-f
 }
 
 /* 手機橫向大廳較擠：書架只保留一列，搜尋框縮小。 */
-body.mobile-landscape-mode .lobby-tools {
+body.lobby-compact .lobby-tools {
   gap: 8px;
   margin-bottom: 10px;
 }
 
-body.mobile-landscape-mode .lobby-search-input {
+body.lobby-compact .lobby-search-input {
   min-height: 38px;
   font-size: 14px;
 }

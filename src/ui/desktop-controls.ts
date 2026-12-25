@@ -6,10 +6,10 @@ import { mountDesktopFramePicker, mountToolsPanel } from './tools-panel';
 import { runtime } from '../app/runtime';
 import { featureSettings, inputBindings } from '../app/preferences';
 import { getActiveBackend } from '../backends/registry';
-import { startEmulation, stopEmulation } from '../backends/lifecycle';
-import { createToolsApi, toolsPanelRefreshers } from '../features/player-features';
+import { createToolsApi, lookSaveSlot, toolsPanelRefreshers } from '../features/player-features';
 import { getBindingLayout } from '../input/actions';
 import { describeSaveSlot, loadStateForUser, saveStateForUser } from '../saves/save-states';
+import { gameHold } from '../session/auto-pause';
 import { confirmReturnToMachineMenu, loadRomFromFile } from '../session/game-loader';
 import { showToast } from './dialogs';
 
@@ -63,12 +63,16 @@ export function setupDesktopControls(): void {
     shell: runtime.gameboyShell,
     bindings: inputBindings,
     actions: {
-      isRunning: () => runtime.isRunning,
-      pause: stopEmulation,
-      resume: startEmulation,
-      reset: () => getActiveBackend().reset(),
+      hold: () => gameHold.hold(),
+      isPaused: () => gameHold.paused,
+      pause: () => gameHold.stay(),
+      resume: () => gameHold.playOn(),
+      reset() {
+        gameHold.playOn();
+        getActiveBackend().reset();
+      },
       save: (slot) => { void saveStateForUser(slot, true); },
-      load: (slot) => { void loadStateForUser(slot, true); },
+      load: (slot) => loadStateForUser(slot, true),
       returnToLobby: () => { void confirmReturnToMachineMenu(); },
       openRomFile: () => document.getElementById('rom-input')?.click(),
       toggleFullscreen,
@@ -77,6 +81,7 @@ export function setupDesktopControls(): void {
       getGameTitle: () => runtime.currentGameTitle || runtime.currentRomFilename.replace(/\.[^.]+$/, ''),
       notify: showToast,
       describeSlot: describeSaveSlot,
+      lookSlot: lookSaveSlot,
     },
     screenExtras: {
       mount: (container) => mountDesktopFramePicker(container, featureSettings),

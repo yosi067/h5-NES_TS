@@ -4,10 +4,23 @@
 import { isSnes9xActive } from '../backends/active';
 import { setFastForwardHeld } from '../features/speed';
 import { loadStateForUser, saveStateForUser } from '../saves/save-states';
+import { gameHold } from '../session/auto-pause';
 import { confirmReturnToMachineMenu } from '../session/game-loader';
+import { desktopStage } from '../ui/desktop-controls';
 import { showToast } from '../ui/dialogs';
 
 // ===== 鍵盤快捷鍵 =====
+
+/** 讀到存檔就接著玩：停著或開著選單時按讀檔，也不用再按一次繼續。 */
+async function loadAndPlay(slot: number): Promise<boolean> {
+  const loaded = await loadStateForUser(slot);
+  if (loaded) {
+    gameHold.playOn();
+    desktopStage?.closeDrawer();
+  }
+  return loaded;
+}
+
 
 export function setupKeyboardShortcuts(): void {
   document.addEventListener('keydown', (e) => {
@@ -17,7 +30,7 @@ export function setupKeyboardShortcuts(): void {
     }
     if (e.key === 'F7') {
       e.preventDefault();
-      void loadStateForUser(0);
+      void loadAndPlay(0);
     }
     if (e.key >= 'F1' && e.key <= 'F4' && e.shiftKey) {
       e.preventDefault();
@@ -27,7 +40,7 @@ export function setupKeyboardShortcuts(): void {
     if (e.key >= '1' && e.key <= '4' && e.ctrlKey) {
       e.preventDefault();
       const slot = parseInt(e.key);
-      void loadStateForUser(slot);
+      void loadAndPlay(slot);
     }
     // 瀏覽器返回手勢與退出全螢幕也可能送出 Escape，避免直接銷毀遊戲核心。
     if (e.key === 'Escape' && !e.repeat && !document.fullscreenElement) {
@@ -45,6 +58,15 @@ export function setupKeyboardShortcuts(): void {
       setFastForwardHeld(event.data.pressed);
       return;
     }
+    if (event.data.action === 'key') {
+      // 開選單、返回大廳：交給主畫面原本的處理。3D 畫面自己會轉送，不能重複。
+      const { code, key } = event.data;
+      if (document.body.classList.contains('room3d-live') || !['KeyM', 'F1', 'Escape'].includes(code)) return;
+      // 焦點先回到主畫面，選單才能用鍵盤操作。
+      window.focus();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { code, key: String(key), bubbles: true, cancelable: true }));
+      return;
+    }
 
     const slot = typeof event.data.slot === 'number' && Number.isInteger(event.data.slot)
       ? event.data.slot
@@ -52,7 +74,7 @@ export function setupKeyboardShortcuts(): void {
     if (event.data.action === 'save' || event.data.action === 'load') {
       const operation = event.data.action === 'save'
         ? saveStateForUser(slot)
-        : loadStateForUser(slot);
+        : loadAndPlay(slot);
       void operation.then(success => {
         showToast(success
           ? (event.data.action === 'save' ? '✅ 存檔成功' : '✅ 讀取成功')

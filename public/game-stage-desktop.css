@@ -566,6 +566,10 @@ body.desktop-ui.game-active .stage-drawer.is-open {
   padding: 4px 12px;
 }
 
+.stage-group .stage-action-wide {
+  grid-column: 1 / -1;
+}
+
 .stage-slots {
   display: grid;
   gap: 6px;

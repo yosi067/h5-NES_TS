@@ -449,14 +449,14 @@ body.mobile-landscape-mode {
   padding: 0;
 }
 
-body.mobile-landscape-mode .rom-selector {
+body.lobby-compact .rom-selector {
   align-items: stretch;
   justify-content: stretch;
   padding: max(4px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
   overflow: hidden;
 }
 
-body.mobile-landscape-mode .rom-selector-content {
+body.lobby-compact .rom-selector-content {
   max-width: none;
   width: 100%;
   height: calc(var(--app-height, 100dvh) - max(8px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)));
@@ -467,27 +467,27 @@ body.mobile-landscape-mode .rom-selector-content {
   min-height: 0;
 }
 
-body.mobile-landscape-mode .rom-selector-header {
+body.lobby-compact .rom-selector-header {
   margin-bottom: 6px;
   flex: 0 0 auto;
 }
 
-body.mobile-landscape-mode .rom-selector-header .brand-nintendo,
-body.mobile-landscape-mode .selector-subtitle {
+body.lobby-compact .rom-selector-header .brand-nintendo,
+body.lobby-compact .selector-subtitle {
   display: none;
 }
 
-body.mobile-landscape-mode .rom-selector-header .brand-name {
+body.lobby-compact .rom-selector-header .brand-name {
   font-size: 18px;
   line-height: 1;
 }
 
-body.mobile-landscape-mode .rom-selector-header h2 {
+body.lobby-compact .rom-selector-header h2 {
   font-size: 14px;
   margin: 4px 0 0;
 }
 
-body.mobile-landscape-mode .machine-grid {
+body.lobby-compact .machine-grid {
   grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   gap: 8px;
   align-items: start;
@@ -498,13 +498,13 @@ body.mobile-landscape-mode .machine-grid {
   -webkit-overflow-scrolling: touch;
 }
 
-body.mobile-landscape-mode .machine-card-shell {
+body.lobby-compact .machine-card-shell {
   min-height: 78px;
   padding: 8px 8px 0 0;
   align-self: start;
 }
 
-body.mobile-landscape-mode .machine-card {
+body.lobby-compact .machine-card {
   height: auto;
   min-height: 88px;
   grid-template-columns: 62px minmax(0, 1fr);
@@ -516,7 +516,7 @@ body.mobile-landscape-mode .machine-card {
   box-shadow: 0 4px 0 #0b0b0f, 0 8px 16px rgba(0,0,0,0.34);
 }
 
-body.mobile-landscape-mode .machine-art {
+body.lobby-compact .machine-art {
   display: block;
   grid-row: 1 / 3;
   width: 62px;
@@ -525,20 +525,20 @@ body.mobile-landscape-mode .machine-art {
   border-radius: 5px;
 }
 
-body.mobile-landscape-mode .machine-art::before,
-body.mobile-landscape-mode .machine-art::after {
+body.lobby-compact .machine-art::before,
+body.lobby-compact .machine-art::after {
   transform: scale(0.62);
   transform-origin: center;
 }
 
-body.mobile-landscape-mode .machine-title {
+body.lobby-compact .machine-title {
   font-size: 12px;
   line-height: 1.2;
   align-self: end;
   padding-right: 20px;
 }
 
-body.mobile-landscape-mode .machine-meta {
+body.lobby-compact .machine-meta {
   font-size: 10px;
   line-height: 1.18;
   max-height: 2.36em;
@@ -546,25 +546,25 @@ body.mobile-landscape-mode .machine-meta {
   padding-right: 6px;
 }
 
-body.mobile-landscape-mode .machine-count {
+body.lobby-compact .machine-count {
   padding: 2px 6px;
 }
 
-body.mobile-landscape-mode .rom-browser-header {
+body.lobby-compact .rom-browser-header {
   flex: 0 0 auto;
   margin-bottom: 6px;
 }
 
-body.mobile-landscape-mode .rom-back-btn {
+body.lobby-compact .rom-back-btn {
   padding: 7px 10px;
   font-size: 12px;
 }
 
-body.mobile-landscape-mode .rom-browser-title {
+body.lobby-compact .rom-browser-title {
   font-size: 13px;
 }
 
-body.mobile-landscape-mode .rom-list {
+body.lobby-compact .rom-list {
   max-height: none;
   min-height: 0;
   flex: 1 1 auto;
@@ -573,18 +573,18 @@ body.mobile-landscape-mode .rom-list {
   -webkit-overflow-scrolling: touch;
 }
 
-body.mobile-landscape-mode .rom-item {
+body.lobby-compact .rom-item {
   padding: 10px 11px;
   margin-bottom: 6px;
   font-size: 12px;
 }
 
-body.mobile-landscape-mode .rom-selector-footer {
+body.lobby-compact .rom-selector-footer {
   flex: 0 0 auto;
   margin-top: 7px;
 }
 
-body.mobile-landscape-mode .upload-btn {
+body.lobby-compact .upload-btn {
   padding: 9px 14px;
   font-size: 12px;
   max-width: 100%;
@@ -916,39 +916,39 @@ body.mobile-landscape-mode.fullscreen-active .n64-top-row {
 }
 
 @media (orientation: landscape) and (max-height: 430px) {
-  body.mobile-landscape-mode .rom-selector-content {
+  body.lobby-compact .rom-selector-content {
     padding: 6px;
   }
 
-  body.mobile-landscape-mode .machine-grid {
+  body.lobby-compact .machine-grid {
     grid-template-columns: repeat(auto-fit, minmax(106px, 1fr));
     gap: 6px;
     align-items: start;
   }
 
-  body.mobile-landscape-mode .machine-card-shell {
+  body.lobby-compact .machine-card-shell {
     min-height: 64px;
   }
 
-  body.mobile-landscape-mode .machine-card {
+  body.lobby-compact .machine-card {
     height: auto;
     min-height: 60px;
     grid-template-columns: 48px minmax(0, 1fr);
     grid-template-rows: 1fr;
   }
 
-  body.mobile-landscape-mode .machine-art {
+  body.lobby-compact .machine-art {
     display: block;
     width: 48px;
     height: 38px;
     grid-row: 1;
   }
 
-  body.mobile-landscape-mode .machine-title {
+  body.lobby-compact .machine-title {
     align-self: center;
   }
 
-  body.mobile-landscape-mode .machine-meta {
+  body.lobby-compact .machine-meta {
     display: none;
   }
 
@@ -1079,13 +1079,13 @@ body.fullscreen-active #snes9x-screen {
 }
 
 @media (min-width: 769px) and (min-height: 521px) {
-  body:not(.mobile-landscape-mode) .rom-selector {
+  body:not(.lobby-compact) .rom-selector {
     align-items: center;
     justify-content: center;
     padding: 10px;
   }
 
-  body:not(.mobile-landscape-mode) .rom-selector-content {
+  body:not(.lobby-compact) .rom-selector-content {
     max-width: 1080px;
     width: 100%;
     height: min(94vh, 826px);
@@ -1095,38 +1095,38 @@ body.fullscreen-active #snes9x-screen {
     padding: 14px 18px 16px;
   }
 
-  body:not(.mobile-landscape-mode) .rom-selector-content::before {
+  body:not(.lobby-compact) .rom-selector-content::before {
     top: 164px;
   }
 
-  body:not(.mobile-landscape-mode) .rom-selector-header {
+  body:not(.lobby-compact) .rom-selector-header {
     min-height: 116px;
     margin: 0 0 10px;
     border-width: 7px;
   }
 
-  body:not(.mobile-landscape-mode) .rom-selector-header .brand-nintendo,
-  body:not(.mobile-landscape-mode) .selector-subtitle {
+  body:not(.lobby-compact) .rom-selector-header .brand-nintendo,
+  body:not(.lobby-compact) .selector-subtitle {
     display: block;
   }
 
-  body:not(.mobile-landscape-mode) .rom-selector-header .brand-name {
+  body:not(.lobby-compact) .rom-selector-header .brand-name {
     font-size: 48px;
     line-height: 0.86;
   }
 
-  body:not(.mobile-landscape-mode) .rom-selector-header h2 {
+  body:not(.lobby-compact) .rom-selector-header h2 {
     font-size: 30px;
     margin: 12px 0 2px;
   }
 
-  body:not(.mobile-landscape-mode) .machine-grid {
+  body:not(.lobby-compact) .machine-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px 18px;
     padding: 10px 12px 16px 4px;
   }
 
-  body:not(.mobile-landscape-mode) .machine-card {
+  body:not(.lobby-compact) .machine-card {
     min-height: 116px;
     grid-template-columns: 142px minmax(0, 1fr);
     padding: 10px 16px 10px 10px;
@@ -1134,26 +1134,26 @@ body.fullscreen-active #snes9x-screen {
     border-radius: 2px;
   }
 
-  body:not(.mobile-landscape-mode) .machine-art {
+  body:not(.lobby-compact) .machine-art {
     display: block;
     width: 142px;
     height: 96px;
   }
 
-  body:not(.mobile-landscape-mode) .machine-title {
+  body:not(.lobby-compact) .machine-title {
     font-size: 25px;
     line-height: 1;
   }
 
-  body:not(.mobile-landscape-mode) .machine-meta {
+  body:not(.lobby-compact) .machine-meta {
     font-size: 15px;
   }
 
-  body:not(.mobile-landscape-mode) .rom-selector-footer {
+  body:not(.lobby-compact) .rom-selector-footer {
     margin-top: 8px;
   }
 
-  body:not(.mobile-landscape-mode) .upload-btn {
+  body:not(.lobby-compact) .upload-btn {
     width: min(604px, calc(100% - 140px));
     padding: 13px 22px;
     font-size: 23px;

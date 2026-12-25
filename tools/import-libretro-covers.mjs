@@ -31,10 +31,10 @@ const targets = [
   ['方塊2.zip', 'nes', 'Palamedes II - Star Twinkle, Hoshi no Mabataki (Japan).png'],
   ['快樂貓.zip', 'nes', 'Mappy (Japan).png'],
   ['快樂鼠.zip', 'nes', 'Mappy Kids (Japan).png'],
-  ['貓之迷宮(貓咪小鎮).zip', 'nes', 'Onyanko Town (Japan).png'],
+  ['貓之迷宮(貓咪小鎮).zip', 'nes', 'Onyanko Town (Japan)[p].png'],
   ['三隻小豬(豬狼大戰).zip', 'nes', 'Pooyan (Japan).png'],
   ['火鳳凰.zip', 'nes', 'Exerion (1985-02-11)(Jaleco)(JP).png'],
-  ['瘋狂賽車.zip', 'nes', 'Zippy Race (Japan).png'],
+  ['瘋狂賽車.zip', 'nes', 'Zippy Race (1985-07-18)(Irem)(JP)[b].png'],
   ['企鵝先生.zip', 'nes', 'Binary Land (Japan).png'],
   ['天使之翼2(足球小將2).zip', 'nes', 'Captain Tsubasa II - Super Striker (Japan).png'],
   ['龙珠Z2-激斗弗利撒.nes', 'nes', 'Dragon Ball Z II - Gekishin Freeza!! (Japan).png'],
@@ -45,9 +45,9 @@ const targets = [
   ['熱血時代劇(熱血道中記).zip', 'nes', 'Downtown Special - Kunio-kun no Jidaigeki Da yo Zenin Shuugou! (Japan).png'],
   ['熱血曲棍球(熱血冰球).zip', 'nes', 'Ike Ike! Nekketsu Hockey-bu - Subette Koronde Dairantou (Japan).png'],
   ['热血新记录.nes', 'nes', 'Bikkuri Nekketsu Shin Kiroku! - Harukanaru Kin Medal (Japan).png'],
-  ['热血格斗中文.nes', 'nes', 'Nekketsu Kakutou Densetsu (Japan).png'],
+  ['热血格斗中文.nes', 'nes', 'Nekketsu Kakutou Densetsu (Japan)[p].png'],
   ['热血足球3.NES', 'nes', 'Kunio-kun no Nekketsu Soccer League (Japan).png'],
-  ['热血篮球.nes', 'nes', 'Nekketsu! Street Basket - Ganbare Dunk Heroes (Japan).png'],
+  ['热血篮球.nes', 'nes', 'Nekketsu! Street Basket - Ganbare Dunk Heroes (Japan)[tr en][v0.50].png'],
   ['大盜伍佑衛門2.zip', 'nes', 'Ganbare Goemon 2 (Japan).png'],
   ['聖鬥士星矢2.zip', 'nes', 'Saint Seiya - Ougon Densetsu Kanketsu Hen (Japan).png'],
   ['吞食天地2-諸葛孔明傳.zip', 'nes', 'Tenchi o Kurau II - Shokatsu Koumei Den (Japan).png'],
@@ -66,6 +66,9 @@ const targets = [
   ['Shin Kidou Senki Gundam W - Endless Duel (Japan).zip', 'snes', 'Shin Kidou Senki Gundam W - Endless Duel (Japan).png'],
   ['Shin SD Sengokuden - Daishougun Retsuden (Japan).zip', 'snes', 'Shin SD Sengokuden - Daishougun Retsuden (Japan).png'],
 ];
+
+/** 原圖是躺著掃描的盒子：順時針轉 90° 擺正。 */
+const lying = new Set(['方塊2.zip']);
 
 fs.mkdirSync(coverDirectory, { recursive: true });
 metadata.version = 1;
@@ -93,7 +96,7 @@ function getSearchUrl(rom) {
   return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(`${rom.name}遊戲卡帶+封面`)}`;
 }
 
-async function downloadAndNormalize(sourceUrl, outputPath) {
+async function downloadAndNormalize(sourceUrl, outputPath, turn) {
   const response = await fetch(sourceUrl, {
     headers: { 'User-Agent': userAgent, Accept: 'image/*' },
   });
@@ -107,7 +110,7 @@ async function downloadAndNormalize(sourceUrl, outputPath) {
     throw new Error(`Image is too small (${info.width ?? 0}x${info.height ?? 0})`);
   }
   await image
-    .rotate()
+    .rotate(turn)
     .resize(targetWidth, targetHeight, {
       fit: 'contain',
       background: { r: 243, g: 234, b: 216, alpha: 1 },
@@ -137,7 +140,7 @@ for (const target of targets) {
   const outputFilename = makeSlug(file);
   const outputPath = path.join(coverDirectory, outputFilename);
   try {
-    await downloadAndNormalize(urls.image, outputPath);
+    await downloadAndNormalize(urls.image, outputPath, lying.has(file) ? 90 : undefined);
     metadata.games[file] = {
       ...existing,
       cover: `assets/covers/${outputFilename}`,

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
-import { resolve } from 'path';
+import { relative, resolve } from 'path';
+import { createHash } from 'crypto';
 import { copyFileSync, mkdirSync, readdirSync, existsSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { getN64RebuiltAssetFileName, N64_REBUILT_ASSET_VERSION } from './src/n64/runtime-assets';
 
@@ -87,7 +88,7 @@ function preserveLegacyMainEntryAliases() {
   };
 }
 
-// 複製 roms 目錄的 plugin
+// 複製 roms 目錄的 plugin，並在遊戲清單補上每個檔案的內容指紋（public/sw.js 靠它認出已經下載過的遊戲）
 function copyRomsPlugin() {
   return {
     name: 'copy-roms',
@@ -137,6 +138,7 @@ function copyRomsPlugin() {
         ? catalog.roms.filter(rom => !pagesExcludedRomFiles.has(rom.file))
         : catalog.roms;
       const deployedFiles = new Set(deployedRoms.map(rom => rom.file));
+      const revisions = new Map<string, string>();
       
       if (existsSync(romsDir)) {
         if (!existsSync(distRomsDir)) {
@@ -152,19 +154,36 @@ function copyRomsPlugin() {
               resolve(romsDir, file),
               resolve(distRomsDir, file)
             );
+            revisions.set(file, createHash('sha1').update(readFileSync(resolve(romsDir, file))).digest('hex').slice(0, 10));
             console.log(`Copied: ${file}`);
           }
         });
       }
 
-      if (isPagesDeploy) {
-        writeFileSync(
-          resolve(__dirname, 'dist/roms.json'),
-          `${JSON.stringify({ ...catalog, roms: deployedRoms }, null, 2)}\n`,
-        );
-        console.log(`GitHub Pages catalog excludes ${catalog.roms.length - deployedRoms.length} ROMs`);
-      }
+      writeFileSync(
+        resolve(__dirname, 'dist/roms.json'),
+        `${JSON.stringify({ ...catalog, roms: deployedRoms.map(rom => ({ ...rom, rev: revisions.get(rom.file) })) }, null, 2)}\n`,
+      );
+      if (isPagesDeploy) console.log(`GitHub Pages catalog excludes ${catalog.roms.length - deployedRoms.length} ROMs`);
     }
+  };
+}
+
+// 列出這一版網站的所有檔案；public/sw.js 改版後照著清掉已經用不到的離線副本。
+function offlineListPlugin() {
+  return {
+    name: 'offline-list',
+    apply: 'build' as const,
+    // 等其他 plugin 都寫完檔案才列。
+    closeBundle() {
+      const distDir = resolve(__dirname, 'dist');
+      if (!existsSync(resolve(distDir, 'index.html'))) return;
+      const files = readdirSync(distDir, { recursive: true, withFileTypes: true })
+        .filter(entry => entry.isFile() && !entry.name.endsWith('.map'))
+        .map(entry => relative(distDir, resolve(entry.parentPath, entry.name)).replace(/\\/g, '/'))
+        .sort();
+      writeFileSync(resolve(distDir, 'offline.json'), JSON.stringify(files));
+    },
   };
 }
 
@@ -389,6 +408,9 @@ function romPatcherAssetsPlugin() {
   };
 }
 
+// 分享預覽圖要用完整網址，只有部署流程知道；其他時候留空（index.html 的 %VITE_SITE_URL%）。
+process.env.VITE_SITE_URL ??= '';
+
 export default defineConfig({
   // GitHub Pages 部署需要設定正確的 base 路徑
   // 使用環境變數 VITE_BASE_PATH，預設為 './' (本地開發)
@@ -432,7 +454,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [preserveLegacyMainEntryAliases(), copyRomsPlugin(), serveRomBinaryPlugin(), mupen64AssetsPlugin(), emulatorJsAssetsPlugin(), romPatcherAssetsPlugin()],
+  plugins: [preserveLegacyMainEntryAliases(), copyRomsPlugin(), serveRomBinaryPlugin(), mupen64AssetsPlugin(), emulatorJsAssetsPlugin(), romPatcherAssetsPlugin(), offlineListPlugin()],
   test: {
     globals: true,
     environment: 'jsdom',

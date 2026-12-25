@@ -26,11 +26,8 @@ const REPOS = {
   mame: 'MAME', fbneo: 'FBNeo_-_Arcade_Games', neogeo: 'SNK_-_Neo_Geo', dos: 'DOS',
 };
 
-/** 小封面本身就是躺著掃描的盒子：大圖順時針轉 90° 擺正。 */
-const LYING = new Set(['貓之迷宮(貓咪小鎮).zip', '忍者哈特君(忍者哈得利).zip', '瘋狂賽車.zip', '鳥人戰隊.zip', '方塊2.zip', '热血格斗中文.nes', '热血篮球.nes']);
-
-/** 不採用：來源後來換成另一個版本的封面。 */
-const SKIP = new Set(['忍者龍劍傳3.zip']);
+/** 原圖是躺著掃描的盒子：先順時針轉 90° 擺正，再和小封面比對。 */
+const LYING = new Set(['方塊2.zip', '1942.zip']);
 
 /** 只有這些來源可以自動下載；其餘記錄的來源（例如圖片搜尋的縮圖）一律略過。 */
 const HOSTS = new Set(['raw.githubusercontent.com', 'upload.wikimedia.org', 'p2.bahamut.com.tw']);
@@ -72,7 +69,6 @@ const BOX = {
   '迷宫组曲.nes': "fc/Milon's Secret Castle (1988-09)(Hudson)(US)[h Mindrape & EFX][iNES title]",
   '圣铃传说.nes': 'fc/Seirei Densetsu Lickle (Japan)',
   '沙羅曼蛇.zip': 'fbneo/Salamander (version D)',
-  '1942.zip': 'mame/1942 (Revision B)',
   '1943.zip': 'fc/1943 (Japan)',
   '鐵板陣(太空戰機).zip': 'fc/Xevious (Japan)',
   '火鳳凰.zip': 'fc/Exerion (Japan)',
@@ -275,10 +271,10 @@ async function fetchTo(file, url) {
 
 /** 做出一張大封面；不合用時丟出原因。 */
 async function make(rom, info, name) {
-  if (SKIP.has(rom)) throw new Error('來源已換成另一個版本');
   const url = BOX[rom] ? box(BOX[rom]) : info.coverImageSource && recorded(info.coverImageSource);
   if (!url) throw new Error('沒有可以自動下載的來源');
-  const source = await download(url), small = await pixels(fileURLToPath(new URL(info.cover, root))), big = await pixels(source);
+  const scan = await download(url), source = LYING.has(rom) ? await sharp(scan, { failOn: 'none' }).rotate(90).png().toBuffer() : scan;
+  const small = await pixels(fileURLToPath(new URL(info.cover, root))), big = await pixels(source);
   const smallArt = inside(small, CREAM, 14), bigArt = inside(big, null, 26), { score, a, b } = align(small, smallArt, big, bigArt);
   const size = (rect, image) => [(rect[2] - rect[0]) * image.W, (rect[3] - rect[1]) * image.H], [sw, sh] = size(a, small), [bw, bh] = size(b, big), gain = bw * bh / (sw * sh);
   if (score < LEAST_SCORE) throw new Error(`和小封面不像（${score.toFixed(2)}）`);
@@ -300,9 +296,8 @@ async function make(rom, info, name) {
   const fit = Math.min(1, LONG / Math.max(w, h));
   [w, h] = [Math.round(w * fit), Math.round(h * fit)];
   const art = await sharp(source, { failOn: 'none' }).flatten({ background: '#fff' }).extract(crop).resize(w, h, { fit: 'fill', kernel: 'lanczos3' }).toBuffer();
-  const lying = LYING.has(rom);
-  const done = await sharp(lying ? await sharp(art).rotate(90).toBuffer() : art).webp({ quality: QUALITY, effort: 6, smartSubsample: true }).toFile(fileURLToPath(new URL(name, out)));
-  return { file: name, w: done.width, h: done.height, ...(lying ? { turned: 90 } : {}), bytes: done.size, score, gain };
+  const done = await sharp(art).webp({ quality: QUALITY, effort: 6, smartSubsample: true }).toFile(fileURLToPath(new URL(name, out)));
+  return { file: name, w: done.width, h: done.height, bytes: done.size, score, gain };
 }
 
 mkdirSync(out, { recursive: true });

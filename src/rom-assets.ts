@@ -1,6 +1,7 @@
-export function getRomAssetUrl(baseUrl: string, filename: string): string {
+/** @param rev 檔案內容的指紋；帶著它，離線副本才能認出已經下載過的同一份（見 public/sw.js） */
+export function getRomAssetUrl(baseUrl: string, filename: string, rev?: string): string {
   const encodedFilename = encodeURIComponent(filename).replace(/%2C/gi, ',');
-  return `${baseUrl}roms/${encodedFilename}`;
+  return `${baseUrl}roms/${encodedFilename}${rev ? `?v=${rev}` : ''}`;
 }
 
 export function hasN64RomMagic(romData: ArrayBuffer): boolean {
