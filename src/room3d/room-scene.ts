@@ -1,10 +1,10 @@
 /**
  * 把 3D Builds 的模型組成收藏室：配材質、貼海報與螢幕圖片、打光。
- * 這裡不建造任何造型，只有平面圖片（窗外夜景）和光。
+ * 這裡不建造任何造型，只有平面圖片和光。
  */
 import * as THREE from 'three';
 import type { SystemKey } from '../app/types';
-import { EMITTERS, type Mood, RoomLighting } from './lighting';
+import { EMITTERS, type LightCorner, type Mood, RoomLighting } from './lighting';
 import { createFinishes } from './materials';
 import { displayTexture, Drinks, priceTexture, signTexture, writeDisplay } from './drinks';
 import { gachaCard, gachaPrice, gachaSign } from './gacha-art';
@@ -13,10 +13,14 @@ import { addFacingUv, addWorldUv, type FacingAnchor, type ModelAnchors, type Roo
 import { CART_MODEL } from './cartridges';
 import { MonitorScreen } from './monitor';
 import type { OverlayScreen } from './pipeline';
+import { roomPrints } from './prints';
 import type { QualityProfile } from './quality';
 import { FloorReflection } from './reflection';
 import { CrtScreen, type LcdLook } from './screen';
-import { cityTexture, MARQUEE_COUNT, marqueeTexture, POSTER_COUNT, posterTexture } from './textures';
+import type { Dressing } from './seasons';
+import { Skyline } from './skyline';
+import type { Surfaces } from './surfaces';
+import { changeMarquee, marqueeTexture, POSTER_COUNT, posterTexture } from './textures';
 
 /** 可以點的東西；system 有值時代表那台主機，其餘看 id。 */
 export interface Pickable { system: SystemKey | null; id: string; box: THREE.Box3 }
@@ -34,6 +38,8 @@ const PROPS: Array<[string, THREE.Box3]> = [
   ['neonB', box3([-3.32, 1.9, -4], [-2.38, 2.36, -3.9])],
   ['neonC', box3([5.66, 2.36, -1.72], [5.76, 3.1, -0.38])],
   ['lounge', box3([-3.62, 2.3, -1.16], [-2.08, 2.75, -0.84])],
+  ['cabinet', box3([5.38, 0, 2.06], [5.76, 1.06, 3.54])],
+  ['board', box3([5.6, 1.18, 2.02], [5.76, 2.5, 3.58])],
 ];
 
 /** 電視光的基準強度；凍結與即時兩種畫法共用。 */
@@ -67,12 +73,25 @@ function sliceUv(geometry: THREE.BufferGeometry, u0: number, v0: number, du: num
   for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * du, v0 + uv.getY(i) * dv);
 }
 
+/** 燈籠紙：正對著看最亮，越靠邊緣越暗，才有圓鼓鼓、燈在裡面的感覺。 */
+function glowThrough(material: THREE.MeshBasicMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOut;\nvarying vec3 vEye;').replace('#include <project_vertex>', '#include <project_vertex>\n\tvOut = normalMatrix * normal;\n\tvEye = - mvPosition.xyz;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOut;\nvarying vec3 vEye;').replace('#include <opaque_fragment>', `	float facing = abs( dot( normalize( vOut ), normalize( vEye ) ) );
+	outgoingLight *= mix( vec3( 0.3, 0.16, 0.2 ), vec3( 1.0, 1.5, 1.6 ), facing * facing );
+#include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => 'room3d-lantern';
+}
+
 export class RoomScene {
   readonly scene = new THREE.Scene();
   readonly lighting: RoomLighting;
   readonly anchors: Record<string, ModelAnchors>;
   readonly tv: CrtScreen;
   readonly arcade: CrtScreen | null;
+  /** 三台街機；第一台是真的可以插卡玩的。 */
+  readonly arcades: Array<{ id: string; screen: CrtScreen }> = [];
   /** 掌機自己的液晶螢幕。 */
   readonly handhelds = new Map<string, CrtScreen>();
   readonly screens: CrtScreen[] = [];
@@ -88,10 +107,18 @@ export class RoomScene {
   private readonly pmrem: THREE.PMREMGenerator;
   private readonly blank: THREE.WebGLRenderTarget;
   private environment: THREE.WebGLRenderTarget | THREE.WebGLCubeRenderTarget | null = null;
-  private readonly city = new THREE.MeshBasicMaterial();
+  readonly skyline: Skyline;
+  private studioMap: THREE.WebGLRenderTarget | null = null;
   private readonly movers = new Map<string, THREE.Group>();
+  private readonly finishOf: ReturnType<typeof createFinishes>;
+  /** 接觸陰影要用夜裡的燈還是白天的天光。 */
+  private readonly daylight = { value: 0 };
+  /** 節日擺飾；下載好就組起來，掛不掛另外決定。 */
+  private festive: { group: THREE.Group; geometries: THREE.BufferGeometry[]; lights: LightCorner[]; items: Pickable[]; on: boolean } | null = null;
+  /** 架子空格裡的書和雜物，以那一格的「欄_列」為名。 */
+  private readonly fillers = new Map<string, THREE.Mesh>();
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, models: RoomModels, private readonly quality: QualityProfile) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, models: RoomModels, surfaces: Surfaces, private readonly quality: QualityProfile) {
     this.anchors = models.anchors;
     this.lighting = new RoomLighting(quality);
     this.pmrem = new THREE.PMREMGenerator(renderer);
@@ -100,21 +127,23 @@ export class RoomScene {
     this.scene.environment = this.blank.texture;
     this.scene.background = new THREE.Color('#05040a');
     this.scene.add(this.lighting.group);
+    // 手上的東西自己一層（見 pipeline 的 focus），燈光兩層都要照到。
+    this.lighting.group.traverse((node) => node.layers.enable(1));
 
-    const finishOf = createFinishes(quality);
+    const finishOf = this.finishOf = createFinishes(surfaces, this.daylight);
     let poster = 0;
     for (const mesh of models.meshes) this.scene.add(this.buildMesh(mesh, finishOf, () => poster++));
 
-    const skyline = new THREE.Mesh(new THREE.PlaneGeometry(19, 9.5), this.city);
-    skyline.position.set(-10.5, 2.4, 0.2);
-    skyline.rotation.y = Math.PI / 2;
-    this.scene.add(skyline);
+    this.skyline = new Skyline(quality.tier !== 'high');
+    this.scene.add(this.skyline.group);
 
     this.tv = this.addScreen(this.anchors.tv);
     this.arcade = this.anchors.arcade?.screen ? this.addScreen(this.anchors.arcade) : null;
+    if (this.arcade) this.arcades.push({ id: 'arcade', screen: this.arcade });
     for (const id of ['arcade_b', 'arcade_c']) {
       if (!this.anchors[id]?.screen) continue;
       const screen = this.addScreen(this.anchors[id]);
+      this.arcades.push({ id, screen });
       screen.setPower(true, true);
       screen.setOsd('INSERT COIN', id === 'arcade_b' ? '1 PLAYER  /  2 PLAYERS' : 'CREDIT 00');
     }
@@ -128,6 +157,7 @@ export class RoomScene {
     }
     this.stockVending(models);
     this.printGacha();
+    for (const print of roomPrints(this.anchors, this.lighting, quality.tier !== 'high')) this.scene.add(print);
     ['arcade', 'arcade_b', 'arcade_c'].forEach((id, row) => this.addMarquee(this.anchors[id], row));
 
     for (const [system, id] of Object.entries(CART_MODEL)) {
@@ -163,9 +193,12 @@ export class RoomScene {
     const size = this.quality.textureSize;
     this.hang(anchor.sign, 'vend-sign', 'vend_sign', (ratio) => signTexture(size, ratio));
     this.hang(anchor.display, 'vend-display', 'vend_sign', () => displayTexture());
-    anchor.rails?.forEach((rail) => this.hang(rail, 'vend-price', 'vend_price', (ratio) => priceTexture(size, ratio)));
     const facing = anchor.window?.facing ?? [-1, 0, 0];
-    this.drinks = new Drinks(models.props, anchor.drinks ?? [], Math.atan2(facing[0], facing[2]), size >= 1024 ? 256 : 160);
+    const drinks = this.drinks = new Drinks(models.props, anchor.drinks ?? [], Math.atan2(facing[0], facing[2]), size >= 1024 ? 256 : 160);
+    anchor.rails?.forEach((rail, row) => {
+      const tags = drinks.tags(rail.center[1]).map(({ z, price }) => ({ at: 0.5 + (z - rail.center[2]) / rail.width, price }));
+      this.hang(rail, `vend-price-${row}`, 'vend_price', (ratio) => priceTexture(size, ratio, tags));
+    });
     for (const mesh of this.drinks.meshes) this.scene.add(mesh);
   }
 
@@ -206,8 +239,7 @@ export class RoomScene {
     const plane = anchor?.marquee;
     if (!anchor || !plane) return;
     const geometry = new THREE.PlaneGeometry(plane.w, plane.h);
-    sliceUv(geometry, 0, 1 - (row + 1) / MARQUEE_COUNT, 1, 1 / MARQUEE_COUNT);
-    const material = new THREE.MeshBasicMaterial({ map: this.picture('marquee', () => marqueeTexture(this.quality.textureSize)) });
+    const material = new THREE.MeshBasicMaterial({ map: this.picture(`marquee:${row}`, () => marqueeTexture(this.quality.textureSize, row)) });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.rotation.order = 'YXZ';
     mesh.rotation.set(-THREE.MathUtils.degToRad(plane.tiltDeg ?? 0), THREE.MathUtils.degToRad(anchor.rotY ?? 0), 0);
@@ -263,11 +295,11 @@ export class RoomScene {
       if (emitter === 'marquee') {
         addFacingUv(geometry, facingOf(geometry));
         const row = source.owner === 'arcade_b' ? 1 : source.owner === 'arcade_c' ? 2 : 0;
-        sliceUv(geometry, 0, 1 - (row + 1) / MARQUEE_COUNT, 1, 1 / MARQUEE_COUNT);
-        material.map = this.picture('marquee', () => marqueeTexture(size));
+        material.map = this.picture(`marquee:${row}`, () => marqueeTexture(size, row));
       }
       // 六角燈有兩種顏色，直接沿用模型上的配色。
       const tint = emitter === 'hex' && source.color ? new THREE.Color().setRGB(source.color[0] / 255, source.color[1] / 255, source.color[2] / 255, THREE.SRGBColorSpace) : null;
+      if (emitter === 'lantern') glowThrough(material);
       this.emitters.push({ material, role: emitter, tint });
       return new THREE.Mesh(geometry, material);
     }
@@ -281,6 +313,7 @@ export class RoomScene {
     // 磚牆要擋住窗外的光；地板與天花板不必投影。
     mesh.castShadow = finish !== 'concrete';
     if (role === 'ladder') this.ladder.push(mesh);
+    if (role.startsWith('filler_')) this.fillers.set(role.slice(7), mesh);
     return role.startsWith('move:') ? this.addMover(role.slice(5), mesh) : mesh;
   }
 
@@ -296,6 +329,46 @@ export class RoomScene {
 
   mover(id: Mover): THREE.Group | null { return this.movers.get(id) ?? null; }
 
+  /** 節日擺飾的模型到了：配好材質先收著。 */
+  dress(models: RoomModels, { lights, boxes, prints }: Dressing): THREE.Group {
+    const group = new THREE.Group(), geometries: THREE.BufferGeometry[] = [];
+    for (const mesh of models.meshes) group.add(this.buildMesh(mesh, this.finishOf, () => 0));
+    if (prints) group.add(prints(this.lighting));
+    group.traverse((node) => { if (node instanceof THREE.Mesh && node.geometry.getAttribute('aBake')) geometries.push(node.geometry); });
+    for (const geometry of geometries) this.lighting.release(geometry);
+    this.festive = { group, geometries, lights, on: false, items: boxes.map(([min, max]) => ({ system: null, id: 'festive', box: box3(min, max) })) };
+    return group;
+  }
+
+  /** 掛上或收起節日擺飾。之後要再 setMood 一次，光才會跟著變。@returns 有沒有改變 */
+  decorate(on: boolean): boolean {
+    const { festive } = this;
+    if (!festive || festive.on === on) return false;
+    festive.on = on;
+    if (on) this.scene.add(festive.group); else this.scene.remove(festive.group);
+    for (const geometry of festive.geometries) if (on) this.lighting.register(geometry); else this.lighting.release(geometry);
+    this.lighting.decorate(on ? festive.lights : []);
+    if (on) this.pickables.push(...festive.items); else for (const item of festive.items) this.pickables.splice(this.pickables.indexOf(item), 1);
+    return true;
+  }
+
+  /** 節日擺飾下載好了沒有。 */
+  get dressed(): boolean { return this.festive !== null; }
+
+  /** 第幾台街機的燈箱換成這個名字。 */
+  setMarquee(row: number, text: string, accent: string): void {
+    const texture = this.textures.get(`marquee:${row}`);
+    if (texture) changeMarquee(texture, text, accent);
+  }
+
+  /** 把畫好的圖案先送進顯示卡，走到那裡時才不會頓一下。 */
+  preload(): void { for (const texture of this.textures.values()) this.renderer.initTexture(texture); }
+
+  /** 架子上哪幾格有卡帶：放了卡帶的那一格就把書和雜物收走。 */
+  clearShelf(taken: (column: number, row: number) => boolean): void {
+    for (const [cell, mesh] of this.fillers) { const [column, row] = cell.split('_').map(Number); mesh.visible = !taken(column, row); }
+  }
+
   /** 販賣機投幣口旁的金額。 */
   setVendingDisplay(text: string): void {
     const texture = this.textures.get('vend-display');
@@ -304,13 +377,12 @@ export class RoomScene {
 
   setMood(mood: Mood): void {
     this.lighting.apply(mood);
+    this.daylight.value = { day: 1, dusk: 0.5, night: 0 }[mood.sky];
     for (const { material, role, tint } of this.emitters) {
       const emitter = EMITTERS[role] ?? EMITTERS.led_strip;
       material.color.set(role === 'rgb' ? mood.deskTint ?? emitter.color : tint ?? emitter.color).multiplyScalar(Math.max(0.05, emitter.intensity * mood.groups[emitter.group]));
     }
-    const size = this.quality.textureSize;
-    this.city.map = this.picture(`city-${mood.sky}`, () => cityTexture(size, mood.sky));
-    this.city.color.setScalar({ day: 1.9, dusk: 1.15, night: 0.35 + 1.25 * mood.groups.window }[mood.sky]);
+    this.skyline.show(mood.sky, mood.groups.window);
     this.drinks?.setGlow(mood.groups.vending);
     for (const screen of this.handhelds.values()) screen.setAmbient(Math.min(1, 0.22 + mood.ambient * 0.35));
     this.renderer.shadowMap.needsUpdate = true;
@@ -325,6 +397,27 @@ export class RoomScene {
     this.environment = next;
     this.scene.environment = next.texture;
     this.scene.environmentIntensity = mood.environment * 1.6;
+  }
+
+  /** 拿在手上端詳時的攝影棚光：左上一片大柔光、右後方一道窄的冷光。只給手上的東西反射，房間不受影響。 */
+  studio(): THREE.Texture {
+    if (!this.studioMap) {
+      const set = new THREE.Scene(), panels: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+      const panel = (w: number, h: number, at: Vec3, color: string, power: number) => {
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide }));
+        mesh.position.set(...at);
+        mesh.lookAt(0, 0, 0);
+        set.add(mesh);
+        panels.push(mesh);
+      };
+      set.background = new THREE.Color(0.1, 0.09, 0.13);
+      panel(5, 3.4, [-3.2, 3.6, 3.4], '#ffe9cf', 7.5);
+      panel(1.1, 5, [4.6, 0.6, -0.4], '#8fb4ff', 9);
+      panel(6, 1.2, [0, -3.6, 1.5], '#c8587e', 0.9);
+      this.studioMap = this.pmrem.fromScene(set, 0.02, 0.1, 30, { size: 128 });
+      for (const { geometry, material } of panels) { geometry.dispose(); material.dispose(); }
+    }
+    return this.studioMap.texture;
   }
 
   /** 梯子沿著滑軌左右移動（公尺，相對於原位）。 */
@@ -352,6 +445,8 @@ export class RoomScene {
     }
     for (const texture of this.textures.values()) texture.dispose();
     for (const screen of this.screens) screen.dispose();
+    this.skyline.dispose();
+    this.studioMap?.dispose();
     this.drinks?.dispose();
     this.monitor?.dispose();
     this.reflection?.dispose();

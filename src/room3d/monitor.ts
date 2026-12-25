@@ -7,7 +7,7 @@ import { TRACKS, type LofiPlayer } from './lofi';
 import { addFacingUv } from './models';
 import type { OverlayScreen } from './pipeline';
 import type { ScreenMode } from './screen';
-import { makeCanvas } from './textures';
+import { makeCanvas, SOLID } from './textures';
 
 export type MonitorAction = { kind: 'previous' | 'toggle' | 'next' | 'mute' } | { kind: 'track'; index: number };
 
@@ -48,12 +48,13 @@ export class MonitorScreen implements OverlayScreen {
 
   constructor(geometry: THREE.BufferGeometry) {
     addFacingUv(geometry, 'x');
-    [this.canvas, this.c] = makeCanvas(W, H);
+    [this.canvas, this.c] = makeCanvas(W, H, SOLID);
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.generateMipmaps = true;
     this.texture.minFilter = THREE.LinearMipmapLinearFilter;
     this.texture.anisotropy = 8;
     this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      blending: THREE.NoBlending,
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
       fragmentShader,
       uniforms: { tMap: { value: this.texture }, tMask: { value: null }, uResolution: { value: new THREE.Vector2(1, 1) }, uMode: { value: 0 } },
@@ -68,7 +69,7 @@ export class MonitorScreen implements OverlayScreen {
     material.uniforms.tMask.value = mask ?? null;
     material.uniforms.uResolution.value.set(width, height);
     material.transparent = mode === 'direct';
-    material.blending = mode === 'mask' ? THREE.NoBlending : THREE.NormalBlending;
+    material.blending = mode === 'direct' ? THREE.NormalBlending : THREE.NoBlending;
     material.depthTest = material.depthWrite = mode !== 'direct';
   }
 

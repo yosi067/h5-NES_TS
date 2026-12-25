@@ -12,6 +12,8 @@ const TABLE_MAX = 8;
 /** 茶几靠電視那一側的邊緣，不擋到手把與杯子；從正中間往兩旁排，直立的手機坐在沙發上也看得到。 */
 const tablePlace = (i: number) => new THREE.Vector3(-2.85 + (i % 2 ? 1 : -1) * (0.068 + (i >> 1) * 0.136), 0.406, -1.235 + (i % 4 > 1 ? 0.035 : 0));
 const ease = (t: number) => t * t * (3 - 2 * t);
+/** 電腦椅原本的位置，以及讓開時往哪裡滑（x、z，公尺）。 */
+const CHAIR = { home: [-4.42, 1.48], away: [0.38, 0.98] } as const;
 
 interface Host {
   room: RoomScene;
@@ -29,6 +31,9 @@ export class RoomToys {
   busy = false;
   private readonly table: Held[] = [];
   private spin = 0;
+  /** 電腦椅滑開了多少（0 在桌前，1 讓到旁邊）。 */
+  private aside = 0;
+  private asideGoal = 0;
 
   constructor(private readonly host: Host) {
     if (!host.room.drinks) return;
@@ -40,14 +45,32 @@ export class RoomToys {
 
   /** @returns 這一幀是否還在動。 */
   update(dt: number): boolean {
-    if (!this.spin) return false;
+    if (!this.spin && this.aside === this.asideGoal) return false;
     const chair = this.host.room.mover('chair');
     if (!chair) return false;
+    if (this.aside !== this.asideGoal) {
+      const step = dt / 1.15;
+      this.aside = this.asideGoal > this.aside ? Math.min(1, this.aside + step) : Math.max(0, this.aside - step);
+      const t = ease(this.aside);
+      const [x, z] = [CHAIR.home[0] + CHAIR.away[0] * t, CHAIR.home[1] + CHAIR.away[1] * t];
+      chair.position.set(x, chair.position.y, z);
+      // 可以點的範圍跟著椅子走。
+      this.host.room.pickables.find((item) => item.id === 'chair')?.box.setFromCenterAndSize(new THREE.Vector3(x, 0.68, z), new THREE.Vector3(0.75, 1.26, 0.86));
+    }
     chair.rotation.y += this.spin * dt;
     this.spin *= Math.exp(-dt * 1.15);
     if (Math.abs(this.spin) < 0.05) this.spin = 0;
     this.host.moved();
     return true;
+  }
+
+  /** 走到電腦桌前時，椅子帶著輪子滑到旁邊，不擋住螢幕；離開時再滑回去。 */
+  rollChair(aside: boolean): void {
+    const goal = aside ? 1 : 0;
+    if (this.asideGoal === goal) return;
+    this.asideGoal = goal;
+    this.spin += aside ? 1.7 : -1.7;
+    sfx.chair();
   }
 
   spinChair(): void {

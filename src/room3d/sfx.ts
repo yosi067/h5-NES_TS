@@ -147,4 +147,12 @@ export const sfx = {
   chair(): void { const c = ready(); if (c) { noise(c, c.currentTime, 0.7, 260, 0.9, 0.12); tone(c, c.currentTime, 0.1, 92, 80, 0.08, 'triangle'); } },
   lamp(): void { const c = ready(); if (c) { noise(c, c.currentTime, 0.02, 2700, 3, 0.24); tone(c, c.currentTime + 0.02, 0.07, 1250, 1180, 0.03, 'square'); } },
   switch(): void { const c = ready(); if (c) noise(c, c.currentTime, 0.035, 2100, 3, 0.22); },
+  /** 電視的轉台旋鈕：喀一聲，接著一小段沒有訊號的沙沙聲。 */
+  channel(): void { const c = ready(); if (c) { const t = c.currentTime; noise(c, t, 0.028, 1500, 2.2, 0.32); tone(c, t, 0.05, 210, 120, 0.14, 'triangle'); noise(c, t + 0.03, 0.26, 4600, 0.5, 0.055, 'highpass'); } },
+  /** 拍立得：快門，接著相紙送出來。 */
+  photo(): void { const c = ready(); if (c) { const t = c.currentTime; noise(c, t, 0.03, 3000, 2, 0.3); noise(c, t + 0.07, 0.04, 1800, 2, 0.24); tone(c, t + 0.16, 0.42, 92, 118, 0.07, 'sawtooth'); noise(c, t + 0.16, 0.42, 900, 0.8, 0.05); } },
+  /** 圖釘按進軟木板。 */
+  pin(): void { const c = ready(); if (c) { noise(c, c.currentTime, 0.03, 700, 1.2, 0.3); tone(c, c.currentTime, 0.05, 190, 110, 0.18, 'triangle'); } },
+  /** 一疊卡帶滑過層板。 */
+  shuffle(seconds = 1): void { const c = ready(); if (c) for (let i = 0; i < 13; i++) { const d = i / 13 * seconds + Math.random() * 0.05; noise(c, c.currentTime + d, 0.045, 1200 + Math.random() * 1100, 1.8, 0.07 + Math.random() * 0.06); } },
 };

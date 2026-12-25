@@ -1,9 +1,11 @@
 /**
  * 把 3D Builds 匯出的零件（STL + manifest.json）編成 3D 收藏室用的模型檔。
  *
- *   node tools/room3d/build-models.mjs --hardware <資料夾> --room <資料夾> --cat <資料夾> [--rays 48]
+ *   node tools/room3d/build-models.mjs --hardware <資料夾> --room <資料夾> --cat <資料夾> [--toys <資料夾>] [--season <資料夾>] [--rays 48]
  *
- * 產出 public/assets/room3d/models.json 與 models.bin：
+ * 產出 public/assets/room3d/models.json 與 models.bin，以及另外下載的小包：
+ * toys（收藏扭蛋的玩具，進房間後才載）、season-<節日>（當季才載）。
+ *
  * - 不會動的零件依材質合併，一種材質只畫一次（手機的繪製次數因此很低）
  * - 頂點色 RGB = 零件顏色，A = 預先算好的環境遮蔽，執行時不必再算
  * - 以 meshopt 壓縮
@@ -14,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { catCoat } from './cat-coat.mjs';
-import { bounds, makeTransform, readStl, splitPieces, tessellate, toIndexed, transformSoup } from './geometry.mjs';
+import { bounds, buildBvh, makeTransform, readStl, splitPieces, tessellate, toIndexed, transformSoup } from './geometry.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean)
@@ -28,9 +30,11 @@ const readManifest = (dir) => (dir && existsSync(resolve(dir, 'manifest.json'))
 const hardware = readManifest(args.hardware);
 const room = readManifest(args.room);
 const cat = readManifest(args.cat);
+const toys = readManifest(args.toys);
+const season = readManifest(args.season);
 
 /** 大面積材質要切細，AO 與烘焙光才有足夠的頂點可存。 */
-const MAX_EDGE = { brick: 0.32, concrete: 0.3, wood: 0.42, darkwood: 0.5, fabric: 0.25 };
+const MAX_EDGE = { brick: 0.32, concrete: 0.3, wood: 0.42, darkwood: 0.5, fabric: 0.25, cork: 0.2 };
 /** 這些角色會自己動、自己發光或貼動態畫面，各自獨立成一個網格。 */
 const SEPARATE_ROLES = /(^|_)(led|lamp|screen|poster|vending|hex|neon|bulb|marquee|glass|rgb)(_|\d|$)/;
 
@@ -43,8 +47,10 @@ const pieces = [];
 const CLOSE_UP = new Set(['gb', 'gg']);
 /** 由網頁重複擺放的小物，保留自己的座標。 */
 const isProp = (id) => /^(can|bottle)_/.test(id);
-/** 由網頁自己擺放、各部位可以分開動的東西（扭蛋、貓）：每個部位各存一份，座標以自己的原點為準。 */
-const isFigure = (id) => /^(capsule|cat)/.test(id);
+/** 由網頁自己擺放、各部位可以分開動的東西（扭蛋、貓、圖釘）：每個部位各存一份，座標以自己的原點為準。 */
+const isFigure = (id) => /^(capsule|cat|pin$)/.test(id);
+/** 櫃子空格裡的書和雜物：以後那一格要放卡帶時可以整格收起來。 */
+const isFiller = (id) => /^filler_/.test(id);
 const anchors = {};
 
 /**
@@ -193,7 +199,7 @@ for (const [id, model] of Object.entries(room.models)) {
     let soup = readStl(resolve(args.room, part.file));
     if (MAX_EDGE[part.finish] && !SEPARATE_ROLES.test(part.role || '')) soup = tessellate(soup, MAX_EDGE[part.finish]);
     for (const piece of takeMoving(id, part.file, soup, part.role, model)) {
-      pieces.push({ key: `${id}/${part.file.split('/').pop().replace(/\.stl$/, '')}`, role: part.role || null, finish: part.finish || 'plastic', color: hex(part.color || '#888888'), soup: piece.soup, owner: id, moving: piece.moving });
+      pieces.push({ key: `${id}/${part.file.split('/').pop().replace(/\.stl$/, '')}`, role: isFiller(id) ? id : part.role || null, finish: isFiller(id) ? 'plastic' : part.finish || 'plastic', color: hex(part.color || '#888888'), soup: piece.soup, owner: id, moving: piece.moving });
     }
   }
   anchors[id] = mapAnchors(model.anchors || {}, (p) => p, 1);
@@ -203,37 +209,6 @@ for (const [id, model] of Object.entries(room.models)) {
 for (const piece of pieces) Object.assign(piece, toIndexed(piece.soup, piece.moving === 'pile' ? 62 : piece.finish === 'leather' || piece.finish === 'fabric' ? 50 : 36));
 
 // ---------- 環境遮蔽 ----------
-function buildBvh(tris) {
-  const count = tris.length / 9;
-  const order = new Uint32Array(count).map((_, i) => i);
-  const c = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) for (let a = 0; a < 3; a++) c[i * 3 + a] = (tris[i * 9 + a] + tris[i * 9 + 3 + a] + tris[i * 9 + 6 + a]) / 3;
-  const nodes = [];
-  const build = (from, to) => {
-    const id = nodes.length / 8;
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], clo = [...lo], chi = [...hi];
-    for (let i = from; i < to; i++) {
-      const o = order[i];
-      for (let a = 0; a < 3; a++) {
-        for (let v = 0; v < 3; v++) { const p = tris[o * 9 + v * 3 + a]; if (p < lo[a]) lo[a] = p; if (p > hi[a]) hi[a] = p; }
-        const q = c[o * 3 + a]; if (q < clo[a]) clo[a] = q; if (q > chi[a]) chi[a] = q;
-      }
-    }
-    nodes.push(lo[0] - 1e-5, lo[1] - 1e-5, lo[2] - 1e-5, hi[0] + 1e-5, hi[1] + 1e-5, hi[2] + 1e-5, from, to - from);
-    if (to - from <= 6) return id;
-    const axis = [0, 1, 2].sort((a, b) => (chi[b] - clo[b]) - (chi[a] - clo[a]))[0];
-    const slice = order.subarray(from, to).sort((a, b) => c[a * 3 + axis] - c[b * 3 + axis]);
-    void slice;
-    const mid = (from + to) >> 1;
-    build(from, mid);
-    nodes[id * 8 + 6] = build(mid, to);
-    nodes[id * 8 + 7] = 0;
-    return id;
-  };
-  if (count > 0) build(0, count);
-  return { nodes: Float64Array.from(nodes), order };
-}
-
 /** 替每個頂點算出被 blockers 擋住多少天光，存在 list 各自的 ao。 */
 async function shade(list, blockers, maxDist, threads) {
   const total = blockers.reduce((sum, soup) => sum + soup.length, 0);
@@ -311,12 +286,13 @@ const output = { version: 1, meshes: [], carts: {}, props: {}, figures: {}, anch
 const buckets = new Map();
 for (const piece of pieces) {
   if (isSeparate(piece)) continue;
-  const key = piece.moving ? `move:${piece.moving}:${piece.finish}` : CLOSE_UP.has(piece.owner) ? `${piece.owner}:${piece.finish}` : piece.finish;
+  const key = piece.moving ? `move:${piece.moving}:${piece.finish}` : isFiller(piece.owner) ? piece.owner : CLOSE_UP.has(piece.owner) ? `${piece.owner}:${piece.finish}` : piece.finish;
   const list = buckets.get(key);
   if (list) list.push(piece); else buckets.set(key, [piece]);
 }
 for (const [key, list] of buckets) {
-  const { moving, finish } = list[0];
+  const { moving, finish, owner } = list[0];
+  if (isFiller(owner)) { output.meshes.push({ name: `static:${key}`, role: owner, finish, ...encode(list) }); continue; }
   output.meshes.push(moving ? { name: key, role: `move:${moving}`, finish, ...encode(list) } : { name: `static:${key}`, finish, ...encode(list) });
 }
 anchors.moving = Object.fromEntries([...MOVING.map((rule) => [rule.id, { pivot: rule.pivot }]), ...Object.entries(movingPivots).map(([id, pivot]) => [id, { pivot }])]);
@@ -358,7 +334,53 @@ for (const [dir, source] of [[args.room, room], [args.cat, cat]]) {
 }
 
 mkdirSync(outDir, { recursive: true });
-writeFileSync(resolve(outDir, 'models.bin'), Buffer.concat(chunks));
-writeFileSync(resolve(outDir, 'models.json'), JSON.stringify(output));
+/** 把目前累積的內容存成一組 json＋bin，然後從頭累積下一組。 */
+function save(name, data) {
+  writeFileSync(resolve(outDir, `${name}.bin`), Buffer.concat(chunks));
+  writeFileSync(resolve(outDir, `${name}.json`), JSON.stringify(data));
+  console.log(`${name}.bin ${(byteLength / 1024).toFixed(0)} KB、${name}.json ${(JSON.stringify(data).length / 1024).toFixed(0)} KB`);
+  chunks.length = byteLength = 0;
+}
 const triangles = [...output.meshes].reduce((sum, m) => sum + m.indices / 3, 0);
-console.log(`${output.meshes.length} 個網格、${Math.round(triangles)} 三角形，models.bin ${(byteLength / 1024).toFixed(0)} KB`);
+console.log(`${output.meshes.length} 個網格、${Math.round(triangles)} 三角形`);
+save('models', output);
+
+/** 同一個角色、同一種材質的零件合成一個網格；顏色在頂點上。 */
+function grouped(list) {
+  const groups = new Map();
+  for (const part of list) {
+    const key = `${part.role ?? ''}|${part.finish}`;
+    if (groups.has(key)) groups.get(key).push(part); else groups.set(key, [part]);
+  }
+  return [...groups.values()];
+}
+
+// ---------- 收藏扭蛋的玩具 ----------
+if (Object.keys(toys.models).length) {
+  const pack = { version: 1, meshes: [], carts: {}, figures: {}, anchors: {} };
+  for (const [id, model] of Object.entries(toys.models)) {
+    const list = model.parts.map((part) => {
+      const soup = readStl(resolve(args.toys, part.file));
+      return { soup, ...toIndexed(soup, part.crease ?? 42), color: hex(part.color || '#888888'), role: part.role || null, finish: part.finish || 'plastic' };
+    });
+    const box = bounds(Float32Array.from(list.flatMap((p) => Array.from(p.positions))));
+    // 腳下墊一片看不見的板子，站在底座上才有接觸的暗影。
+    await shade(list, [...list.filter((p) => p.finish !== 'glass').map((p) => p.soup), Float32Array.from([-1, 0, -1, -1, 0, 1, 1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0, -1])], 0.12, 4);
+    pack.figures[id] = { box, name: model.name ?? id, anchors: mapAnchors(model.anchors || {}, (p) => p, 1), parts: grouped(list).map((parts) => ({ role: parts[0].role ?? 'body', finish: parts[0].finish, color: parts[0].color, ...encode(parts) })) };
+  }
+  save('toys', pack);
+}
+
+// ---------- 節日擺飾 ----------
+for (const [id, model] of Object.entries(season.models)) {
+  const list = model.parts.map((part) => {
+    const soup = readStl(resolve(args.season, part.file));
+    return { soup, ...toIndexed(soup, part.crease ?? (part.finish === 'leaf' ? 60 : 42)), color: hex(part.color || '#888888'), role: part.role || null, finish: part.finish || 'plastic' };
+  });
+  const solid = pieces.filter((p) => p.finish !== 'glass' && p.owner !== 'ladder' && !/^neon|(^|_)led/.test(p.role || '')).map((p) => p.soup);
+  await shade(list, [...solid, ...list.filter((p) => p.finish !== 'emissive').map((p) => p.soup)], 0.9, 6);
+  save(`season-${id}`, {
+    version: 1, carts: {}, anchors: { [id]: mapAnchors(model.anchors || {}, (p) => p, 1) },
+    meshes: grouped(list).map((parts) => ({ name: `${id}:${parts[0].role ?? parts[0].finish}`, role: parts[0].role, owner: id, finish: parts[0].finish, color: parts[0].color, ...encode(parts) })),
+  });
+}

@@ -1,16 +1,26 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { RomInfo, SystemKey } from '../src/app/types';
+import { parseAtmosphere, seasonAt, weatherAt, withWeather } from '../src/room3d/atmosphere';
 import { BLOW, blowPose } from '../src/room3d/cart-blow';
 import { PERCHES } from '../src/room3d/cat';
+import { COIN_SECONDS, drawToy, earn, GIFT, MOST, parsePurse, playedText, PlayTimer, TOYS } from '../src/room3d/coins';
+import contactSheet from '../src/room3d/contact-patches.json';
 import { collected, drawGame, noteDraw, parseLog } from '../src/room3d/gacha-draw';
 import { moodAt, MOODS, withSwitches } from '../src/room3d/lighting';
 import { TRACKS } from '../src/room3d/lofi';
+import { PHOTO_LIMIT, placePhoto } from '../src/room3d/photo-store';
+import { packSheet } from '../src/room3d/print-sheet';
 import { chooseQuality, ResolutionGovernor } from '../src/room3d/quality';
 import { findFreeSpot } from '../src/room3d/quick-toggle';
 import { recentGames, sinceText } from '../src/room3d/recent-carts';
+import { refine } from '../src/room3d/refine';
 import { type PadState, pressedButtons, RoomPad } from '../src/room3d/room-pad';
 import { layoutShelf, neighbour, SHELF, slotAt } from '../src/room3d/shelf-layout';
+import { firstOf, rearrange, shelfOrder, SORTS } from '../src/room3d/shelf-sort';
+import { STATIONS, Stations } from '../src/room3d/stations';
+import { SURFACE_METERS } from '../src/room3d/surfaces';
 import { handTurns } from '../src/room3d/wall-clock';
 
 const groups = (counts: Partial<Record<SystemKey, number>>) =>
@@ -302,3 +312,252 @@ describe('會動的小模型', () => {
     }
   });
 });
+
+const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
+
+describe('遊戲幣與收藏玩具', () => {
+  it('第一次來先送幾枚；紀錄壞掉或被改過也不會出錯', () => {
+    expect(parsePurse(null)).toEqual({ coins: GIFT, seconds: 0, toys: [] });
+    expect(parsePurse('不是 JSON')).toEqual({ coins: GIFT, seconds: 0, toys: [] });
+    const odd = parsePurse(JSON.stringify({ coins: 1e9, seconds: -5, toys: ['toy_duck', 'toy_duck', 'toy_nothing', 3] }));
+    expect(odd).toEqual({ coins: MOST, seconds: 0, toys: ['toy_duck'] });
+  });
+
+  it('不足一枚的時間會留到下次；掛著不玩最多算四小時，錢包有上限', () => {
+    const purse = parsePurse(null);
+    expect(earn(purse, COIN_SECONDS - 1)).toBe(0);
+    expect(earn(purse, 1)).toBe(1);
+    expect(purse).toEqual({ coins: GIFT + 1, seconds: 0, toys: [] });
+    expect(earn(purse, 30 * 24 * 3600)).toBe(4 * 3600 / COIN_SECONDS);
+    purse.coins = MOST;
+    expect(earn(purse, 3600)).toBe(0);
+    expect(purse.coins).toBe(MOST);
+  });
+
+  it('轉出來的玩具不重複，神祕的那件要收集過半才出現，十八件都轉得到', () => {
+    const purse = parsePurse(null), secret = TOYS.find((toy) => toy.secret)!.id, dice = random(7);
+    for (let i = 0; i < TOYS.length; i++) {
+      const toy = drawToy(purse, dice)!;
+      expect(purse.toys).not.toContain(toy.id);
+      if (i < TOYS.length / 2) expect(toy.id).not.toBe(secret);
+      purse.toys.push(toy.id);
+    }
+    expect(new Set(purse.toys).size).toBe(TOYS.length);
+    expect(drawToy(purse)).toBeNull();
+  });
+
+  it('切到別的分頁時不計時', () => {
+    const timer = new PlayTimer();
+    timer.start(1000);
+    timer.pause(61_000);
+    timer.resume(500_000);
+    timer.resume(510_000);
+    expect(timer.running).toBe(true);
+    expect(timer.stop(530_000)).toBe(90);
+    expect(timer.running).toBe(false);
+    expect([playedText(20), playedText(90), playedText(3600), playedText(5400)]).toEqual(['不到 1 分鐘', '2 分鐘', '1 小時', '1 小時 30 分']);
+  });
+
+  it('每一件玩具都有 3D Builds 的模型', () => {
+    expect(Object.keys(json('public/assets/room3d/toys.json').figures).sort()).toEqual(TOYS.map((toy) => toy.id).sort());
+  });
+});
+
+describe('回憶牆', () => {
+  const now = Date.UTC(2026, 11, 25, 12), hours = 3600_000;
+
+  it('同一天接著玩同一款會換掉原本那張，隔天再玩才是新的一張', () => {
+    const list = [{ id: 5, file: 'a.nes', at: now - 2 * hours }, { id: 4, file: 'b.nes', at: now - 3 * hours }, { id: 3, file: 'c.nes', at: now - 40 * hours }];
+    expect(placePhoto(list, 'b.nes', now)).toEqual({ replace: 4, drop: [] });
+    expect(placePhoto(list, 'c.nes', now)).toEqual({ replace: null, drop: [] });
+    expect(placePhoto([], 'a.nes', now)).toEqual({ replace: null, drop: [] });
+  });
+
+  it('滿了就拿下最舊的，永遠不超過上限', () => {
+    const list = Array.from({ length: PHOTO_LIMIT }, (_, i) => ({ id: 100 - i, file: `${i}.nes`, at: now - i * hours }));
+    expect(placePhoto(list, 'new.nes', now)).toEqual({ replace: null, drop: [100 - PHOTO_LIMIT + 1] });
+    expect(placePhoto(list, '3.nes', now)).toEqual({ replace: 97, drop: [] });
+  });
+});
+
+describe('卡帶牆重排', () => {
+  const facts = [
+    { year: '1990', genre: 'ACTION', favorite: false, played: true }, { year: '1985', genre: 'RPG', favorite: true, played: false },
+    { year: '', genre: 'PUZZLE', favorite: false, played: false }, { year: '1985', genre: 'ACTION', favorite: true, played: true },
+  ];
+
+  it('每種排法都剛好放滿每一格；一樣的保持原本的先後，沒有年份的排最後', () => {
+    for (const { key } of SORTS) expect([...shelfOrder(facts, key)].sort()).toEqual([0, 1, 2, 3]);
+    expect(shelfOrder(facts, 'default')).toEqual([0, 1, 2, 3]);
+    expect(shelfOrder(facts, 'year')).toEqual([1, 3, 0, 2]);
+    expect(shelfOrder(facts, 'favorite')).toEqual([1, 3, 0, 2]);
+    expect(shelfOrder(facts, 'unplayed')).toEqual([1, 2, 0, 3]);
+    expect(shelfOrder(facts, 'genre').slice(0, 2)).toEqual([3, 0]);
+  });
+
+  it('只換卡帶站的位置，格子不動；換回原本順序就完全還原', () => {
+    const zone = layoutShelf(groups({ gb: 4 }))[0], base = [...zone.slots];
+    expect(rearrange(zone, base, [0, 1, 2, 3])).toBeNull();
+    expect(rearrange(zone, base, [1, 3, 0, 2])).toEqual(base);
+    expect(zone.slots[1]).toBe(base[0]);
+    expect(new Set(zone.slots)).toEqual(new Set(base));
+    expect(firstOf(zone)).toBe(1);
+    rearrange(zone, base, [0, 1, 2, 3]);
+    expect(zone.slots).toEqual(base);
+  });
+});
+
+describe('天氣與節日', () => {
+  const day = (text: string) => seasonAt(new Date(`${text}T12:00:00`));
+
+  it('照日期換布置，過年用農曆算', () => {
+    expect([day('2026-12-01'), day('2026-12-25'), day('2027-01-01'), day('2027-01-02')]).toEqual(['xmas', 'xmas', 'xmas', null]);
+    expect([day('2026-09-30'), day('2026-10-31'), day('2026-11-01'), day('2026-11-02')]).toEqual([null, 'halloween', 'halloween', null]);
+    // 2026 年 2 月 17 日是初一；從臘月二十到元宵。
+    expect([day('2026-02-17'), day('2026-03-03'), day('2026-03-04')]).toEqual(['lny', 'lny', null]);
+    // 2027 年的初一是 2 月 6 日，新月在半夜 23:56，瀏覽器的農曆會晚一天；初一到十五都掛著就對了。
+    expect([day('2027-01-24'), day('2027-02-06'), day('2027-02-20'), day('2027-02-23')]).toEqual([null, 'lny', 'lny', null]);
+    expect(day('2026-06-15')).toBeNull();
+  });
+
+  it('同一個時段的天氣固定；十二月下雪，其他時候大多是晴天', () => {
+    expect(weatherAt(new Date('2026-12-20T09:00:00'))).toBe('snow');
+    expect(weatherAt(new Date('2026-07-03T12:01:00'))).toBe(weatherAt(new Date('2026-07-03T17:59:00')));
+    const year = Array.from({ length: 300 * 4 }, (_, i) => weatherAt(new Date(2026, 1, 1, i * 6)));
+    const wet = year.filter((weather) => weather === 'rain').length / year.length;
+    expect(wet).toBeGreaterThan(0.12);
+    expect(wet).toBeLessThan(0.4);
+    expect(year).not.toContain('snow');
+  });
+
+  it('下雨下雪會收掉直射的陽光，晴天完全不變；不改到原本的燈光', () => {
+    const [noon] = MOODS, copy = JSON.stringify(noon);
+    expect(withWeather(noon, 'clear')).toBe(noon);
+    expect(withWeather(noon, 'rain').sun.power).toBeLessThan(noon.sun.power * 0.3);
+    expect(withWeather(noon, 'snow').sun.power).toBeLessThan(noon.sun.power * 0.5);
+    expect(JSON.stringify(noon)).toBe(copy);
+  });
+
+  it('設定壞掉就用預設值', () => {
+    const usual = { weather: 'auto', festive: true, ambience: 0.5 };
+    for (const raw of [null, '{', '{"weather":"hail","ambience":"loud"}']) expect(parseAtmosphere(raw)).toEqual(usual);
+    expect(parseAtmosphere('{"weather":"rain","festive":false,"ambience":0}')).toEqual({ weather: 'rain', festive: false, ambience: 0 });
+  });
+
+  it('三個節日的布置都有模型', () => {
+    for (const season of ['xmas', 'lny', 'halloween']) {
+      expect(json(`public/assets/room3d/season-${season}.json`).meshes.length, season).toBeGreaterThan(3);
+      expect(existsSync(`public/assets/room3d/season-${season}.bin`), season).toBe(true);
+    }
+  });
+});
+
+describe('直立手機的站位', () => {
+  const settle = (stations: Stations) => { for (let i = 0; i < 400 && !stations.resting; i++) stations.update(1 / 60); };
+
+  it('一開始站在電視牆；甩一下走一站，再用力也不會跳過頭', () => {
+    const stations = new Stations();
+    expect(STATIONS[stations.current].id).toBe('tv');
+    for (let i = 0; i < 5; i++) stations.drag(-0.09, 1 / 60);
+    stations.release();
+    settle(stations);
+    expect(STATIONS[stations.current].id).toBe('shelf');
+  });
+
+  it('輕輕碰一下會回到原位；兩端拉不出去', () => {
+    const stations = new Stations();
+    stations.drag(-0.05, 0.5);
+    stations.release(0.2);
+    settle(stations);
+    expect(STATIONS[stations.current].id).toBe('tv');
+    for (let n = 0; n < STATIONS.length + 2; n++) { for (let i = 0; i < 5; i++) stations.drag(-0.09, 1 / 60); stations.release(); settle(stations); }
+    expect(stations.at).toBe(STATIONS.length - 1);
+    for (let n = 0; n < STATIONS.length + 2; n++) { for (let i = 0; i < 5; i++) stations.drag(0.09, 1 / 60); stations.release(); settle(stations); }
+    expect(stations.at).toBe(0);
+  });
+
+  it('每一站的鏡頭都在房間裡', () => {
+    for (const { pose: { position }, id } of STATIONS) {
+      expect(Math.abs(position.x), id).toBeLessThan(5.75);
+      expect(position.z, id).toBeGreaterThan(-4);
+      expect(position.z, id).toBeLessThan(4.2);
+    }
+  });
+});
+
+describe('電視頻道、街機示範與大張封面', () => {
+  const roms = new Set(readdirSync('roms', { recursive: true }).map((name) => String(name).replace(/\\/g, '/')));
+
+  it('每一台都有圖、有快照，也找得到那一款遊戲', () => {
+    const { channels } = json('public/assets/room3d/tv/channels.json') as { channels: Array<{ id: string; file: string }> };
+    expect(channels.length).toBeGreaterThan(30);
+    expect(new Set(channels.map(({ id }) => id)).size).toBe(channels.length);
+    for (const { id, file } of channels) {
+      for (const kind of ['webp', 'zip']) expect(existsSync(`public/assets/room3d/tv/${id}.${kind}`), `${file} ${kind}`).toBe(true);
+      expect(roms.has(file), file).toBe(true);
+    }
+  });
+
+  it('清單上的圖片都在，也沒有多出來的檔案', () => {
+    const lists: Array<[string, string[]]> = [
+      ['public/assets/room3d/arcade', (json('public/assets/room3d/arcade/clips.json').clips as Array<{ image: string }>).map(({ image }) => image)],
+      ['public/assets/covers-large', Object.values(json('public/assets/covers-large/list.json').covers as Record<string, { file: string }>).map(({ file }) => file)],
+    ];
+    for (const [folder, files] of lists) expect(readdirSync(folder).filter((name) => !name.endsWith('.json')).sort()).toEqual([...new Set(files)].sort());
+  });
+});
+
+describe('接觸陰影圖', () => {
+  const { size: [width, height], patches } = contactSheet;
+
+  it('每一塊都在圖裡、彼此不重疊，而且留了邊', () => {
+    for (const [i, { name, at: [x, y, w, h], finish }] of patches.entries()) {
+      expect(Object.keys(SURFACE_METERS), name).toContain(finish);
+      expect(x + w, name).toBeLessThanOrEqual(width);
+      expect(y + h, name).toBeLessThanOrEqual(height);
+      for (const { name: other, at: [x2, y2, w2, h2] } of patches.slice(i + 1)) expect(x + w + 4 <= x2 || x2 + w2 + 4 <= x || y + h + 4 <= y2 || y2 + h2 + 4 <= y, `${name}／${other}`).toBe(true);
+    }
+  });
+
+  it('圖片的尺寸和範圍表一致', () => {
+    const file = readFileSync('public/assets/room3d/paint/contact.webp');
+    expect(file.toString('latin1', 12, 16)).toBe('VP8 ');
+    expect([file.readUInt16LE(26) & 0x3fff, file.readUInt16LE(28) & 0x3fff]).toEqual([width, height]);
+  });
+});
+
+describe('印刷圖案與細緻化的模型', () => {
+  it('大圖裡的圖案不重疊，也不超出寬度', () => {
+    const dice = random(3), sizes = Array.from({ length: 40 }, (): [number, number] => [20 + Math.floor(dice() * 180), 10 + Math.floor(dice() * 90)]);
+    const { spots, height } = packSheet(sizes, 512);
+    for (const [i, [x, y]] of spots.entries()) {
+      const [w, h] = sizes[i];
+      expect(x + w).toBeLessThanOrEqual(512);
+      expect(y + h).toBeLessThanOrEqual(height);
+      for (let j = i + 1; j < spots.length; j++) { const [x2, y2] = spots[j], [w2, h2] = sizes[j]; expect(x + w <= x2 || x2 + w2 <= x || y + h <= y2 || y2 + h2 <= y).toBe(true); }
+    }
+  });
+
+  it('圓的變得更圓，平的還是平的，稜線不裂開', () => {
+    const ball = new THREE.IcosahedronGeometry(1, 2), index = Array.from({ length: ball.getAttribute('position').count }, (_, i) => i);
+    ball.setAttribute('normal', ball.getAttribute('position').clone());
+    ball.setIndex(index);
+    const smooth = refine(ball), at = new THREE.Vector3(), point = smooth.getAttribute('position');
+    expect(smooth.getIndex()!.count).toBe(index.length * 4);
+    // 原本每條邊的中點都陷進球面裡；細分後要落在球面上。
+    for (let i = 0; i < point.count; i++) expect(Math.abs(at.fromBufferAttribute(point, i).length() - 1)).toBeLessThan(0.004);
+
+    const box = refine(new THREE.BoxGeometry(2, 1, 1)), corner = box.getAttribute('position');
+    for (let i = 0; i < corner.count; i++) {
+      at.fromBufferAttribute(corner, i);
+      expect(Math.abs(at.x) <= 1 + 1e-6 && Math.abs(at.y) <= 0.5 + 1e-6 && Math.abs(at.z) <= 0.5 + 1e-6).toBe(true);
+      expect(Math.abs(Math.abs(at.x) - 1) < 1e-6 || Math.abs(Math.abs(at.y) - 0.5) < 1e-6 || Math.abs(Math.abs(at.z) - 0.5) < 1e-6).toBe(true);
+    }
+  });
+});
+
+/** 固定的亂數，每次測試結果都一樣。 */
+function random(seed: number): () => number {
+  let state = seed;
+  return () => { state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((state ^ (state >>> 13)) >>> 0) / 4294967296; };
+}

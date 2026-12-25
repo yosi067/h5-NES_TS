@@ -1,0 +1,15 @@
+{
+  "note": "接觸陰影圖（public/assets/room3d/paint/contact.webp）裡每一塊對應房間的哪個平面。finish 是表面（surfaces.ts 的名稱）；normal 是平面的朝向；level 是平面的位置（公尺）；min、max 是平面上的範圍（朝 y 的面是 x 與 z，朝 z 的面是 x 與 y，朝 x 的面是 z 與 y）；at 是圖上的位置（像素：左、上、寬、高）。改了傢俱或這裡之後，執行 npm run room3d:contact 重新計算。",
+  "size": [1024, 832],
+  "patches": [
+    { "name": "floor", "finish": "concrete", "normal": "+y", "level": 0, "min": [-5.75, -4.0], "max": [5.75, 4.2], "at": [0, 0, 690, 492] },
+    { "name": "rug", "finish": "rug", "normal": "+y", "level": 0.012, "min": [-4.65, -1.95], "max": [-1.05, 0.45], "at": [694, 0, 330, 220] },
+    { "name": "back wall", "finish": "brick", "normal": "+z", "level": -4.0, "min": [-5.75, 0], "max": [5.75, 4.3], "at": [0, 496, 678, 253] },
+    { "name": "right wall", "finish": "brick", "normal": "-x", "level": 5.75, "min": [-4.0, 0], "max": [4.2, 4.3], "at": [694, 224, 330, 173] },
+    { "name": "window wall", "finish": "brick", "normal": "+x", "level": -5.75, "min": [-4.0, 0], "max": [4.2, 4.3], "at": [694, 551, 330, 173] },
+    { "name": "media bench", "finish": "wood", "normal": "+y", "level": 0.45, "min": [-4.7, -3.38], "max": [-1.0, -2.91], "at": [0, 753, 592, 76] },
+    { "name": "media riser", "finish": "wood", "normal": "+y", "level": 0.64, "min": [-4.7, -3.99], "max": [-1.0, -3.39], "at": [596, 753, 428, 72] },
+    { "name": "coffee table", "finish": "wood", "normal": "+y", "level": 0.406, "min": [-3.5, -1.32], "max": [-2.2, -0.68], "at": [694, 401, 208, 104] },
+    { "name": "desk", "finish": "wood", "normal": "+y", "level": 0.74, "min": [-5.74, 0.6], "max": [-5.0, 2.4], "at": [906, 401, 60, 146] }
+  ]
+}

@@ -16,7 +16,7 @@ export function faceUv([x, y, z]: P3): [number, number] {
 }
 
 export function catFace(size: number, colors: FaceColors): THREE.DataTexture {
-  const [paint, c] = makeCanvas(size, size, true), [height, h] = makeCanvas(size, size, true);
+  const [paint, c] = makeCanvas(size, size, { willReadFrequently: true }), [height, h] = makeCanvas(size, size, { willReadFrequently: true });
   const at = (p: P3): [number, number] => { const [u, v] = faceUv(p); return [u * size, (1 - v) * size]; };
   const mm = size / 2 / Math.PI / 46; // 一公釐大約幾個像素
   let seed = 9;

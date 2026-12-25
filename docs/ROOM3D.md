@@ -14,8 +14,10 @@
 
 | 情境 | 電腦 | 手機 |
 |---|---|---|
-| 看房間 | 拖曳，或方向鍵 | 左右滑動 |
+| 看房間 | 拖曳，或方向鍵 | 直拿：左右滑動換到下一面牆（窗邊、電視牆、卡帶牆、街機、收藏角）；橫拿：拖曳 |
 | 選卡帶 | 點擊；方向鍵加 Enter；滾輪移動、Ctrl＋滾輪縮放；`/` 搜尋 | 滑動、雙指縮放、點選 |
+| 換卡帶的排列 | 架子前右上角的「排列」 | 同左 |
+| 電視轉台 | 點電視走近，再點一下或按左右鍵 | 點電視走近，再點一下 |
 | 接著玩 | 下方的「繼續玩」，或沙發前茶几上的卡帶 | 同左 |
 | 遊玩中切換掌機介面／3D 畫面 | F8 | ☰ 旁邊的小按鈕，或 ☰ 選單第一項 |
 | 換視角 | F10 | 點一下畫面後的控制列 |
@@ -31,9 +33,10 @@
 |---|---|
 | 方向鍵、左搖桿 | 移動選取 |
 | A／B | 確定／返回 |
-| X／Y | 吹卡帶／加入最愛 |
+| X | 架子前換排列；拿著卡帶時吹一下；扭蛋機前轉玩具 |
+| Y | 加入最愛 |
 | LB、RB | 換下一台主機、下一個地方 |
-| 右搖桿 | 轉頭 |
+| 右搖桿 | 轉頭；拿著卡帶、照片或玩具時轉動它 |
 | START（在房間裡） | 繼續玩上次那款 |
 | SELECT＋START 按住一秒多（遊玩中） | 離開遊戲，會先問一次 |
 
@@ -47,60 +50,107 @@
 
 右上角的燈泡可切換白天、黃昏、霓虹夜、暖光、電影院；選「隨時間」會照現在幾點自動換成白天、黃昏或霓虹夜。燈光是固定的，不隨電視畫面閃動；只有遊玩中的電視光會慢慢跟著畫面變色。
 
+同一個面板還有天氣（自動、晴、雨、雪）、節日布置與環境音的音量。自動天氣照日期決定，同一個時段不會變來變去。節日布置只在當季出現：十二月到元旦是聖誕樹與雪，十月是南瓜燈，農曆臘月二十到元宵是春聯與燈籠；可以關掉。
+
 ## 房間裡可以玩的東西
 
 | 東西 | 做什麼 |
 |---|---|
+| 電視 | 沒人在玩的時候播 FC 遊戲自己的示範，可以一台一台轉，看到喜歡的直接玩 |
+| 街機 | 三台各自輪播一款大型電玩的展示畫面，燈箱換成那一款的名字；點一台就直接玩那一款 |
+| 回憶牆 | 玩過的遊戲會在離開時自動貼上一張最後畫面的拍立得，寫上日期和玩了多久；拿下來可以再玩一次或丟掉。留最近二十四張；同一款在半天內再玩，照片換成新的、時間累加 |
 | 電腦螢幕 | 播放 lo-fi 音樂：換歌、暫停、靜音；右上角「音樂」也能調音量。進遊戲後自動停止 |
 | 電競椅 | 點一下轉一圈，連點轉更快 |
 | 販賣機 | 選飲料、投幣、掉到取物口；可以喝掉，或放到茶几上 |
 | 茶几上的飲料 | 坐在沙發上點它，拿起來喝。最多放 8 瓶，重新整理後還在 |
 | 霓虹燈、吊燈 | 單獨開關 |
 | 電腦主機 | 換燈色 |
-| 扭蛋機 | 投幣、轉一下，隨機開出一片卡帶，可以直接玩。還沒轉到過的比較容易出現，會記錄收集到幾款 |
+| 扭蛋機 | 「抽一款遊戲」隨機開出一片卡帶，可以直接玩，還沒轉到過的比較容易出現；「轉收藏玩具」要用一枚遊戲幣 |
+| 遊戲幣 | 一開始送三枚，之後每玩五分鐘得一枚，不必花錢 |
+| 展示櫃 | 十八件收藏玩具，轉到的會放進櫃子，拿起來可以轉著看、戳一下；還沒有的只看得到影子 |
+| 卡帶牆的「排列」 | 照年份、類型、最愛或沒玩過重新擺放，卡帶會自己飛到新的格子 |
 | 卡帶的「吹一下」 | 湊到嘴邊吹兩口、敲兩下。積在金手指上的灰會被吹掉 |
 | 牆上的時鐘 | 顯示現在的時間 |
 | 貓 | 點牠會走近看，再點是摸牠。沒人看著的時候會自己換地方睡（地毯、沙發、電視櫃、街機上面）；手機橫放時只睡後兩處，免得被下排主機列蓋住 |
 
 ## 架構
 
+主流程與畫面
+
 - `src/room3d/entry.ts`：進主程式的唯一入口。其餘程式、Three.js 與模型在進入 3D 時才下載。
 - `src/room3d/room-app.ts`：流程（房間 → 架前 → 卡帶 → 插卡 → 遊玩 → 退卡）。
-- `src/room3d/pipeline.ts`：畫面靜止時房間只畫一次並保留，之後每幀只更新遊戲螢幕。
-- `src/room3d/emulator-screen.ts`：把模擬核心的畫面接到 3D 螢幕。
-- `src/room3d/screen.ts`：映像管與液晶兩種螢幕的畫法。
-- `src/room3d/lighting.ts`：五種燈光情境與單獨開關。
-- `src/room3d/toys.ts`、`drinks.ts`：椅子、販賣機與茶几上的飲料。
-- `src/room3d/gacha.ts`、`gacha-draw.ts`、`gacha-art.ts`：扭蛋機的動作、抽籤規則、貼圖。
-- `src/room3d/cart-blow.ts`、`dust.ts`：吹卡帶的時間表、插卡口的積灰與反光；飛出來的灰塵。
-- `src/room3d/recent-carts.ts`：茶几上最近玩過的卡帶。
+- `src/room3d/room-scene.ts`、`models.ts`、`materials.ts`、`refine.ts`：把模型組成房間、配材質；拿到眼前的東西再細分一次。
+- `src/room3d/pipeline.ts`、`reflection.ts`：畫面靜止時房間只畫一次並保留，之後每幀只更新遊戲螢幕；景深、光暈與地板倒影。
+- `src/room3d/quality.ts`：畫質分級，依實際幀率自動增減解析度。
+- `src/room3d/lighting.ts`：五種燈光情境與單獨開關。`contact-patches.json` 是接觸陰影涵蓋的範圍。
+- `src/room3d/camera-rig.ts`、`stations.ts`：鏡頭；直立手機的五個站位。
+- `src/room3d/hud.ts`、`room3d.css`：按鈕、面板與資訊卡。
+- `src/room3d/emulator-screen.ts`、`screen.ts`：把模擬核心的畫面接到 3D 螢幕；映像管與液晶兩種畫法。
 - `src/room3d/room-pad.ts`：手把操作。遊玩中的按鍵仍由原本的 `src/input/gamepad.ts` 處理。
-- `src/room3d/wall-clock.ts`：時鐘。
-- `src/room3d/cat.ts`、`fur.ts`、`cat-face.ts`、`cat-look.ts`：貓的動作、毛的畫法、臉、毛色。毛的畫法移植自 VirtualBunny 的 `js/fur.js`。
-- `src/room3d/lofi.ts`、`monitor.ts`：音樂與電腦螢幕。音樂由程式即時合成，沒有音檔。
 - `src/room3d/quick-toggle.ts`：手機的 3D／掌機切換鈕，以及找空位的規則。
 
-載入遊戲、存檔、按鍵都呼叫原本的函式，3D 不另外存遊戲資料。它自己只寫五個 localStorage 偏好，都以 `h5emu.room3d-` 開頭：`mood.v1`（燈光）、`view.v1`（視角）、`music.v1`（音樂）、`drinks.v1`（茶几上的飲料）、`gacha.v1`（扭蛋機轉到過哪些）。
+卡帶
+
+- `src/room3d/cartridges.ts`、`shelf-layout.ts`、`shelf-sort.ts`：卡帶牆、格子位置、排列規則。
+- `src/room3d/labels.ts`、`label-worker.ts`、`label-press.ts`：標籤與片名牌的畫法。在背景執行緒下載封面、排版，主程式只負責貼上；瀏覽器做不到時由主程式自己畫。
+- `src/room3d/covers.ts`：拿在手上時用的大封面。
+- `src/room3d/cart-blow.ts`、`dust.ts`：吹卡帶的時間表、插卡口的積灰與反光；飛出來的灰塵。
+- `src/room3d/recent-carts.ts`：茶几上最近玩過的卡帶。
+
+房間裡的東西
+
+- `src/room3d/tv.ts`、`demo-player.ts`、`demo-worker.ts`：電視的頻道；在背景執行緒靜音地跑 FC 示範，不讀也不寫存檔。
+- `src/room3d/arcade-clips.ts`：街機輪播的展示畫面（事先錄好的小圖）。
+- `src/room3d/corner.ts`、`photo-wall.ts`、`photo-store.ts`、`play-diary.ts`、`toy-cabinet.ts`、`coins.ts`：收藏角的回憶牆、照片、展示櫃與遊戲幣。
+- `src/room3d/gacha.ts`、`gacha-draw.ts`、`gacha-art.ts`：扭蛋機的動作、抽籤規則、貼圖。
+- `src/room3d/toys.ts`、`drinks.ts`、`wall-clock.ts`：椅子、販賣機與茶几上的飲料、時鐘。
+- `src/room3d/cat.ts`、`fur.ts`、`cat-face.ts`、`cat-look.ts`：貓的動作、毛的畫法、臉、毛色。毛的畫法移植自 VirtualBunny 的 `js/fur.js`。
+- `src/room3d/lofi.ts`、`monitor.ts`、`ambience.ts`、`sfx.ts`：音樂、電腦螢幕、環境音、音效。全部即時合成，沒有音檔。
+- `src/room3d/atmosphere.ts`、`seasons.ts`、`skyline.ts`：天氣與節日的規則、節日擺飾、窗外的城市與雨雪。
+- `src/room3d/surfaces.ts`、`textures.ts`、`prints.ts`、`print-sheet.ts`、`handheld-prints.ts`：表面圖案、海報、機身與盒子上的印刷。
+
+載入遊戲、存檔、按鍵都呼叫原本的函式，3D 不另外存遊戲資料。它自己的紀錄和遊戲存檔完全分開：
+
+| 位置 | 內容 |
+|---|---|
+| localStorage，都以 `h5emu.room3d-` 開頭 | `mood.v1` 燈光、`view.v1` 視角、`music.v1` 音樂、`tv.v1` 電視頻道、`atmosphere.v1` 天氣與環境音、`sort.v1` 排列、`drinks.v1` 茶几上的飲料、`gacha.v1` 抽到過的遊戲、`coins.v1` 遊戲幣與玩具、`played.v1` 各款玩了多久 |
+| IndexedDB `h5emu-room3d` | 回憶牆的照片 |
 
 修改時請維持兩個前提：不改動存檔 key；3D 畫面不蓋住任何原有按鍵與 ☰。
 
+### 不要讓畫面頓
+
+瀏覽器和顯示卡第一次畫某種東西都要準備 30–100 毫秒，所以：
+
+- 進場後才加進房間的物件，先用 `RoomApp.prepare()`（底下是 `compileAsync`）準備好再放進場景；同類的東西共用材質。
+- 第一次會用到的畫法（拿起卡帶、吹灰塵、資訊卡、鏡頭停下）在載入畫面還蓋著時先畫一次，見 `RoomApp.warmUp()`。新增互動時一起加進去。
+- 大張的貼圖不要整張重傳，只傳有變的那一格，見 `CartridgeWall.paste()`。
+- 解圖、排字、跑示範這類工作放在背景執行緒。
+- 光暈只取亮度門檻以上的地方。細長的燈條若剛好在門檻附近，鏡頭一動就會閃，亮度請調到明顯低於門檻。
+
 ## 模型
 
-所有立體形狀都由 [Claude 3D Builds](https://claude.com/resources/articles/claude-3d-builds) 設計，匯出檔放在 `artifacts/room3d-cad/`（`hardware` 是主機與卡帶，`room` 是房間與傢俱，`cat` 是貓）。標籤、海報、飲料包裝、機身印字與窗景是平面圖片；燈光、材質與動畫在網頁端處理。
+所有立體形狀都由 [Claude 3D Builds](https://claude.com/resources/articles/claude-3d-builds) 設計，匯出檔放在 `artifacts/room3d-cad/`：`hardware` 是主機與卡帶，`room` 是房間與傢俱，`cat` 是貓，`toys` 是收藏玩具，`season` 是節日擺飾。標籤、海報、飲料包裝、機身印字、牆面花紋與窗景是平面圖片；燈光、材質與動畫在網頁端處理。
 
-更新模型：把新的匯出檔放進上述資料夾，執行
-
-```bash
-npm run room3d:models
-```
-
-它會簡化模型、計算環境遮蔽、替貓算出每一處的毛長與花色（`tools/room3d/cat-coat.mjs`），並寫出 `public/assets/room3d/models.json` 與 `models.bin`。物件在房間裡的位置在 `src/room3d/placements.json`。
-
-模型或燈光改過之後，重拍介面用的照片（底部展示列的主機、雜誌大廳的入口）：
+更新模型：把新的匯出檔放進上述資料夾，依序執行
 
 ```bash
-npm run dev
-node tools/room3d/take-photos.mjs
+npm run room3d:models    # 約半分鐘
+npm run room3d:contact   # 約一分鐘
 ```
 
-拍照用的是全新的瀏覽器，會被通關密碼擋住。先把自己瀏覽器裡 localStorage 的 `h5emu.access.v1` 填進環境變數 `H5EMU_ACCESS` 再執行。
+第一個會簡化模型、計算環境遮蔽、替貓算出每一處的毛長與花色（`tools/room3d/cat-coat.mjs`），並寫出 `public/assets/room3d/` 裡的 `models`、`toys` 與三個 `season-*`。第二個替地板、牆面與桌面算接觸陰影，讀的是第一個的結果，所以要後做。物件在房間裡的位置在 `src/room3d/placements.json`。
+
+玩具在進房間後才下載，節日擺飾只在當季下載。
+
+## 圖片與畫面素材
+
+| 要更新什麼 | 指令 | 說明 |
+|---|---|---|
+| 磚牆、地板、木頭、皮革、地毯、窗外城市 | `node tools/room3d/paint.mjs` | 畫法在 `tools/room3d/painters/`；要先開著 `npm run dev` |
+| 電視頻道 | `node tools/room3d/tune-channels.mjs` | 加 `--scan` 會重新檢查每一款會不會自己播示範 |
+| 街機的展示畫面 | `node tools/room3d/record-arcade.mjs` | 後面可以接遊戲名稱，只重錄那幾款 |
+| 拿在手上的大封面 | `node tools/room3d/fetch-large-covers.mjs` | 只補還沒有的；會和小封面比對，不像就不採用 |
+| 介面照片（底部展示列的主機、雜誌大廳的入口） | `node tools/room3d/take-photos.mjs` | 要先開著 `npm run dev`；模型或燈光改過之後重拍 |
+
+前面兩支會讀寫 `public/assets/room3d/`，不會碰到任何存檔。`take-photos` 用的是全新的瀏覽器，會被通關密碼擋住：先把自己瀏覽器裡 localStorage 的 `h5emu.access.v1` 填進環境變數 `H5EMU_ACCESS` 再執行。

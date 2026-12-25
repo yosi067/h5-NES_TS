@@ -86,6 +86,9 @@ export class LofiPlayer {
     this.onChange();
   }
 
+  /** 進房間前先把音色做好；等音樂要開始才做，畫面會頓一下。 */
+  prepare(): void { if (this.playing) this.build(); }
+
   /** 進房間時放開，進遊戲或離開時按住（淡出）。 */
   hold(on: boolean): void {
     if (this.held === on) return;

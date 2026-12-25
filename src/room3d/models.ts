@@ -7,6 +7,9 @@ import { getPublicAssetUrl } from '../app/assets';
 
 export type Vec3 = [number, number, number];
 
+/** 讓出一幀：大段的準備工作拆開做，畫面才不會頓一下。 */
+export const breathe = () => new Promise<void>((resolve) => { setTimeout(resolve); });
+
 interface EncodedMesh {
   v: [number, number];
   vertices: number;
@@ -174,14 +177,17 @@ export function addFacingUv(geometry: THREE.BufferGeometry, facing: 'z' | '-x' |
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
-export async function loadRoomModels(onProgress?: (ratio: number) => void): Promise<RoomModels> {
+/** 讀一組模型：整個房間（models），或另外下載的玩具包（toys）與節日包（season-…）。 */
+export async function loadRoomModels(onProgress?: (ratio: number) => void, pack = 'models'): Promise<RoomModels> {
   const base = getPublicAssetUrl('assets/room3d/');
+  // 網站更新後，瀏覽器可能還留著幾分鐘前的舊模型，配上新的程式會打不開；每次都先問伺服器有沒有新版。
+  const fresh: RequestInit = { cache: 'no-cache' };
   const [json, response] = await Promise.all([
-    fetch(`${base}models.json`).then((r) => {
+    fetch(`${base}${pack}.json`, fresh).then((r) => {
       if (!r.ok) throw new Error('找不到 3D 模型索引');
       return r.json() as Promise<ModelsJson>;
     }),
-    fetch(`${base}models.bin`),
+    fetch(`${base}${pack}.bin`, fresh),
     MeshoptDecoder.ready,
   ]);
   if (!response.ok) throw new Error('找不到 3D 模型檔');

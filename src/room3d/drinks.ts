@@ -3,40 +3,37 @@
  * 所有品項共用一張標籤圖集，三種容器各一次繪製。
  */
 import * as THREE from 'three';
-import type { ModelAnchors, PropModel, Vec3 } from './models';
+import type { PropModel, Vec3 } from './models';
 import { limitBrightness } from './materials';
 import { makeCanvas } from './textures';
 
-interface Flavor { name: string; sub: string; base: string; band: string; ink: string; liquid?: string; cap?: string }
+interface Flavor { name: string; price: number; sub: string; base: string; band: string; ink: string; liquid?: string; cap?: string }
 
 /** 虛構品項，只寫口味，不用任何品牌。 */
 const FLAVORS: Record<string, Flavor[]> = {
   can_350: [
-    { name: '可樂', sub: 'COLA', base: '#b5121b', band: '#f4efe6', ink: '#b5121b' },
-    { name: '檸檬汽水', sub: 'LEMON SODA', base: '#f2c81e', band: '#ffffff', ink: '#1c7a3a' },
-    { name: '葡萄汽水', sub: 'GRAPE', base: '#5a2a86', band: '#e9dcf5', ink: '#4a1d72' },
-    { name: '沙士', sub: 'ROOT BEER', base: '#3a1f14', band: '#d9a441', ink: '#3a1f14' },
-    { name: '蘇打水', sub: 'CLUB SODA', base: '#dfe8ee', band: '#1f5fb8', ink: '#ffffff' },
+    { name: '可樂', price: 25, sub: 'COLA', base: '#b5121b', band: '#f4efe6', ink: '#b5121b' },
+    { name: '檸檬汽水', price: 25, sub: 'LEMON SODA', base: '#f2c81e', band: '#ffffff', ink: '#1c7a3a' },
+    { name: '葡萄汽水', price: 25, sub: 'GRAPE', base: '#5a2a86', band: '#e9dcf5', ink: '#4a1d72' },
+    { name: '沙士', price: 20, sub: 'ROOT BEER', base: '#3a1f14', band: '#d9a441', ink: '#3a1f14' },
+    { name: '蘇打水', price: 20, sub: 'CLUB SODA', base: '#dfe8ee', band: '#1f5fb8', ink: '#ffffff' },
   ],
   can_slim: [
-    { name: '拿鐵', sub: 'CAFE LATTE', base: '#c99a63', band: '#4a2a18', ink: '#f8ead2' },
-    { name: '黑咖啡', sub: 'BLACK COFFEE', base: '#17171a', band: '#c9a24a', ink: '#17171a' },
-    { name: '奶茶', sub: 'MILK TEA', base: '#e6cfae', band: '#a3352c', ink: '#fff6e6' },
-    { name: '可可', sub: 'COCOA', base: '#5d3524', band: '#f1e2cb', ink: '#5d3524' },
-    { name: '能量飲', sub: 'ENERGY', base: '#0d2c54', band: '#2fd3c9', ink: '#0d2c54' },
+    { name: '拿鐵', price: 30, sub: 'CAFE LATTE', base: '#c99a63', band: '#4a2a18', ink: '#f8ead2' },
+    { name: '黑咖啡', price: 30, sub: 'BLACK COFFEE', base: '#17171a', band: '#c9a24a', ink: '#17171a' },
+    { name: '奶茶', price: 25, sub: 'MILK TEA', base: '#e6cfae', band: '#a3352c', ink: '#fff6e6' },
+    { name: '可可', price: 25, sub: 'COCOA', base: '#5d3524', band: '#f1e2cb', ink: '#5d3524' },
+    { name: '能量飲', price: 35, sub: 'ENERGY', base: '#0d2c54', band: '#2fd3c9', ink: '#0d2c54' },
   ],
   bottle_pet: [
-    { name: '綠茶', sub: 'GREEN TEA', base: '#3f7f3a', band: '#f4f1df', ink: '#2d6229', liquid: '#a9b554', cap: '#ffffff' },
-    { name: '烏龍茶', sub: 'OOLONG TEA', base: '#5a3a1e', band: '#e8c68a', ink: '#5a2f14', liquid: '#a8641f', cap: '#d8b36a' },
-    { name: '礦泉水', sub: 'MINERAL WATER', base: '#2f86c9', band: '#ffffff', ink: '#1d62a3', liquid: '#cfe6f2', cap: '#2f86c9' },
-    { name: '運動飲料', sub: 'ION DRINK', base: '#1c56a8', band: '#ffffff', ink: '#1c56a8', liquid: '#e3ebee', cap: '#ffffff' },
-    { name: '柳橙汁', sub: 'ORANGE', base: '#f07d1a', band: '#fff3dc', ink: '#d65f06', liquid: '#f2a025', cap: '#f07d1a' },
+    { name: '綠茶', price: 25, sub: 'GREEN TEA', base: '#3f7f3a', band: '#f4f1df', ink: '#2d6229', liquid: '#a9b554', cap: '#ffffff' },
+    { name: '烏龍茶', price: 25, sub: 'OOLONG TEA', base: '#5a3a1e', band: '#e8c68a', ink: '#5a2f14', liquid: '#a8641f', cap: '#d8b36a' },
+    { name: '礦泉水', price: 20, sub: 'MINERAL WATER', base: '#2f86c9', band: '#ffffff', ink: '#1d62a3', liquid: '#cfe6f2', cap: '#2f86c9' },
+    { name: '運動飲料', price: 30, sub: 'ION DRINK', base: '#1c56a8', band: '#ffffff', ink: '#1c56a8', liquid: '#e3ebee', cap: '#ffffff' },
+    { name: '柳橙汁', price: 35, sub: 'ORANGE', base: '#f07d1a', band: '#fff3dc', ink: '#d65f06', liquid: '#f2a025', cap: '#f07d1a' },
   ],
 };
 const KINDS = Object.keys(FLAVORS);
-/** 價格條上由左到右的金額。 */
-const PRICES = [20, 20, 25, 25, 25, 30, 30, 25, 20, 35, 35];
-
 /** 一瓶飲料的種類；存檔時只記這兩個值。 */
 export interface DrinkId { kind: string; flavor: number }
 
@@ -103,7 +100,6 @@ export class Drinks {
 
   constructor(props: Record<string, PropModel>, places: Array<{ kind: string; pos: Vec3 }>, private readonly facing: number, cell: number) {
     this.props = props;
-    const across = places.map((place) => place.pos[2]), left = Math.min(...across), span = Math.max(...across) - left || 1;
     const [canvas, c] = makeCanvas(cell * COLUMNS, cell * KINDS.length);
     KINDS.forEach((kind, row) => {
       const prop = props[kind];
@@ -119,7 +115,7 @@ export class Drinks {
     this.material.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader.replace('#include <common>', 'attribute vec2 aCell;\n#include <common>')
         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aCell;\nvEmissiveMapUv = vMapUv;');
-      limitBrightness(shader, 0.75);
+      limitBrightness(shader, '0.75');
     };
     this.material.customProgramCacheKey = () => 'room3d-drinks';
 
@@ -141,8 +137,8 @@ export class Drinks {
       // 相鄰兩格同口味，像真的販賣機一樣成對陳列。
       spots.forEach((spot, i) => {
         const flavor = Math.floor(i / 2) % COLUMNS;
-        const { name, sub } = FLAVORS[kind][flavor];
-        const place: DrinkSpot = { kind, flavor, name, sub, position: new THREE.Vector3(...spot.pos), mesh, index: i, price: PRICES[Math.min(PRICES.length - 1, Math.floor((spot.pos[2] - left) / span * PRICES.length))] };
+        const { name, sub, price } = FLAVORS[kind][flavor];
+        const place: DrinkSpot = { kind, flavor, name, sub, position: new THREE.Vector3(...spot.pos), mesh, index: i, price };
         this.spots.push(place);
         this.move(place, 0, 0);
         cells[i * 2] = flavor / COLUMNS;
@@ -167,6 +163,17 @@ export class Drinks {
   }
 
   height(kind: string): number { return this.props[kind].size[1]; }
+
+  /** 某一層的價格牌：同一種飲料排在一起的共用一張，放在它們正下方。 */
+  tags(shelf: number): Array<{ z: number; price: number }> {
+    const row = this.spots.filter((spot) => Math.abs(spot.position.y - shelf) < 0.08).sort((a, b) => a.position.z - b.position.z);
+    const groups: DrinkSpot[][] = [];
+    for (const spot of row) {
+      const last = groups[groups.length - 1];
+      if (last && last[0].kind === spot.kind && last[0].flavor === spot.flavor) last.push(spot); else groups.push([spot]);
+    }
+    return groups.map((group) => ({ z: group.reduce((sum, spot) => sum + spot.position.z, 0) / group.length, price: group[0].price }));
+  }
 
   /** 拿出來單獨擺放的一瓶。沿用同一個著色器，第一次出現時才不會卡頓。 */
   single({ kind, flavor }: DrinkId): THREE.InstancedMesh {
@@ -215,22 +222,25 @@ export function signTexture(size: number, ratio: number): THREE.CanvasTexture {
   return texture;
 }
 
-/** 每層飲料下方的價格條。 */
-export function priceTexture(size: number, ratio: number): THREE.CanvasTexture {
+/** 每層飲料下方的價格條。@param tags at 是在條上由左到右的位置（0–1） */
+export function priceTexture(size: number, ratio: number, tags: Array<{ at: number; price: number }>): THREE.CanvasTexture {
   const w = size, h = Math.max(24, Math.round(size / ratio));
   const [canvas, c] = makeCanvas(w, h);
-  c.fillStyle = '#f4f7f9';
+  c.fillStyle = '#dfe5ea';
   c.fillRect(0, 0, w, h);
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  PRICES.forEach((price, i) => {
-    const x = w * (i + 0.5) / PRICES.length;
+  c.font = `800 ${h * 0.66}px ${FONT}`;
+  const wide = c.measureText('$88').width + h * 0.5;
+  for (const { at, price } of tags) {
+    const x = w * at;
+    c.fillStyle = '#fbfdff';
+    c.fillRect(x - wide / 2, h * 0.08, wide, h * 0.84);
+    c.fillStyle = '#c4202c';
+    c.fillRect(x - wide / 2, h * 0.08, Math.max(2, h * 0.09), h * 0.84);
     c.fillStyle = '#1d232c';
-    c.font = `800 ${Math.min(h * 0.62, w / PRICES.length * 0.42)}px ${FONT}`;
-    c.fillText(`$${price}`, x, h * 0.52);
-    c.fillStyle = 'rgba(20,30,45,.18)';
-    c.fillRect(w * i / PRICES.length, h * 0.12, 1.5, h * 0.76);
-  });
+    c.fillText(`$${price}`, x + h * 0.04, h * 0.53);
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;

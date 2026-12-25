@@ -15,7 +15,8 @@ export function fitDistance(w: number, h: number, fov: number, aspect: number): 
 }
 
 export class CameraRig {
-  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.05, 40);
+  /** 看得到窗外最遠的那一層城市（27 公尺外、斜著看更遠）。 */
+  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.05, 140);
   /** 使用者拖曳的視角偏移（弧度）。 */
   yaw = 0;
   pitch = 0;

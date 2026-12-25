@@ -192,7 +192,7 @@ export class CrtScreen {
     this.blank.needsUpdate = true;
 
     const material = new THREE.ShaderMaterial({
-      vertexShader, fragmentShader,
+      vertexShader, fragmentShader, blending: THREE.NoBlending,
       uniforms: {
         tGame: { value: this.blank }, tOsd: { value: this.osdTexture }, tMask: { value: null },
         uSource: { value: new THREE.Vector2(256, 224) }, uFit: { value: new THREE.Vector2(1, 1) },
@@ -267,6 +267,29 @@ export class CrtScreen {
     if (instant) this.signal = this.signalTarget;
   }
 
+  /** 角落正顯示著頻道號碼。 */
+  get badged(): boolean { return this.osdText.startsWith('#'); }
+
+  /** 右上角的頻道號碼，底下的畫面照樣看得到；null 代表收掉。 */
+  setChannel(number: number | null): void {
+    if (number === null) { if (this.badged) this.setOsd(''); return; }
+    if (this.osdText === `#${number}`) return;
+    this.osdText = `#${number}`;
+    const c = this.osdContext, text = `CH ${String(number).padStart(2, '0')}`;
+    c.clearRect(0, 0, 640, this.osdHeight);
+    c.textAlign = 'right';
+    c.textBaseline = 'top';
+    c.font = '700 62px "Courier New", ui-monospace, monospace';
+    c.lineJoin = 'round';
+    c.lineWidth = 13;
+    c.strokeStyle = '#04180b';
+    c.strokeText(text, 600, 36);
+    c.fillStyle = '#74ff92';
+    c.fillText(text, 600, 36);
+    this.mesh.material.uniforms.uOsd.value = 1;
+    this.osdTexture.needsUpdate = true;
+  }
+
   /** 電視上的文字（讀取進度、頻道）。空字串代表清除。 */
   setOsd(title: string, detail = '', progress: number | null = null): void {
     const key = `${title}|${detail}|${progress ?? ''}`;
@@ -307,7 +330,7 @@ export class CrtScreen {
     material.uniforms.tMask.value = mask ?? null;
     material.uniforms.uResolution.value.set(width, height);
     material.transparent = mode === 'direct';
-    material.blending = mode === 'mask' ? THREE.NoBlending : THREE.NormalBlending;
+    material.blending = mode === 'direct' ? THREE.NormalBlending : THREE.NoBlending;
     material.depthTest = mode !== 'direct';
     material.depthWrite = mode !== 'direct';
   }

@@ -156,3 +156,75 @@ export function toIndexed(soup, creaseDeg = 36) {
   }
   return { positions: Float32Array.from(positions), normals: Float32Array.from(normals), index: Uint32Array.from(index) };
 }
+
+/** 三角形的包圍盒樹：每個節點 8 個數（最小、最大、起點、數量），數量 0 代表還有兩個子節點。 */
+export function buildBvh(tris) {
+  const count = tris.length / 9;
+  const order = new Uint32Array(count).map((_, i) => i);
+  const c = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) for (let a = 0; a < 3; a++) c[i * 3 + a] = (tris[i * 9 + a] + tris[i * 9 + 3 + a] + tris[i * 9 + 6 + a]) / 3;
+  const nodes = [];
+  const build = (from, to) => {
+    const id = nodes.length / 8;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], clo = [...lo], chi = [...hi];
+    for (let i = from; i < to; i++) {
+      const o = order[i];
+      for (let a = 0; a < 3; a++) {
+        for (let v = 0; v < 3; v++) { const p = tris[o * 9 + v * 3 + a]; if (p < lo[a]) lo[a] = p; if (p > hi[a]) hi[a] = p; }
+        const q = c[o * 3 + a]; if (q < clo[a]) clo[a] = q; if (q > chi[a]) chi[a] = q;
+      }
+    }
+    nodes.push(lo[0] - 1e-5, lo[1] - 1e-5, lo[2] - 1e-5, hi[0] + 1e-5, hi[1] + 1e-5, hi[2] + 1e-5, from, to - from);
+    if (to - from <= 6) return id;
+    const axis = [0, 1, 2].sort((a, b) => (chi[b] - clo[b]) - (chi[a] - clo[a]))[0];
+    order.subarray(from, to).sort((a, b) => c[a * 3 + axis] - c[b * 3 + axis]);
+    const mid = (from + to) >> 1;
+    build(from, mid);
+    nodes[id * 8 + 6] = build(mid, to);
+    nodes[id * 8 + 7] = 0;
+    return id;
+  };
+  if (count > 0) build(0, count);
+  return { nodes: Float64Array.from(nodes), order };
+}
+
+/** 從一點往某個方向看出去，多遠會碰到東西；limit 之內沒有就回傳 limit。 */
+export function tracer(tris, bvh, order) {
+  const stack = new Int32Array(128);
+  return (ox, oy, oz, dx, dy, dz, limit) => {
+    const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
+    let sp = 0;
+    let best = limit;
+    stack[sp++] = 0;
+    while (sp > 0) {
+      const n = stack[--sp] * 8;
+      const t1 = (bvh[n] - ox) * ix, t2 = (bvh[n + 3] - ox) * ix;
+      const t3 = (bvh[n + 1] - oy) * iy, t4 = (bvh[n + 4] - oy) * iy;
+      const t5 = (bvh[n + 2] - oz) * iz, t6 = (bvh[n + 5] - oz) * iz;
+      const near = Math.max(Math.min(t1, t2), Math.min(t3, t4), Math.min(t5, t6));
+      const far = Math.min(Math.max(t1, t2), Math.max(t3, t4), Math.max(t5, t6));
+      if (far < Math.max(near, 0) || near > best) continue;
+      const a = bvh[n + 6], count = bvh[n + 7];
+      if (count === 0) { stack[sp++] = n / 8 + 1; stack[sp++] = a; continue; }
+      for (let i = a; i < a + count; i++) {
+        const o = order[i] * 9;
+        const ax = tris[o], ay = tris[o + 1], az = tris[o + 2];
+        const e1x = tris[o + 3] - ax, e1y = tris[o + 4] - ay, e1z = tris[o + 5] - az;
+        const e2x = tris[o + 6] - ax, e2y = tris[o + 7] - ay, e2z = tris[o + 8] - az;
+        const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (Math.abs(det) < 1e-12) continue;
+        const inv = 1 / det;
+        const tx = ox - ax, ty = oy - ay, tz = oz - az;
+        const u = (tx * px + ty * py + tz * pz) * inv;
+        if (u < 0 || u > 1) continue;
+        const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+        const v = (dx * qx + dy * qy + dz * qz) * inv;
+        if (v < 0 || u + v > 1) continue;
+        const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+        if (t > 1e-4 && t < best) best = t;
+      }
+    }
+    return best;
+  };
+}

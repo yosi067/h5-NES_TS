@@ -12,8 +12,11 @@ const out = new URL('../../public/assets/room3d/', import.meta.url);
 const chrome = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome'].find((path) => path && existsSync(path));
 const browser = await chromium.launch({ executablePath: chrome, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
-// 開發版的通關密碼只擋畫面；拍照用的瀏覽器先標記為已通過。
-await page.addInitScript((pass) => { if (pass) localStorage.setItem('h5emu.access.v1', pass); }, process.env.H5EMU_ACCESS ?? '');
+// 開發版的通關密碼只擋畫面；拍照用的瀏覽器先標記為已通過。固定晴天、不掛節日布置，哪一天拍都一樣。
+await page.addInitScript((pass) => {
+  if (pass) localStorage.setItem('h5emu.access.v1', pass);
+  localStorage.setItem('h5emu.room3d-atmosphere.v1', '{"weather":"clear","festive":false}');
+}, process.env.H5EMU_ACCESS ?? '');
 await page.goto(`${url}?lobby=3d&quality=high`);
 await page.waitForFunction(() => window.room3d && document.body.classList.contains('room3d-live'), null, { timeout: 60000 });
 await page.waitForTimeout(3500);
@@ -95,12 +98,18 @@ save('consoles.webp', await page.evaluate(async () => {
   return sheet.toDataURL('image/webp', 0.9);
 }));
 
-// 首頁入口的房間照：黃昏的整個房間。
+// 首頁入口的房間照：黃昏的整個房間。電腦版只看得到中間一條，所以窗外的城市、電視、卡帶牆和街機要排在同一個高度。
 await page.reload();
 await page.waitForFunction(() => window.room3d && document.body.classList.contains('room3d-live'), null, { timeout: 60000 });
 await page.waitForTimeout(4200);
-await page.evaluate(() => { window.room3d.setMood(1, true); window.room3d.hud.root.style.display = 'none'; });
-await page.waitForTimeout(1500);
+await page.evaluate(async () => {
+  const app = window.room3d, V = app.rig.to.position.constructor;
+  app.hud.root.style.display = 'none';
+  // changeMood 會等窗外的天空下載好才換。
+  await app.changeMood(1, true);
+  void app.rig.goTo({ position: new V(0.4, 1.62, 4.15), target: new V(0.45, 1.34, -3), fov: 66, shift: { x: 0, y: 0 } }, 0.01);
+});
+await page.waitForTimeout(3500);
 const png = await page.screenshot({ type: 'png' });
 save('banner.webp', await page.evaluate(async (data) => {
   const image = new Image();

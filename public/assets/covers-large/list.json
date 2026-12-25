@@ -1,0 +1,1051 @@
+{
+ "covers": {
+  "assets/covers/cover-007d6fcd68b1.jpg": {
+   "file": "cover-007d6fcd68b1.webp",
+   "w": 318,
+   "h": 401
+  },
+  "assets/covers/cover-02742df8703b.jpg": {
+   "file": "cover-02742df8703b.webp",
+   "w": 491,
+   "h": 355
+  },
+  "assets/covers/cover-075ea10c5729.jpg": {
+   "file": "cover-075ea10c5729.webp",
+   "w": 411,
+   "h": 239
+  },
+  "assets/covers/cover-0764cada0c67.jpg": {
+   "file": "cover-0764cada0c67.webp",
+   "w": 510,
+   "h": 340
+  },
+  "assets/covers/cover-0875919bbbf9.jpg": {
+   "file": "cover-0875919bbbf9.webp",
+   "w": 359,
+   "h": 640
+  },
+  "assets/covers/cover-08fc3e6db2c2.jpg": {
+   "file": "cover-08fc3e6db2c2.webp",
+   "w": 510,
+   "h": 346
+  },
+  "assets/covers/cover-0b6746198569.jpg": {
+   "file": "cover-0b6746198569.webp",
+   "w": 510,
+   "h": 340
+  },
+  "assets/covers/cover-0b91f4857873.jpg": {
+   "file": "cover-0b91f4857873.webp",
+   "w": 469,
+   "h": 640
+  },
+  "assets/covers/cover-0c5369948ee9.jpg": {
+   "file": "cover-0c5369948ee9.webp",
+   "w": 500,
+   "h": 324
+  },
+  "assets/covers/cover-0d4aec65f1f5.jpg": {
+   "file": "cover-0d4aec65f1f5.webp",
+   "w": 506,
+   "h": 349
+  },
+  "assets/covers/cover-10009739c303.jpg": {
+   "file": "cover-10009739c303.webp",
+   "w": 475,
+   "h": 640
+  },
+  "assets/covers/cover-111f57fa3a39.jpg": {
+   "file": "cover-111f57fa3a39.webp",
+   "w": 444,
+   "h": 640
+  },
+  "assets/covers/cover-12111bcfa2cb.jpg": {
+   "file": "cover-12111bcfa2cb.webp",
+   "w": 348,
+   "h": 640
+  },
+  "assets/covers/cover-12120fed64c1.jpg": {
+   "file": "cover-12120fed64c1.webp",
+   "w": 475,
+   "h": 640
+  },
+  "assets/covers/cover-1389c95f8bbb.jpg": {
+   "file": "cover-1389c95f8bbb.webp",
+   "w": 441,
+   "h": 640
+  },
+  "assets/covers/cover-13a8c1244337.jpg": {
+   "file": "cover-13a8c1244337.webp",
+   "w": 640,
+   "h": 467
+  },
+  "assets/covers/cover-14a233387d8e.jpg": {
+   "file": "cover-14a233387d8e.webp",
+   "w": 439,
+   "h": 640
+  },
+  "assets/covers/cover-14d50567c421.jpg": {
+   "file": "cover-14d50567c421.webp",
+   "w": 640,
+   "h": 467,
+   "turned": 90
+  },
+  "assets/covers/cover-160640128616.jpg": {
+   "file": "cover-160640128616.webp",
+   "w": 502,
+   "h": 354
+  },
+  "assets/covers/cover-172f1eef2f22.jpg": {
+   "file": "cover-172f1eef2f22.webp",
+   "w": 510,
+   "h": 326
+  },
+  "assets/covers/cover-18125d209bcb.jpg": {
+   "file": "cover-18125d209bcb.webp",
+   "w": 502,
+   "h": 587
+  },
+  "assets/covers/cover-1d125511bf5b.jpg": {
+   "file": "cover-1d125511bf5b.webp",
+   "w": 640,
+   "h": 467
+  },
+  "assets/covers/cover-1d2d8a1a1782.jpg": {
+   "file": "cover-1d2d8a1a1782.webp",
+   "w": 332,
+   "h": 485
+  },
+  "assets/covers/cover-1e48f64a7ca2.jpg": {
+   "file": "cover-1e48f64a7ca2.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-202671894e99.jpg": {
+   "file": "cover-202671894e99.webp",
+   "w": 510,
+   "h": 316
+  },
+  "assets/covers/cover-226fd77f130f.jpg": {
+   "file": "cover-226fd77f130f.webp",
+   "w": 510,
+   "h": 353
+  },
+  "assets/covers/cover-251dcfe95d9d.jpg": {
+   "file": "cover-251dcfe95d9d.webp",
+   "w": 438,
+   "h": 640
+  },
+  "assets/covers/cover-25b1d967d183.jpg": {
+   "file": "cover-25b1d967d183.webp",
+   "w": 497,
+   "h": 362
+  },
+  "assets/covers/cover-2615be0871db.jpg": {
+   "file": "cover-2615be0871db.webp",
+   "w": 485,
+   "h": 640
+  },
+  "assets/covers/cover-2721192afad2.jpg": {
+   "file": "cover-2721192afad2.webp",
+   "w": 440,
+   "h": 640
+  },
+  "assets/covers/cover-27610ef07ae7.jpg": {
+   "file": "cover-27610ef07ae7.webp",
+   "w": 510,
+   "h": 348
+  },
+  "assets/covers/cover-295bf10f81d1.jpg": {
+   "file": "cover-295bf10f81d1.webp",
+   "w": 454,
+   "h": 640
+  },
+  "assets/covers/cover-2a4b842e14c9.jpg": {
+   "file": "cover-2a4b842e14c9.webp",
+   "w": 640,
+   "h": 467
+  },
+  "assets/covers/cover-2a986cf4e497.jpg": {
+   "file": "cover-2a986cf4e497.webp",
+   "w": 506,
+   "h": 355
+  },
+  "assets/covers/cover-2b619c4db868.jpg": {
+   "file": "cover-2b619c4db868.webp",
+   "w": 640,
+   "h": 437
+  },
+  "assets/covers/cover-2c3c8dad17fc.jpg": {
+   "file": "cover-2c3c8dad17fc.webp",
+   "w": 507,
+   "h": 278
+  },
+  "assets/covers/cover-2cb5e8278021.jpg": {
+   "file": "cover-2cb5e8278021.webp",
+   "w": 640,
+   "h": 467,
+   "turned": 90
+  },
+  "assets/covers/cover-2e8fbdc8cb6f.jpg": {
+   "file": "cover-2e8fbdc8cb6f.webp",
+   "w": 318,
+   "h": 318
+  },
+  "assets/covers/cover-2e8fdd215ebd.jpg": {
+   "file": "cover-2e8fdd215ebd.webp",
+   "w": 433,
+   "h": 640
+  },
+  "assets/covers/cover-2f1b8fbbef33.jpg": {
+   "file": "cover-2f1b8fbbef33.webp",
+   "w": 510,
+   "h": 353
+  },
+  "assets/covers/cover-2f2969e3f203.jpg": {
+   "file": "cover-2f2969e3f203.webp",
+   "w": 640,
+   "h": 467,
+   "turned": 90
+  },
+  "assets/covers/cover-33be77d0f4bc.jpg": {
+   "file": "cover-33be77d0f4bc.webp",
+   "w": 430,
+   "h": 640
+  },
+  "assets/covers/cover-348f1a511964.jpg": {
+   "file": "cover-348f1a511964.webp",
+   "w": 510,
+   "h": 346
+  },
+  "assets/covers/cover-34ac74cad9c9.jpg": {
+   "file": "cover-34ac74cad9c9.webp",
+   "w": 453,
+   "h": 640
+  },
+  "assets/covers/cover-353c03bc9c44.jpg": {
+   "file": "cover-353c03bc9c44.webp",
+   "w": 640,
+   "h": 449
+  },
+  "assets/covers/cover-375944c3b916.jpg": {
+   "file": "cover-375944c3b916.webp",
+   "w": 510,
+   "h": 362
+  },
+  "assets/covers/cover-38d03baa1053.jpg": {
+   "file": "cover-38d03baa1053.webp",
+   "w": 506,
+   "h": 272
+  },
+  "assets/covers/cover-395d4e7a7a2a.jpg": {
+   "file": "cover-395d4e7a7a2a.webp",
+   "w": 640,
+   "h": 467
+  },
+  "assets/covers/cover-3a1ed0e2d665.jpg": {
+   "file": "cover-3a1ed0e2d665.webp",
+   "w": 640,
+   "h": 366
+  },
+  "assets/covers/cover-3a896ebb665c.jpg": {
+   "file": "cover-3a896ebb665c.webp",
+   "w": 510,
+   "h": 356
+  },
+  "assets/covers/cover-3b8c0b842e14.jpg": {
+   "file": "cover-3b8c0b842e14.webp",
+   "w": 442,
+   "h": 640
+  },
+  "assets/covers/cover-3c1e80623b45.jpg": {
+   "file": "cover-3c1e80623b45.webp",
+   "w": 492,
+   "h": 640
+  },
+  "assets/covers/cover-3d556defdf7e.jpg": {
+   "file": "cover-3d556defdf7e.webp",
+   "w": 510,
+   "h": 347
+  },
+  "assets/covers/cover-3e75a669c871.jpg": {
+   "file": "cover-3e75a669c871.webp",
+   "w": 640,
+   "h": 467,
+   "turned": 90
+  },
+  "assets/covers/cover-3ffcedbcba2c.jpg": {
+   "file": "cover-3ffcedbcba2c.webp",
+   "w": 434,
+   "h": 640
+  },
+  "assets/covers/cover-404f9ff89472.jpg": {
+   "file": "cover-404f9ff89472.webp",
+   "w": 501,
+   "h": 339
+  },
+  "assets/covers/cover-407a1fa1dd60.jpg": {
+   "file": "cover-407a1fa1dd60.webp",
+   "w": 454,
+   "h": 640
+  },
+  "assets/covers/cover-40b7aef67b48.jpg": {
+   "file": "cover-40b7aef67b48.webp",
+   "w": 444,
+   "h": 640
+  },
+  "assets/covers/cover-40eb0418623e.jpg": {
+   "file": "cover-40eb0418623e.webp",
+   "w": 510,
+   "h": 276
+  },
+  "assets/covers/cover-4594dc810a2a.jpg": {
+   "file": "cover-4594dc810a2a.webp",
+   "w": 493,
+   "h": 640
+  },
+  "assets/covers/cover-4874451a804f.jpg": {
+   "file": "cover-4874451a804f.webp",
+   "w": 454,
+   "h": 640
+  },
+  "assets/covers/cover-48ed37c1c81d.jpg": {
+   "file": "cover-48ed37c1c81d.webp",
+   "w": 510,
+   "h": 588
+  },
+  "assets/covers/cover-49ef5c7dacd1.jpg": {
+   "file": "cover-49ef5c7dacd1.webp",
+   "w": 510,
+   "h": 352
+  },
+  "assets/covers/cover-4b2a9dc052a2.jpg": {
+   "file": "cover-4b2a9dc052a2.webp",
+   "w": 500,
+   "h": 344
+  },
+  "assets/covers/cover-4b67664fdf26.jpg": {
+   "file": "cover-4b67664fdf26.webp",
+   "w": 451,
+   "h": 640
+  },
+  "assets/covers/cover-4bc438e8d199.jpg": {
+   "file": "cover-4bc438e8d199.webp",
+   "w": 510,
+   "h": 344
+  },
+  "assets/covers/cover-4ed19e9406a2.jpg": {
+   "file": "cover-4ed19e9406a2.webp",
+   "w": 510,
+   "h": 356
+  },
+  "assets/covers/cover-4f149d590f68.jpg": {
+   "file": "cover-4f149d590f68.webp",
+   "w": 498,
+   "h": 326
+  },
+  "assets/covers/cover-500d7e5ed36a.jpg": {
+   "file": "cover-500d7e5ed36a.webp",
+   "w": 357,
+   "h": 510
+  },
+  "assets/covers/cover-5054735fd231.jpg": {
+   "file": "cover-5054735fd231.webp",
+   "w": 510,
+   "h": 354
+  },
+  "assets/covers/cover-52177c00f215.jpg": {
+   "file": "cover-52177c00f215.webp",
+   "w": 466,
+   "h": 640
+  },
+  "assets/covers/cover-5261946e20a9.jpg": {
+   "file": "cover-5261946e20a9.webp",
+   "w": 499,
+   "h": 350
+  },
+  "assets/covers/cover-539f4058d204.jpg": {
+   "file": "cover-539f4058d204.webp",
+   "w": 374,
+   "h": 263
+  },
+  "assets/covers/cover-55d88b6e2db2.jpg": {
+   "file": "cover-55d88b6e2db2.webp",
+   "w": 458,
+   "h": 640
+  },
+  "assets/covers/cover-57dd7cf466e8.jpg": {
+   "file": "cover-57dd7cf466e8.webp",
+   "w": 640,
+   "h": 447
+  },
+  "assets/covers/cover-5a37f8376ac7.jpg": {
+   "file": "cover-5a37f8376ac7.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-5aa3c28caa2b.jpg": {
+   "file": "cover-5aa3c28caa2b.webp",
+   "w": 281,
+   "h": 509
+  },
+  "assets/covers/cover-5c0c01cc155d.jpg": {
+   "file": "cover-5c0c01cc155d.webp",
+   "w": 640,
+   "h": 467,
+   "turned": 90
+  },
+  "assets/covers/cover-5db52bb553bf.jpg": {
+   "file": "cover-5db52bb553bf.webp",
+   "w": 467,
+   "h": 640
+  },
+  "assets/covers/cover-5dbc83632d31.jpg": {
+   "file": "cover-5dbc83632d31.webp",
+   "w": 450,
+   "h": 640
+  },
+  "assets/covers/cover-622d613b63d1.jpg": {
+   "file": "cover-622d613b63d1.webp",
+   "w": 640,
+   "h": 429
+  },
+  "assets/covers/cover-632bbcfc22bf.jpg": {
+   "file": "cover-632bbcfc22bf.webp",
+   "w": 450,
+   "h": 640
+  },
+  "assets/covers/cover-6457d6b603c7.jpg": {
+   "file": "cover-6457d6b603c7.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-64686bac8456.jpg": {
+   "file": "cover-64686bac8456.webp",
+   "w": 354,
+   "h": 640
+  },
+  "assets/covers/cover-65b090adf803.jpg": {
+   "file": "cover-65b090adf803.webp",
+   "w": 486,
+   "h": 271
+  },
+  "assets/covers/cover-683450e90622.jpg": {
+   "file": "cover-683450e90622.webp",
+   "w": 510,
+   "h": 354
+  },
+  "assets/covers/cover-693297bc0381.jpg": {
+   "file": "cover-693297bc0381.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-6aa5a7135e9c.jpg": {
+   "file": "cover-6aa5a7135e9c.webp",
+   "w": 640,
+   "h": 434
+  },
+  "assets/covers/cover-6e472ef55be1.jpg": {
+   "file": "cover-6e472ef55be1.webp",
+   "w": 347,
+   "h": 640
+  },
+  "assets/covers/cover-6f15bc7cd7b4.jpg": {
+   "file": "cover-6f15bc7cd7b4.webp",
+   "w": 640,
+   "h": 467,
+   "turned": 90
+  },
+  "assets/covers/cover-6f6e82f03e47.jpg": {
+   "file": "cover-6f6e82f03e47.webp",
+   "w": 459,
+   "h": 640
+  },
+  "assets/covers/cover-6f8e0c84cf46.jpg": {
+   "file": "cover-6f8e0c84cf46.webp",
+   "w": 640,
+   "h": 467
+  },
+  "assets/covers/cover-6fd7858cda20.jpg": {
+   "file": "cover-6fd7858cda20.webp",
+   "w": 442,
+   "h": 640
+  },
+  "assets/covers/cover-72b03c96505e.jpg": {
+   "file": "cover-72b03c96505e.webp",
+   "w": 526,
+   "h": 180
+  },
+  "assets/covers/cover-7361d99d6560.jpg": {
+   "file": "cover-7361d99d6560.webp",
+   "w": 510,
+   "h": 350
+  },
+  "assets/covers/cover-740e9d1677bf.jpg": {
+   "file": "cover-740e9d1677bf.webp",
+   "w": 356,
+   "h": 640
+  },
+  "assets/covers/cover-7413c03657cb.jpg": {
+   "file": "cover-7413c03657cb.webp",
+   "w": 510,
+   "h": 327
+  },
+  "assets/covers/cover-74dc1efde943.jpg": {
+   "file": "cover-74dc1efde943.webp",
+   "w": 500,
+   "h": 324
+  },
+  "assets/covers/cover-769ccf601a52.jpg": {
+   "file": "cover-769ccf601a52.webp",
+   "w": 480,
+   "h": 640
+  },
+  "assets/covers/cover-77fa2acc557c.jpg": {
+   "file": "cover-77fa2acc557c.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-77fe944148cd.jpg": {
+   "file": "cover-77fe944148cd.webp",
+   "w": 469,
+   "h": 640
+  },
+  "assets/covers/cover-79495b397b16.jpg": {
+   "file": "cover-79495b397b16.webp",
+   "w": 455,
+   "h": 640
+  },
+  "assets/covers/cover-7a1ff89a3b5a.jpg": {
+   "file": "cover-7a1ff89a3b5a.webp",
+   "w": 500,
+   "h": 358
+  },
+  "assets/covers/cover-7afe3701a426.jpg": {
+   "file": "cover-7afe3701a426.webp",
+   "w": 510,
+   "h": 356
+  },
+  "assets/covers/cover-7bdf434cbb70.jpg": {
+   "file": "cover-7bdf434cbb70.webp",
+   "w": 251,
+   "h": 392
+  },
+  "assets/covers/cover-7c7763efd097.jpg": {
+   "file": "cover-7c7763efd097.webp",
+   "w": 640,
+   "h": 444
+  },
+  "assets/covers/cover-7e6abe4615ed.jpg": {
+   "file": "cover-7e6abe4615ed.webp",
+   "w": 510,
+   "h": 349
+  },
+  "assets/covers/cover-7f75ee6c26c4.jpg": {
+   "file": "cover-7f75ee6c26c4.webp",
+   "w": 510,
+   "h": 351
+  },
+  "assets/covers/cover-7f7aa679f0de.jpg": {
+   "file": "cover-7f7aa679f0de.webp",
+   "w": 470,
+   "h": 640
+  },
+  "assets/covers/cover-7f81fad96cb3.jpg": {
+   "file": "cover-7f81fad96cb3.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-80ea051fa15f.jpg": {
+   "file": "cover-80ea051fa15f.webp",
+   "w": 443,
+   "h": 640
+  },
+  "assets/covers/cover-811218db3592.jpg": {
+   "file": "cover-811218db3592.webp",
+   "w": 380,
+   "h": 640
+  },
+  "assets/covers/cover-81c5591e8f74.jpg": {
+   "file": "cover-81c5591e8f74.webp",
+   "w": 352,
+   "h": 640
+  },
+  "assets/covers/cover-82d9ed70670a.jpg": {
+   "file": "cover-82d9ed70670a.webp",
+   "w": 640,
+   "h": 467
+  },
+  "assets/covers/cover-8377dfd9f000.jpg": {
+   "file": "cover-8377dfd9f000.webp",
+   "w": 355,
+   "h": 640
+  },
+  "assets/covers/cover-84c40cb93e83.jpg": {
+   "file": "cover-84c40cb93e83.webp",
+   "w": 398,
+   "h": 498
+  },
+  "assets/covers/cover-84f453e8a024.jpg": {
+   "file": "cover-84f453e8a024.webp",
+   "w": 510,
+   "h": 352
+  },
+  "assets/covers/cover-865abe9e5e5a.jpg": {
+   "file": "cover-865abe9e5e5a.webp",
+   "w": 439,
+   "h": 640
+  },
+  "assets/covers/cover-8b0f076fb883.jpg": {
+   "file": "cover-8b0f076fb883.webp",
+   "w": 454,
+   "h": 640
+  },
+  "assets/covers/cover-8eb6d8cdf1e8.jpg": {
+   "file": "cover-8eb6d8cdf1e8.webp",
+   "w": 640,
+   "h": 429
+  },
+  "assets/covers/cover-8f149933a3cc.jpg": {
+   "file": "cover-8f149933a3cc.webp",
+   "w": 425,
+   "h": 231
+  },
+  "assets/covers/cover-91e27543643d.jpg": {
+   "file": "cover-91e27543643d.webp",
+   "w": 442,
+   "h": 640
+  },
+  "assets/covers/cover-9228b3768a90.jpg": {
+   "file": "cover-9228b3768a90.webp",
+   "w": 440,
+   "h": 640
+  },
+  "assets/covers/cover-927e7decc0fc.jpg": {
+   "file": "cover-927e7decc0fc.webp",
+   "w": 463,
+   "h": 640
+  },
+  "assets/covers/cover-92c78db54ba2.jpg": {
+   "file": "cover-92c78db54ba2.webp",
+   "w": 510,
+   "h": 286
+  },
+  "assets/covers/cover-9528d71511e4.jpg": {
+   "file": "cover-9528d71511e4.webp",
+   "w": 466,
+   "h": 640
+  },
+  "assets/covers/cover-953beb0aa3e5.jpg": {
+   "file": "cover-953beb0aa3e5.webp",
+   "w": 510,
+   "h": 355
+  },
+  "assets/covers/cover-97c1efb4cf8a.jpg": {
+   "file": "cover-97c1efb4cf8a.webp",
+   "w": 510,
+   "h": 354
+  },
+  "assets/covers/cover-9b155b23bf23.jpg": {
+   "file": "cover-9b155b23bf23.webp",
+   "w": 466,
+   "h": 640
+  },
+  "assets/covers/cover-9b90b61be9cf.jpg": {
+   "file": "cover-9b90b61be9cf.webp",
+   "w": 440,
+   "h": 640
+  },
+  "assets/covers/cover-9c2b0e9c1070.jpg": {
+   "file": "cover-9c2b0e9c1070.webp",
+   "w": 343,
+   "h": 640
+  },
+  "assets/covers/cover-9d3abc3770be.jpg": {
+   "file": "cover-9d3abc3770be.webp",
+   "w": 491,
+   "h": 337
+  },
+  "assets/covers/cover-9d99cb924eea.jpg": {
+   "file": "cover-9d99cb924eea.webp",
+   "w": 281,
+   "h": 506
+  },
+  "assets/covers/cover-9eec0e23654f.jpg": {
+   "file": "cover-9eec0e23654f.webp",
+   "w": 449,
+   "h": 640
+  },
+  "assets/covers/cover-9f48be21f5a4.jpg": {
+   "file": "cover-9f48be21f5a4.webp",
+   "w": 510,
+   "h": 362
+  },
+  "assets/covers/cover-a016ac2ad2d8.jpg": {
+   "file": "cover-a016ac2ad2d8.webp",
+   "w": 510,
+   "h": 349
+  },
+  "assets/covers/cover-a20cbf92cb9f.jpg": {
+   "file": "cover-a20cbf92cb9f.webp",
+   "w": 455,
+   "h": 640
+  },
+  "assets/covers/cover-a5117b8ad5c7.jpg": {
+   "file": "cover-a5117b8ad5c7.webp",
+   "w": 459,
+   "h": 640
+  },
+  "assets/covers/cover-a76e80d8cc2b.jpg": {
+   "file": "cover-a76e80d8cc2b.webp",
+   "w": 510,
+   "h": 349
+  },
+  "assets/covers/cover-a884c2c717bd.jpg": {
+   "file": "cover-a884c2c717bd.webp",
+   "w": 354,
+   "h": 640
+  },
+  "assets/covers/cover-a94cbaa62212.jpg": {
+   "file": "cover-a94cbaa62212.webp",
+   "w": 353,
+   "h": 640
+  },
+  "assets/covers/cover-adf6f258986f.jpg": {
+   "file": "cover-adf6f258986f.webp",
+   "w": 640,
+   "h": 445
+  },
+  "assets/covers/cover-ae830e07a53a.jpg": {
+   "file": "cover-ae830e07a53a.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-afb77d35b537.jpg": {
+   "file": "cover-afb77d35b537.webp",
+   "w": 281,
+   "h": 510
+  },
+  "assets/covers/cover-b0cae6248ad4.jpg": {
+   "file": "cover-b0cae6248ad4.webp",
+   "w": 510,
+   "h": 344
+  },
+  "assets/covers/cover-b2c4de5b784b.jpg": {
+   "file": "cover-b2c4de5b784b.webp",
+   "w": 458,
+   "h": 640
+  },
+  "assets/covers/cover-b3827b3ce24e.jpg": {
+   "file": "cover-b3827b3ce24e.webp",
+   "w": 510,
+   "h": 349
+  },
+  "assets/covers/cover-b5ceb2c5d099.jpg": {
+   "file": "cover-b5ceb2c5d099.webp",
+   "w": 498,
+   "h": 640
+  },
+  "assets/covers/cover-b70f9e389fa7.jpg": {
+   "file": "cover-b70f9e389fa7.webp",
+   "w": 510,
+   "h": 352
+  },
+  "assets/covers/cover-b9e95744fb8f.jpg": {
+   "file": "cover-b9e95744fb8f.webp",
+   "w": 510,
+   "h": 352
+  },
+  "assets/covers/cover-baf20c7be5da.jpg": {
+   "file": "cover-baf20c7be5da.webp",
+   "w": 510,
+   "h": 353
+  },
+  "assets/covers/cover-bc092554208c.jpg": {
+   "file": "cover-bc092554208c.webp",
+   "w": 451,
+   "h": 640
+  },
+  "assets/covers/cover-bc83913762c4.jpg": {
+   "file": "cover-bc83913762c4.webp",
+   "w": 357,
+   "h": 640
+  },
+  "assets/covers/cover-be10ebd0ae67.jpg": {
+   "file": "cover-be10ebd0ae67.webp",
+   "w": 506,
+   "h": 500
+  },
+  "assets/covers/cover-bf3ecf5cf8c0.jpg": {
+   "file": "cover-bf3ecf5cf8c0.webp",
+   "w": 424,
+   "h": 232
+  },
+  "assets/covers/cover-c143c1c8373d.jpg": {
+   "file": "cover-c143c1c8373d.webp",
+   "w": 510,
+   "h": 345
+  },
+  "assets/covers/cover-c3f631ab383c.jpg": {
+   "file": "cover-c3f631ab383c.webp",
+   "w": 640,
+   "h": 441
+  },
+  "assets/covers/cover-c4045f6dc3f6.jpg": {
+   "file": "cover-c4045f6dc3f6.webp",
+   "w": 494,
+   "h": 353
+  },
+  "assets/covers/cover-c5401be33b6e.jpg": {
+   "file": "cover-c5401be33b6e.webp",
+   "w": 510,
+   "h": 349
+  },
+  "assets/covers/cover-c5470d943a98.jpg": {
+   "file": "cover-c5470d943a98.webp",
+   "w": 501,
+   "h": 356
+  },
+  "assets/covers/cover-c678291edc1c.jpg": {
+   "file": "cover-c678291edc1c.webp",
+   "w": 640,
+   "h": 467,
+   "turned": 90
+  },
+  "assets/covers/cover-c8effd618cc6.jpg": {
+   "file": "cover-c8effd618cc6.webp",
+   "w": 510,
+   "h": 283
+  },
+  "assets/covers/cover-ca567be92ecb.jpg": {
+   "file": "cover-ca567be92ecb.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-ca8e289ba9df.jpg": {
+   "file": "cover-ca8e289ba9df.webp",
+   "w": 281,
+   "h": 501
+  },
+  "assets/covers/cover-cac09e351c82.jpg": {
+   "file": "cover-cac09e351c82.webp",
+   "w": 502,
+   "h": 507
+  },
+  "assets/covers/cover-cb51dde07485.jpg": {
+   "file": "cover-cb51dde07485.webp",
+   "w": 495,
+   "h": 640
+  },
+  "assets/covers/cover-cbc412a1c45f.jpg": {
+   "file": "cover-cbc412a1c45f.webp",
+   "w": 444,
+   "h": 640
+  },
+  "assets/covers/cover-d009327f13cc.jpg": {
+   "file": "cover-d009327f13cc.webp",
+   "w": 361,
+   "h": 640
+  },
+  "assets/covers/cover-d00d1d149aec.jpg": {
+   "file": "cover-d00d1d149aec.webp",
+   "w": 459,
+   "h": 640
+  },
+  "assets/covers/cover-d09ba7ea1045.jpg": {
+   "file": "cover-d09ba7ea1045.webp",
+   "w": 510,
+   "h": 336
+  },
+  "assets/covers/cover-d1a2758abad5.jpg": {
+   "file": "cover-d1a2758abad5.webp",
+   "w": 450,
+   "h": 640
+  },
+  "assets/covers/cover-d33080dedb96.jpg": {
+   "file": "cover-d33080dedb96.webp",
+   "w": 510,
+   "h": 349
+  },
+  "assets/covers/cover-d369423f5222.jpg": {
+   "file": "cover-d369423f5222.webp",
+   "w": 510,
+   "h": 355
+  },
+  "assets/covers/cover-d45907148d41.jpg": {
+   "file": "cover-d45907148d41.webp",
+   "w": 467,
+   "h": 640
+  },
+  "assets/covers/cover-d5041a981e9d.jpg": {
+   "file": "cover-d5041a981e9d.webp",
+   "w": 446,
+   "h": 640
+  },
+  "assets/covers/cover-d7b2758cc1f1.jpg": {
+   "file": "cover-d7b2758cc1f1.webp",
+   "w": 510,
+   "h": 361
+  },
+  "assets/covers/cover-d87e5e93367e.jpg": {
+   "file": "cover-d87e5e93367e.webp",
+   "w": 510,
+   "h": 327
+  },
+  "assets/covers/cover-d99bd4b7f7a0.jpg": {
+   "file": "cover-d99bd4b7f7a0.webp",
+   "w": 455,
+   "h": 640
+  },
+  "assets/covers/cover-d9b34e0afb0e.jpg": {
+   "file": "cover-d9b34e0afb0e.webp",
+   "w": 444,
+   "h": 640
+  },
+  "assets/covers/cover-dd796384d539.jpg": {
+   "file": "cover-dd796384d539.webp",
+   "w": 450,
+   "h": 640
+  },
+  "assets/covers/cover-df6acc9a15e7.jpg": {
+   "file": "cover-df6acc9a15e7.webp",
+   "w": 436,
+   "h": 640
+  },
+  "assets/covers/cover-e09c715f688c.jpg": {
+   "file": "cover-e09c715f688c.webp",
+   "w": 510,
+   "h": 353
+  },
+  "assets/covers/cover-e1cd8e491600.jpg": {
+   "file": "cover-e1cd8e491600.webp",
+   "w": 453,
+   "h": 640
+  },
+  "assets/covers/cover-e3cace08db3c.jpg": {
+   "file": "cover-e3cace08db3c.webp",
+   "w": 499,
+   "h": 360
+  },
+  "assets/covers/cover-e4eb1a01ff44.jpg": {
+   "file": "cover-e4eb1a01ff44.webp",
+   "w": 510,
+   "h": 352
+  },
+  "assets/covers/cover-e5cf86fe4dc0.jpg": {
+   "file": "cover-e5cf86fe4dc0.webp",
+   "w": 510,
+   "h": 350
+  },
+  "assets/covers/cover-e6926638a6d4.jpg": {
+   "file": "cover-e6926638a6d4.webp",
+   "w": 506,
+   "h": 349
+  },
+  "assets/covers/cover-e8635c83f236.jpg": {
+   "file": "cover-e8635c83f236.webp",
+   "w": 640,
+   "h": 426
+  },
+  "assets/covers/cover-ea6657ec9985.jpg": {
+   "file": "cover-ea6657ec9985.webp",
+   "w": 510,
+   "h": 355
+  },
+  "assets/covers/cover-ebd93553ad9d.jpg": {
+   "file": "cover-ebd93553ad9d.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-ec10110daf46.jpg": {
+   "file": "cover-ec10110daf46.webp",
+   "w": 640,
+   "h": 467
+  },
+  "assets/covers/cover-ec1777acc777.jpg": {
+   "file": "cover-ec1777acc777.webp",
+   "w": 348,
+   "h": 640
+  },
+  "assets/covers/cover-ee8157c4c542.jpg": {
+   "file": "cover-ee8157c4c542.webp",
+   "w": 450,
+   "h": 640
+  },
+  "assets/covers/cover-ef4140c09bad.jpg": {
+   "file": "cover-ef4140c09bad.webp",
+   "w": 251,
+   "h": 402
+  },
+  "assets/covers/cover-ef93171e76ba.jpg": {
+   "file": "cover-ef93171e76ba.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-f03f42c7f9f6.jpg": {
+   "file": "cover-f03f42c7f9f6.webp",
+   "w": 448,
+   "h": 640
+  },
+  "assets/covers/cover-f0d408f909e3.jpg": {
+   "file": "cover-f0d408f909e3.webp",
+   "w": 450,
+   "h": 640
+  },
+  "assets/covers/cover-f1a93f99972c.jpg": {
+   "file": "cover-f1a93f99972c.webp",
+   "w": 640,
+   "h": 449
+  },
+  "assets/covers/cover-f2c6768e81be.jpg": {
+   "file": "cover-f2c6768e81be.webp",
+   "w": 501,
+   "h": 356
+  },
+  "assets/covers/cover-f2c9570be0c0.jpg": {
+   "file": "cover-f2c9570be0c0.webp",
+   "w": 441,
+   "h": 640
+  },
+  "assets/covers/cover-f429c009c4fe.jpg": {
+   "file": "cover-f429c009c4fe.webp",
+   "w": 364,
+   "h": 640
+  },
+  "assets/covers/cover-f5f82ec28c3a.jpg": {
+   "file": "cover-f5f82ec28c3a.webp",
+   "w": 640,
+   "h": 441
+  },
+  "assets/covers/cover-f66ceb2fdbbe.jpg": {
+   "file": "cover-f66ceb2fdbbe.webp",
+   "w": 510,
+   "h": 355
+  },
+  "assets/covers/cover-f6ee13ad9c88.jpg": {
+   "file": "cover-f6ee13ad9c88.webp",
+   "w": 501,
+   "h": 361
+  },
+  "assets/covers/cover-f86139935644.jpg": {
+   "file": "cover-f86139935644.webp",
+   "w": 278,
+   "h": 506
+  },
+  "assets/covers/cover-f8a49b5d8116.jpg": {
+   "file": "cover-f8a49b5d8116.webp",
+   "w": 359,
+   "h": 640
+  },
+  "assets/covers/cover-fad9a9d50994.jpg": {
+   "file": "cover-fad9a9d50994.webp",
+   "w": 510,
+   "h": 356
+  },
+  "assets/covers/cover-ffdf0209ff40.jpg": {
+   "file": "cover-ffdf0209ff40.webp",
+   "w": 466,
+   "h": 640
+  }
+ }
+}
