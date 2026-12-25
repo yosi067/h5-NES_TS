@@ -168,6 +168,10 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 | `--software` | 不用顯示卡，和 GitHub 上的機器一樣 |
 | `--update` | 按鈕位置是**故意**改的：把現在的位置記成新的標準，並在提交時說明原因 |
 
+在 GitHub 上沒通過時，原因會列在那次執行頁面的 Annotations，不用登入翻完整紀錄。
+
+`layout` 的標準是在 Windows 上量的。同樣是 Windows 時，每個位置最多只能差 1 像素；GitHub 的機器是 Linux，沒有中文字型，所以容許差 8 像素，寬度跟著文字走的按鈕（`layout.mjs` 的 `FOLLOWS_TEXT`）容許差 24 像素。
+
 `tests/browser/fixtures/old-saves.json.br` 是舊版網站產生的存檔樣本，用來證明改版後還讀得到。**不要用新版重新產生它**，否則這項檢查就沒有意義。
 
 ## 新增或修正核心功能

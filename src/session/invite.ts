@@ -40,7 +40,7 @@ export function offerInvite(catalog: readonly RomInfo[], start: (file: string) =
   if (!id) return;
   const rom = catalog.find((item) => gameId(item.file) === id);
   if (!rom) {
-    showToast('這款遊戲已經不在架上了，看看別的吧');
+    showToast('這款遊戲已經不在架上了，看看別的吧', true);
     return;
   }
   const machine = MACHINES.find((item) => item.key === detectRomSystem(rom)), { year } = getRomMagazineMeta(rom);

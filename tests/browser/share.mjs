@@ -2,7 +2,7 @@
  * 分享連結：選單裡的分享鈕給出的網址，朋友打開就是那一款；打包好的網站上，每款遊戲的預覽頁都在。
  */
 import { crc32 } from 'node:zlib';
-import { GAMES, PHONES, openPage, pause, startGame, waitForGame, waitUntil } from './kit.mjs';
+import { GAMES, PHONES, openPage, pause, sawToast, startGame, waitForGame, waitUntil } from './kit.mjs';
 
 /** 通訊軟體看得到的東西：標題、預覽圖，而且真的有那張圖。 */
 async function checkPreviews(url) {
@@ -49,7 +49,7 @@ export async function checkShare({ browser, url }) {
   if (await passerby.locator('.invite').count() || !await passerby.locator('.machine-card[data-system="nes"]').isVisible()) problems.push('邀請卡開著按返回，應該留在大廳');
   await passerby.context().close();
   const late = await openPage(browser, url, { size: PHONES.直拿, phone: true, query: '?g=zzz999' });
-  if (!await waitUntil(() => late.evaluate(() => document.querySelector('.toast-message')?.textContent.includes('不在架上')), 5000)) problems.push('遊戲已經拿掉的連結，沒有說明');
+  if (!await sawToast(late, '不在架上')) problems.push('遊戲已經拿掉的連結，沒有說明');
   await late.context().close();
 
   // 預覽頁打包時才產生；直接跑原始碼時，分享的是大廳的網址。

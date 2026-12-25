@@ -110,6 +110,13 @@ export async function openPage(browser, url, { size = DESKTOP, phone = false, st
     sessionStorage.setItem('check-ready', '1');
     for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value);
   }, { [GATE_KEY]: GATE_VALUE, ...storage });
+  await context.addInitScript(() => {
+    // 提示訊息只出現一兩秒，機器慢的時候來不及看，所以一出現就記下來。
+    window.toasts = [];
+    new MutationObserver((changes) => {
+      for (const { addedNodes } of changes) for (const node of addedNodes) if (node.className === 'toast-message') window.toasts.push(node.textContent);
+    }).observe(document, { childList: true, subtree: true });
+  });
   if (date) await context.clock.setFixedTime(new Date(date));
   const page = await context.newPage();
   page.setDefaultTimeout(60_000);
@@ -139,6 +146,11 @@ export async function waitForGame(page, file) {
 export async function leaveGame(page) {
   await page.evaluate(() => window.showRomSelector());
   await page.waitForSelector('#machine-grid .machine-card');
+}
+
+/** 這一頁有沒有跳出過某個提示訊息。 */
+export function sawToast(page, words) {
+  return waitUntil(() => page.evaluate((words) => window.toasts.some((text) => text.includes(words)), words), 10_000);
 }
 
 /** 遊戲畫面縮成 32×24 的灰階小圖；拿來比較兩張像不像、有沒有在動。 */

@@ -9,7 +9,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
-import { PHONES, contrast, difference, gamePicture, leaveGame, openPage, pause, startGame, waitUntil } from './kit.mjs';
+import { PHONES, contrast, difference, gamePicture, leaveGame, openPage, pause, sawToast, startGame, waitUntil } from './kit.mjs';
 
 const OLD_SAVES = JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/old-saves.json.br', import.meta.url))).toString('utf8'));
 
@@ -121,7 +121,7 @@ async function checkMove({ browser, url }, save) {
   await newPhone.click('.mobile-tools-trigger');
   await newPhone.locator('.mobile-tools-body input[type=file]').setInputFiles({ name: 'saves.json', mimeType: 'application/json', buffer: backup });
   await newPhone.click('#app-dialog-confirm');
-  await waitUntil(() => newPhone.evaluate(() => document.querySelector('.toast-message')?.textContent.includes('已還原')), 10_000);
+  if (!await sawToast(newPhone, '已還原')) return '按了還原，沒有出現完成的訊息';
   if (await newPhone.evaluate(() => document.body.classList.contains('game-active'))) await leaveGame(newPhone);
   await pause(1000);
   const battery = await newPhone.evaluate((key) => localStorage.getItem(key), save.key), auto = Object.keys(packed.binaryStates).find((key) => key.endsWith('_auto'));

@@ -7,13 +7,16 @@ import { GAMES, PHONES, openPage, pause, startGame, waitUntil } from './kit.mjs'
 
 const BASELINE = new URL('./layout-baseline.json', import.meta.url);
 
+/** 寬度或位置跟著文字走，換一種字型就會變。 */
+const FOLLOWS_TEXT = ['game-home-link', '開啟功能選單', '指令'];
+
 /**
  * 最多可以差幾個像素。和記錄標準的電腦同一種系統時，幾乎一點都不能動；
- * GitHub 用的是 Linux，字型不同，跟著文字寬度跑的東西會差多一點。
+ * GitHub 用的是 Linux，沒有中文字型，中文會變成比較窄的方框。
  */
 function tolerance(label, sameSystem) {
   if (sameSystem) return 1;
-  return label === 'game-home-link' || label === '開啟功能選單' ? 24 : 8;
+  return FOLLOWS_TEXT.includes(label) ? 24 : 8;
 }
 
 /** 畫面上每個按得到的東西：位置，以及點它的正中央會不會點到別的東西。 */

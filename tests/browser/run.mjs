@@ -39,6 +39,11 @@ async function each(items, work) {
   }));
 }
 
+/** GitHub 的詳細紀錄要登入才看得到；寫成這種格式，沒過的原因會直接列在那次執行的頁面上。 */
+function tellGitHub(title, problems) {
+  if (process.env.GITHUB_ACTIONS) console.log(`::error title=${title}::${problems.join('\n').replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
+}
+
 const site = await openSite(options);
 const browser = await openBrowser(options.software);
 let failed = false;
@@ -49,6 +54,7 @@ for (const [key, [title, check]] of Object.entries(CHECKS)) {
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(problems.length ? `✗ ${title}（${seconds} 秒）` : `✓ ${title}（${seconds} 秒）`);
   for (const problem of problems) console.log(`    ${problem}`);
+  if (problems.length) tellGitHub(title, problems);
   failed ||= problems.length > 0;
 }
 await browser.close();

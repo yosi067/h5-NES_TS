@@ -69,7 +69,7 @@ export function showAppConfirm(message: string, title = '請確認'): Promise<bo
 
 /**
  * 顯示提示訊息
- * @param quietly 遊戲進行中自己跳出來的（不是玩家剛按了什麼）：放在畫面最下面、停久一點，不擋住遊戲
+ * @param quietly 自己跳出來的（不是玩家剛按了什麼）：放在畫面最下面、停久一點，不擋住遊戲
  */
 export function showToast(message: string, quietly = false): void {
   // 移除舊的 toast
