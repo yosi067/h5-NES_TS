@@ -127,6 +127,11 @@ function copyRomsPlugin() {
         'rbffspec.zip',
         'garou.zip',
         'mslug3b6.zip',
+        // 四款共約 297 MB：網站總大小不能超過 1 GiB，先拿掉佔空間又比較少人玩的。
+        'svc.zip',
+        'samsho5.zip',
+        'ms5pcb.zip',
+        'mslug4.zip',
       ]);
       const deployedRoms = isPagesDeploy
         ? catalog.roms.filter(rom => !pagesExcludedRomFiles.has(rom.file))
