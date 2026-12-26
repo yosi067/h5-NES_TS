@@ -3,6 +3,7 @@
  */
 import { type DesktopStage, mountDesktopStage } from './desktop-stage';
 import { mountDesktopFramePicker, mountToolsPanel } from './tools-panel';
+import { online, onlineRefusal } from '../app/online';
 import { runtime } from '../app/runtime';
 import { featureSettings, inputBindings } from '../app/preferences';
 import { getActiveBackend } from '../backends/registry';
@@ -68,8 +69,10 @@ export function setupDesktopControls(): void {
       pause: () => gameHold.stay(),
       resume: () => gameHold.playOn(),
       reset() {
+        if (onlineRefusal('load')) { showToast('一起玩的時候，由開房間的人重置'); return; }
         gameHold.playOn();
         getActiveBackend().reset();
+        online.resync?.();
       },
       save: (slot) => { void saveStateForUser(slot, true); },
       load: (slot) => loadStateForUser(slot, true),

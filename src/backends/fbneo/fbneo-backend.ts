@@ -2,6 +2,7 @@
  * FBNeo 街機後端：載入 ROM set、幀迴圈與畫面輸出。
  */
 import { extractFbNeoRomSet, FbNeoArcadeCore, type FbNeoRomSet } from '../../arcade/fbneo-core';
+import { online, type Pads } from '../../app/online';
 import { runtime } from '../../app/runtime';
 import { isAbortError, nextAnimationFrameOrTimeout, throwIfSignalAborted } from '../../app/async';
 import { clearAudioQueue, enqueueAudioSamples, resumeAudio, syncAudioWorkletState } from '../../audio/audio-output';
@@ -157,9 +158,17 @@ export function startFbNeoEmulation(): void {
         continue;
       }
       pollArcadeGamepads();
-      const player1 = mergeArcadeInputSources(runtime.arcadeInputP1, runtime.arcadeGamepadInputP1);
-      const player2 = mergeArcadeInputSources(runtime.arcadeInputP2, runtime.arcadeGamepadInputP2);
+      const own: Pads = [
+        mergeArcadeInputSources(runtime.arcadeInputP1, runtime.arcadeGamepadInputP1),
+        mergeArcadeInputSources(runtime.arcadeInputP2, runtime.arcadeGamepadInputP2),
+      ];
+      const gate = online.gate;
+      const pads = gate ? gate.next(own) : own;
+      // 還在等朋友的按鍵：這一格先不跑，畫面停在原地。
+      if (!pads) break;
+      const [player1, player2] = pads;
       fbneoCore.stepFrame(player1, player2);
+      gate?.done();
       emulatedFrames++;
       enqueueAudioSamples(fbneoCore.consumeAudioSamples());
       captureFbNeoRewind();
@@ -170,7 +179,7 @@ export function startFbNeoEmulation(): void {
         fbneoCore.consumeAudioSamples();
         captureFbNeoRewind();
       }
-      accumulator -= targetFrameTime;
+      accumulator -= targetFrameTime * (gate?.pace ?? 1);
     }
 
     recordEmulation(emulationStart, emulatedFrames);

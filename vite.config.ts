@@ -8,6 +8,11 @@ import { sharePage } from './src/catalog/share-page';
 import { getRomMagazineMeta } from './src/data/rom-metadata';
 import { getN64RebuiltAssetFileName, N64_REBUILT_ASSET_VERSION } from './src/n64/runtime-assets';
 
+// 自架版（server/）：有登入、連線和雲端存檔，只放 server/games.json 裡的遊戲。
+// 打包到另一個資料夾，和 GitHub Pages 的互不影響。
+const ONLINE = process.env.VITE_ONLINE === '1';
+const DIST = resolve(__dirname, ONLINE ? 'dist-online' : 'dist');
+
 function copyDirectory(sourceDir: string, destinationDir: string): void {
   mkdirSync(destinationDir, { recursive: true });
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
@@ -78,8 +83,8 @@ function preserveLegacyMainEntryAliases() {
   return {
     name: 'preserve-legacy-main-entry-aliases',
     writeBundle() {
-      const assetsDir = resolve(__dirname, 'dist/assets');
-      const indexHtmlPath = resolve(__dirname, 'dist/index.html');
+      const assetsDir = resolve(DIST, 'assets');
+      const indexHtmlPath = resolve(DIST, 'index.html');
       const indexHtml = existsSync(indexHtmlPath) ? readFileSync(indexHtmlPath, 'utf8') : '';
       const currentEntry = /assets\/(main-[^/]+\.js)/.exec(indexHtml)?.[1];
       if (!currentEntry) return;
@@ -109,7 +114,7 @@ async function writeSharePages(roms: Array<{ file: string; name: string; system:
   const site = process.env.VITE_SITE_URL ?? '';
   await Promise.all(roms.map(async (rom) => {
     const { cover, description = '' } = games[rom.file] ?? {};
-    const folder = resolve(__dirname, 'dist', sharePath(rom.file));
+    const folder = resolve(DIST, sharePath(rom.file));
     mkdirSync(folder, { recursive: true });
     if (site && cover) await writeSharePicture(resolve(__dirname, 'public', covers[cover] ? `assets/covers-large/${covers[cover].file}` : cover), resolve(folder, 'cover.jpg'));
     writeFileSync(resolve(folder, 'index.html'), sharePage({
@@ -128,7 +133,7 @@ function copyRomsPlugin() {
     name: 'copy-roms',
     async writeBundle() {
       const romsDir = resolve(__dirname, 'roms');
-      const distRomsDir = resolve(__dirname, 'dist/roms');
+      const distRomsDir = resolve(DIST, 'roms');
       const isPagesDeploy = process.env.PAGES_DEPLOY === 'true';
       const catalogPath = resolve(__dirname, 'public/roms.json');
       const catalog = JSON.parse(readFileSync(catalogPath, 'utf8')) as {
@@ -195,12 +200,31 @@ function copyRomsPlugin() {
       }
 
       writeFileSync(
-        resolve(__dirname, 'dist/roms.json'),
+        resolve(DIST, 'roms.json'),
         `${JSON.stringify({ ...catalog, roms: deployedRoms.map(rom => ({ ...rom, rev: revisions.get(rom.file) })) }, null, 2)}\n`,
       );
       await writeSharePages(deployedRoms);
       if (isPagesDeploy) console.log(`GitHub Pages catalog excludes ${catalog.roms.length - deployedRoms.length} ROMs`);
     }
+  };
+}
+
+// 自架版：遊戲檔不放進網站，由伺服器另外拿（登入了才給），這裡只列清單。
+function trialGamesPlugin() {
+  return {
+    name: 'trial-games',
+    writeBundle() {
+      const read = (path: string) => JSON.parse(readFileSync(resolve(__dirname, path), 'utf8'));
+      const { roms, ...catalog } = read('public/roms.json') as { roms: Array<{ file: string }> }, wanted = new Set<string>(read('server/games.json'));
+      const list = roms.filter(({ file }) => wanted.delete(file)).map((rom) => {
+        const data = readFileSync(resolve(__dirname, 'roms', rom.file));
+        return { ...rom, rev: createHash('sha1').update(data).digest('hex').slice(0, 10), size: data.length };
+      });
+      if (wanted.size) throw new Error(`server/games.json 裡有不在架上的遊戲：${[...wanted].join('、')}`);
+      writeFileSync(resolve(DIST, 'roms.json'), JSON.stringify({ ...catalog, roms: list }));
+      writeFileSync(resolve(DIST, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
+      console.log(`Trial games: ${list.length}`);
+    },
   };
 }
 
@@ -211,14 +235,16 @@ function offlineListPlugin() {
     apply: 'build' as const,
     // 等其他 plugin 都寫完檔案才列。
     closeBundle() {
-      const distDir = resolve(__dirname, 'dist');
+      const distDir = DIST;
       if (!existsSync(resolve(distDir, 'index.html'))) return;
       const files = readdirSync(distDir, { recursive: true, withFileTypes: true })
         .filter(entry => entry.isFile() && !entry.name.endsWith('.map'))
         .map(entry => relative(distDir, resolve(entry.parentPath, entry.name)).replace(/\\/g, '/'))
         // 分享用的預覽頁很小又很多，不列；改版時有副本就清掉，再打開會重新下載。
-        .filter(path => !path.startsWith('g/'))
-        .sort();
+        .filter(path => !path.startsWith('g/'));
+      // 自架版的遊戲檔不在這個資料夾，但還在架上，副本要留著。
+      if (ONLINE) files.push(...(JSON.parse(readFileSync(resolve(distDir, 'roms.json'), 'utf8')) as { roms: Array<{ file: string }> }).roms.map(({ file }) => `roms/${file}`));
+      files.sort();
       writeFileSync(resolve(distDir, 'offline.json'), JSON.stringify(files));
     },
   };
@@ -331,7 +357,7 @@ function mupen64AssetsPlugin() {
     },
     writeBundle() {
       assertRebuiltMupenAssets(forkSourceDir);
-      const distDir = resolve(__dirname, 'dist/n64-mupen');
+      const distDir = resolve(DIST, 'n64-mupen');
       if (!existsSync(distDir)) {
         mkdirSync(distDir, { recursive: true });
       }
@@ -344,7 +370,7 @@ function mupen64AssetsPlugin() {
         }
       }
 
-      const forkDistDir = resolve(__dirname, 'dist/n64-fork');
+      const forkDistDir = resolve(DIST, 'n64-fork');
       copyDirectory(forkSourceDir, forkDistDir);
       for (const file of getVersionedRebuiltRuntimeFiles(forkSourceDir)) {
         copyFileSync(
@@ -398,7 +424,7 @@ function emulatorJsAssetsPlugin() {
       });
     },
     writeBundle() {
-      const distDataDir = resolve(__dirname, 'dist/emulatorjs/data');
+      const distDataDir = resolve(DIST, 'emulatorjs/data');
       copyDirectory(hostDataDir, distDataDir);
       const distCoresDir = resolve(distDataDir, 'cores');
       mkdirSync(resolve(distCoresDir, 'reports'), { recursive: true });
@@ -435,7 +461,7 @@ function romPatcherAssetsPlugin() {
       });
     },
     writeBundle() {
-      const destinationDir = resolve(__dirname, 'dist/rom-patcher');
+      const destinationDir = resolve(DIST, 'rom-patcher');
       mkdirSync(destinationDir, { recursive: true });
       for (const fileName of assetFiles) {
         copyFileSync(resolve(sourceDir, fileName), resolve(destinationDir, fileName));
@@ -452,7 +478,8 @@ export default defineConfig({
   // GitHub Pages 部署需要設定正確的 base 路徑
   // 使用環境變數 VITE_BASE_PATH，預設為 './' (本地開發)
   // GitHub Actions會依repository path設定為 '/<name>/'
-  base: process.env.VITE_BASE_PATH || './',
+  // 自架版一定在網址最上層：朋友分享的 /g/代號/ 和手把頁都從那裡找檔案。
+  base: ONLINE ? '/' : process.env.VITE_BASE_PATH || './',
   // 開發伺服器設定
   server: {
     ...(process.env.N64_MOBILE_HTTPS === '1' ? {
@@ -479,19 +506,20 @@ export default defineConfig({
   publicDir: 'public',
   build: {
     target: 'es2018',
+    outDir: DIST,
     emptyOutDir: true,
-    sourcemap: true,
+    sourcemap: !ONLINE,
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
-        translationStudio: resolve(__dirname, 'translation-studio.html'),
+        ...(ONLINE ? { pad: resolve(__dirname, 'pad.html') } : { translationStudio: resolve(__dirname, 'translation-studio.html') }),
       },
       output: {
         manualChunks: undefined,
       },
     },
   },
-  plugins: [preserveLegacyMainEntryAliases(), copyRomsPlugin(), serveRomBinaryPlugin(), mupen64AssetsPlugin(), emulatorJsAssetsPlugin(), romPatcherAssetsPlugin(), offlineListPlugin()],
+  plugins: [...(ONLINE ? [trialGamesPlugin()] : [preserveLegacyMainEntryAliases(), copyRomsPlugin()]), serveRomBinaryPlugin(), mupen64AssetsPlugin(), emulatorJsAssetsPlugin(), romPatcherAssetsPlugin(), offlineListPlugin()],
   test: {
     globals: true,
     environment: 'jsdom',

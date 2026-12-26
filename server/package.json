@@ -1,0 +1,14 @@
+{
+  "name": "h5-emu-server",
+  "private": true,
+  "description": "H5-EMU 自架版的伺服器：登入、遊戲檔、雲端存檔、連線房間",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "check": "tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\""
+  },
+  "dependencies": { "ws": "^8.18.0" },
+  "devDependencies": { "@types/node": "^24.0.0", "@types/ws": "^8.5.0", "typescript": "^5.9.0" }
+}

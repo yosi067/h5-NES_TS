@@ -2,6 +2,7 @@
  * 自製 WASM 核心與 EmulatorJS 的按鍵輸入（含第二玩家與按住狀態同步）。
  */
 import { type BindingLayout } from '../ui/input-bindings';
+import { online, type Pads } from '../app/online';
 import { runtime } from '../app/runtime';
 import { isEmulatorJsNesActive, isSnes9xActive } from '../backends/active';
 import { getActiveBackend } from '../backends/registry';
@@ -36,7 +37,8 @@ export const heldNativeButtons: [Set<number>, Set<number>] = [new Set(), new Set
 function setNativeButton(player: 0 | 1, button: number, pressed: boolean): void {
   if (pressed) heldNativeButtons[player].add(button);
   else heldNativeButtons[player].delete(button);
-  runtime.nes?.setButton(player, button, pressed);
+  // 連線時按鍵要排到兩邊同一格才生效，見 applyNativePads。
+  if (!online.gate) runtime.nes?.setButton(player, button, pressed);
 }
 
 
@@ -47,6 +49,24 @@ export function resyncNativeButtons(): void {
     for (let button = 0; button <= maxButton; button++) {
       runtime.nes.setButton(player, button, heldNativeButtons[player].has(button));
     }
+  }
+}
+
+
+const padOf = (held: Set<number>): number => [...held].reduce((pad, button) => pad | (1 << button), 0);
+
+/** 這台裝置上 1P、2P 現在按著的鍵，一個位元一顆。 */
+export function heldNativePads(): Pads {
+  return [padOf(heldNativeButtons[0]), padOf(heldNativeButtons[1])];
+}
+
+
+/** 連線時的下一格：兩位玩家按著哪些鍵，由大家說好的那一份決定。 */
+export function applyNativePads(pads: Pads): void {
+  if (!runtime.nes) return;
+  const count = runtime.nes.getCoreType() === 'snes' ? 12 : 8;
+  for (const player of [0, 1] as const) {
+    for (let button = 0; button < count; button++) runtime.nes.setButton(player, button, Boolean(pads[player] >> button & 1));
   }
 }
 

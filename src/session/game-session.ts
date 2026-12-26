@@ -1,6 +1,7 @@
 /**
  * 一局遊戲的開始與結束（最近玩過、自動存檔、快轉狀態重設）。
  */
+import { online } from '../app/online';
 import { runtime } from '../app/runtime';
 import { lobbyPrefs } from '../app/preferences';
 import { mobileTools, offerRewindHint, refreshToolsPanels } from '../features/player-features';
@@ -24,6 +25,7 @@ export function onGameStarted(): void {
   refreshToolsPanels();
   void offerAutoSaveResume();
   offerRewindHint();
+  online.onStart?.();
 }
 
 
@@ -31,6 +33,7 @@ export function onGameStarted(): void {
 export async function endGameSession(): Promise<void> {
   if (!runtime.gameSessionActive) return;
   await autosaveNow();
+  online.onEnd?.();
   runtime.gameSessionActive = false;
   hideResumeBanner();
   resetSpeedControls();

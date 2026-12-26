@@ -5,6 +5,7 @@
 import { formatSaveTime, getSaveTime, recordSaveTime } from '../features/save-meta';
 import { readBinaryState } from '../storage/binary-state-store';
 import { requestPersistentStorage } from '../storage/persistence';
+import { online, onlineRefusal } from '../app/online';
 import { getSafeStorage } from '../app/storage';
 import { getActiveBackend } from '../backends/registry';
 import { showToast } from '../ui/dialogs';
@@ -13,19 +14,30 @@ import { getSaveKey } from './save-keys';
 export { getSaveKey } from './save-keys';
 
 
+/** 朋友的那一局不能存、也不能讀；等呼叫的地方顯示完「失敗」，再說明原因。 */
+function refused(what: 'save' | 'load'): boolean {
+  const reason = onlineRefusal(what);
+  if (reason) window.setTimeout(() => showToast(reason), 0);
+  return reason !== null;
+}
+
+
 /** 同步即時存檔（主控台 window.saveState 與街機觸控存檔鈕）。 */
 export function saveState(slot: number = 0): boolean {
-  return getActiveBackend().saveStateNow(slot);
+  return !refused('save') && getActiveBackend().saveStateNow(slot);
 }
 
 
 export function loadState(slot: number = 0): boolean {
-  return getActiveBackend().loadStateNow(slot);
+  const ok = !refused('load') && getActiveBackend().loadStateNow(slot);
+  if (ok) online.resync?.();
+  return ok;
 }
 
 
 /** 玩家操作的存檔：可跨重新整理保存，成功時記錄存檔時間。 */
 export function saveStateForUser(slot: number = 0, showResult = false): Promise<boolean> {
+  if (refused('save')) return Promise.resolve(false);
   return getActiveBackend().saveState(slot).then(success => {
     if (success) {
       recordSaveTime(getSafeStorage(), getSaveKey(slot));
@@ -39,7 +51,9 @@ export function saveStateForUser(slot: number = 0, showResult = false): Promise<
 
 
 export function loadStateForUser(slot: number = 0, showResult = false): Promise<boolean> {
+  if (refused('load')) return Promise.resolve(false);
   return getActiveBackend().loadState(slot).then(success => {
+    if (success) online.resync?.();
     if (showResult) showToast(success ? '✅ 讀取成功' : '❌ 沒有有效存檔');
     return success;
   });

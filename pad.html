@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#16181f">
+  <title>手機手把</title>
+</head>
+<body>
+  <header>
+    <button id="player" type="button" aria-label="換成另一個玩家" hidden></button>
+    <strong id="game"></strong>
+    <span id="state" role="status">連線中…</span>
+  </header>
+  <main id="surface" aria-label="手把">
+    <div id="stick" aria-hidden="true"><i></i><b></b></div>
+    <div id="faces" aria-hidden="true"></div>
+  </main>
+  <div id="notice" hidden></div>
+  <script type="module" src="/src/pad/pad.ts"></script>
+</body>
+</html>

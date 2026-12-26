@@ -12,11 +12,13 @@
     "dev": "vite",
     "dev:mobile": "vite --host 0.0.0.0",
     "build": "npm run wasm:build && tsc --noEmit && node -e \"require('fs').rm('dist',{recursive:true,force:true},e=>{if(e)throw e})\" && vite build",
+    "build:online": "tsc --noEmit && node tools/build-online.mjs",
     "preview": "vite preview",
     "test": "vitest",
     "test:ci": "vitest run",
     "test:rust": "cd nes-wasm && cargo test --lib",
     "test:browser": "node tests/browser/run.mjs",
+    "test:online": "node tests/browser/online.mjs",
     "test:ui": "vitest --ui",
     "test:profiles": "node --test tools/game-profile.test.mjs tools/captain-tsubasa-2-adapter.test.mjs tools/compile-captain-tsubasa-2-opening.test.mjs",
     "profile": "node tools/game-profile.mjs",
@@ -86,6 +88,7 @@
     "jszip": "^3.10.1",
     "mupen64plus-web": "^1.5.7",
     "rom-patcher": "^3.1.0-b",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "uqr": "^0.1.3"
   }
 }

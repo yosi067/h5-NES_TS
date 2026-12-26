@@ -1,10 +1,12 @@
 /**
  * 自製 WASM 核心（FC / GB / GG / SFC）的固定步長幀迴圈。
  */
+import { online } from '../../app/online';
 import { runtime } from '../../app/runtime';
 import { drainWasmAudioToWorklet, syncAudioWorkletState } from '../../audio/audio-output';
 import { perfNow, recordEmulation, recordRender } from '../../features/perf-monitor';
 import { captureNativeRewind, rewindHeld, runFastForwardNativeFrames, stepNativeRewind } from '../../features/speed';
+import { applyNativePads, heldNativePads } from '../../input/native-input';
 import { renderFrame } from '../lifecycle';
 import { createSnesFrameDiagnostics } from './snes-diagnostics';
 
@@ -47,7 +49,15 @@ export function startNativeLoop(): void {
         accumulator -= TARGET_FRAME_TIME;
         continue;
       }
+      const gate = online.gate;
+      if (gate) {
+        const pads = gate.next(heldNativePads());
+        // 還在等朋友的按鍵：這一格先不跑，畫面停在原地。
+        if (!pads) break;
+        applyNativePads(pads);
+      }
       runtime.nes.frame();
+      gate?.done();
       emulatedFrames++;
       if (coreType === 'nes' && runtime.activeGamePresentation) runtime.activeGamePresentationFrame++;
       diagnostics?.afterFrame();
@@ -56,7 +66,7 @@ export function startNativeLoop(): void {
       captureNativeRewind();
       emulatedFrames += runFastForwardNativeFrames(coreType);
 
-      accumulator -= TARGET_FRAME_TIME;
+      accumulator -= TARGET_FRAME_TIME * (gate?.pace ?? 1);
     }
 
     recordEmulation(emulationStart, emulatedFrames);

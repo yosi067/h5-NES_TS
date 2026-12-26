@@ -57,7 +57,8 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
   }
 }
 
-function encode(canvas: HTMLCanvasElement): string {
+/** 轉成可以存、可以傳的小圖。 */
+export function pictureUrl(canvas: HTMLCanvasElement): string {
   const webp = canvas.toDataURL('image/webp', 0.75);
   // 不會存 webp 的瀏覽器會給很大的 png，改用 jpeg。
   return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.75);
@@ -68,7 +69,7 @@ export async function keepPicture(key: string, at: number, picture: ReturnType<t
   try {
     const canvas = await picture;
     if (!canvas) return;
-    const entry: SavedPicture = { key, at, url: encode(canvas) };
+    const entry: SavedPicture = { key, at, url: pictureUrl(canvas) };
     await run('readwrite', (store) => store.put(entry));
     const extra = await run('readonly', (store) => store.count()) - LIMIT;
     if (extra > 0) for (const old of await run('readonly', (store) => store.index('at').getAllKeys(null, extra))) await run('readwrite', (store) => store.delete(old));

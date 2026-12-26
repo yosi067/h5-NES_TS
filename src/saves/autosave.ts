@@ -5,6 +5,7 @@ import { gamePicture } from '../features/game-picture';
 import { formatSaveTime, getSaveTime, recordSaveTime } from '../features/save-meta';
 import { keepPicture, savedPicture } from '../features/save-pictures';
 import { readBinaryState, writeBinaryState } from '../storage/binary-state-store';
+import { online } from '../app/online';
 import { runtime } from '../app/runtime';
 import { getSafeStorage } from '../app/storage';
 import { getActiveBackend } from '../backends/registry';
@@ -31,7 +32,7 @@ function captureAutoSave(): Uint8Array | null {
 
 /** 自動存檔只寫 IndexedDB，不占用 localStorage 配額（避免擠掉電池存檔）。 */
 export function autosaveNow(): Promise<void> {
-  if (!runtime.gameSessionActive || runtime.gameLoadAbortController) return Promise.resolve();
+  if (!runtime.gameSessionActive || runtime.gameLoadAbortController || online.borrowed) return Promise.resolve();
   const key = getAutoSaveKey();
   const data = captureAutoSave();
   if (!data || data.length === 0) return Promise.resolve();
@@ -56,7 +57,9 @@ async function restoreAutoSave(): Promise<boolean> {
   }
   if (!data || data.length === 0) return false;
   try {
-    return getActiveBackend().restoreSnapshot(data);
+    const ok = getActiveBackend().restoreSnapshot(data);
+    if (ok) online.resync?.();
+    return ok;
   } catch (error) {
     console.warn('[自動存檔] 讀取失敗:', error);
   }
@@ -75,7 +78,7 @@ export function hideResumeBanner(): void {
 
 export async function offerAutoSaveResume(): Promise<void> {
   hideResumeBanner();
-  if (!getActiveBackend().supportsSaveStates) return;
+  if (!getActiveBackend().supportsSaveStates || online.borrowed) return;
   const key = getAutoSaveKey();
   let exists = false;
   try {

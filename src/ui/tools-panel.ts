@@ -4,6 +4,7 @@ import {
   SKINS,
   type FeatureSettingsStore,
 } from '../features/settings';
+import { online } from '../app/online';
 import { mountSlotPicture, type SlotLook } from './slot-picture';
 
 /**
@@ -97,6 +98,8 @@ export function mountToolsPanel(
   container.appendChild(fastButton);
   const rewindTip = el('p', 'tools-tip', '⏪ 想倒回剛剛：回到遊戲後，兩根手指按住畫面');
   if (options.includeTouch) container.appendChild(rewindTip);
+  // 自架版的「和朋友一起」，內容由 src/online/panel.ts 填進去。
+  if (import.meta.env.VITE_ONLINE === '1') container.appendChild(el('div', 'online-panel'));
 
   // ---- 存檔欄位 ----
   const slotStatus = new Map<number, HTMLElement>();
@@ -160,7 +163,7 @@ export function mountToolsPanel(
   const shareButton = button('🔗 分享這款遊戲', 'stage-action tools-share');
   shareButton.addEventListener('click', () => api.share());
   shareBox.append(el('h3', 'stage-heading', '找朋友來玩'), shareButton, el('p', 'tools-tip', '朋友點開連結就是這款；第一次來要輸入通關密碼'));
-  container.appendChild(shareBox);
+  if (import.meta.env.VITE_ONLINE !== '1') container.appendChild(shareBox);
 
   // ---- 存檔備份 ----
   container.appendChild(el('h3', 'stage-heading', '換手機或清除瀏覽器前'));
@@ -186,7 +189,7 @@ export function mountToolsPanel(
     const level = api.fastForwardLevel();
     const canFast = api.canFastForward();
     fastButton.disabled = !canFast;
-    fastButton.textContent = !canFast ? '⏩ 此遊戲不能快轉' : level > 1 ? `⏩ 快轉中 ${level}×（再按切換）` : '⏩ 快轉';
+    fastButton.textContent = !canFast ? online.gate ? '⏩ 和朋友一起時不能快轉' : '⏩ 此遊戲不能快轉' : level > 1 ? `⏩ 快轉中 ${level}×（再按切換）` : '⏩ 快轉';
     fastButton.classList.toggle('stage-action-primary', canFast && level > 1);
     fastButton.setAttribute('aria-pressed', String(level > 1));
     rewindTip.hidden = !api.canRewind();

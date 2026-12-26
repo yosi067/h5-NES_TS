@@ -3,6 +3,7 @@
  */
 import './app/debug-globals';
 import { ensureAccess } from './app/access-gate';
+import { online } from './app/online';
 import { runtime } from './app/runtime';
 import { audioMuted, initAudio, resumeAudio } from './audio/audio-output';
 import { n64AudioOutputDiagnostics } from './backends/n64/n64-backend';
@@ -98,12 +99,16 @@ function setupAppShell(): boolean {
 
 document.addEventListener('DOMContentLoaded', async () => {
   // 第一次進站先通關；通過後這台裝置不再詢問。
-  await ensureAccess();
+  // 自架版在伺服器那邊就登入過了，不用再問一次。
+  if (import.meta.env.VITE_ONLINE === '1') document.documentElement.classList.remove('access-locked');
+  else await ensureAccess();
   if (!setupAppShell()) return;
+  if (import.meta.env.VITE_ONLINE === '1') void import('./online/start').then(({ startOnline }) => startOnline());
   setupBackButton([
     { isOpen: isAppDialogOpen, goBack: () => closeAppDialog(false) },
     { isOpen: isGameLoading, goBack: cancelGameDownload },
     { isOpen: isInviteOpen, goBack: closeInvite },
+    { isOpen: () => Boolean(online.card?.isOpen()), goBack: () => online.card?.close() },
     { isOpen: () => Boolean(mobileTools?.isOpen()), goBack: () => mobileTools?.close() },
     { isOpen: () => Boolean(desktopStage?.isDrawerOpen()), goBack: () => desktopStage?.closeDrawer() },
     { isOpen: () => document.body.classList.contains('game-active'), goBack: confirmReturnToMachineMenu },

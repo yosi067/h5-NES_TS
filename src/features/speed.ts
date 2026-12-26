@@ -2,6 +2,7 @@
  * 快轉與倒帶（自製核心與街機的快照環形緩衝）。
  */
 import { RewindBuffer } from './rewind';
+import { online } from '../app/online';
 import { runtime } from '../app/runtime';
 import { featureSettings, featureState } from '../app/preferences';
 import { clearAudioQueue } from '../audio/audio-output';
@@ -59,7 +60,8 @@ function createRewindBuffer(): RewindBuffer<Uint8Array> {
 
 
 export function getSpeedMultiplier(): number {
-  if (rewindHeld) return 1;
+  // 一起玩的時候，兩邊要跑一樣快。
+  if (rewindHeld || online.gate) return 1;
   if (fastForwardLevel > 1) return fastForwardLevel;
   return fastForwardHeld ? featureState.fastForwardSpeed : 1;
 }
@@ -67,7 +69,7 @@ export function getSpeedMultiplier(): number {
 
 /** 每跑一個畫面呼叫一次；時候到了就拍一份倒帶快照。 */
 function captureRewind(take: () => Uint8Array): void {
-  if (captureTooSlow || !runtime.gameSessionActive || !rewindBuffer.tick()) return;
+  if (captureTooSlow || online.gate || !runtime.gameSessionActive || !rewindBuffer.tick()) return;
   const started = performance.now();
   try {
     rewindBuffer.push(take());
@@ -156,6 +158,7 @@ export function stepFbNeoRewind(): boolean {
 
 function rewindUnavailableReason(): string | null {
   if (!runtime.gameSessionActive) return '請先開始遊戲';
+  if (online.gate) return '和朋友一起的時候不能倒帶';
   if (captureTooSlow) return '這台裝置跑這款遊戲比較吃力，不提供倒帶';
   return getActiveBackend().rewindBlockedReason();
 }
@@ -192,7 +195,7 @@ function updateSpeedIndicator(): void {
 
 
 export function canFastForward(): boolean {
-  return runtime.gameSessionActive && getActiveBackend().supportsFastForward;
+  return runtime.gameSessionActive && !online.gate && getActiveBackend().supportsFastForward;
 }
 
 

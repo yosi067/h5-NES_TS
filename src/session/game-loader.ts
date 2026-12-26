@@ -3,6 +3,7 @@
  */
 import { getRomAssetUrl } from '../rom-assets';
 import JSZip from 'jszip';
+import { online } from '../app/online';
 import { runtime } from '../app/runtime';
 import { isAbortError, throwIfSignalAborted } from '../app/async';
 import { clearAudioQueue } from '../audio/audio-output';
@@ -56,6 +57,7 @@ function beginGameLoad(): AbortController {
   if (runtime.gameSessionActive) {
     // 遊戲中改載入另一款：先同步擷取自動存檔，再拆掉目前核心。
     void autosaveNow();
+    online.onEnd?.();
     runtime.gameSessionActive = false;
     hideResumeBanner();
     resetSpeedControls();
@@ -69,6 +71,7 @@ function beginGameLoad(): AbortController {
 /** 遊戲檔到手了：接下來會拆掉原本的核心，不能再取消。 */
 function beginEmulator(loadingSequence: number): void {
   undoGameLoad = null;
+  online.borrowed = online.borrowNext;
   showLoadCancel(false);
   updateGameLoading(loadingSequence, '正在啟動模擬器…');
 }
@@ -235,6 +238,7 @@ export async function showRomSelector(): Promise<void> {
   stopFbNeoBackend();
   resetWasmCore();
   clearAudioQueue();
+  online.borrowed = false;
   runtime.currentN64RomData = null;
   touchControls?.releaseAll();
   runtime.powerLed?.classList.remove('on');

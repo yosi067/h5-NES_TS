@@ -4,6 +4,7 @@
 import { base64ToBytes as backupBase64ToBytes, buildBackup, listN64Saves, parseBackup, summarizeBackup, writeN64Saves } from '../features/save-backup';
 import { SAVE_META_KEY } from '../features/save-meta';
 import { listBinaryStates, writeBinaryState } from '../storage/binary-state-store';
+import { online } from '../app/online';
 import { runtime } from '../app/runtime';
 import { downloadBlob, getSafeStorage, timestampForFile } from '../app/storage';
 import { forgetUnsavedSram } from '../backends/native/native-saves';
@@ -148,6 +149,7 @@ export async function importSaveBackup(file: File): Promise<void> {
   } catch {
     failed.push(...n64Entries.map(([key]) => key));
   }
+  online.onRestore?.([...restored, ...n64Entries.map(([key]) => `n64:${key}`)]);
   lobbyTools?.refresh();
   refreshToolsPanels();
   if (failed.length > 0) {

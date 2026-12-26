@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1c2430">
+<title>登入</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #1c2430 radial-gradient(120% 80% at 50% 0, #33445c, transparent 70%); color: #f4efe4; font: 16px/1.6 system-ui, -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
+  form { width: min(100%, 340px); display: grid; gap: 14px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: .04em; }
+  p { margin: 0; color: #b9c3d1; font-size: 14px; }
+  label { display: grid; gap: 6px; font-size: 14px; }
+  input { width: 100%; padding: 13px 14px; border: 2px solid #55688a; border-radius: 10px; background: #121924; color: inherit; font: inherit; font-size: 18px; }
+  #code { text-transform: uppercase; letter-spacing: .14em; font-family: ui-monospace, Menlo, monospace; }
+  input:focus-visible { outline: none; border-color: #ffc94d; }
+  button { padding: 14px; border: 0; border-radius: 10px; background: #ffc94d; color: #2b2100; font: inherit; font-weight: 700; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  button:disabled { opacity: .55; cursor: default; }
+  [role=alert] { min-height: 1.6em; color: #ff9d8a; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<form novalidate>
+  <h1 id="title">請輸入代碼</h1>
+  <p id="hint">朋友給你的邀請碼，或從你另一台裝置的選單拿到的登入碼</p>
+  <label id="code-row">代碼<input id="code" name="code" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="24"></label>
+  <label id="name-row" hidden>你的名字<input id="name" name="name" autocomplete="nickname" enterkeyhint="go" maxlength="12"></label>
+  <p role="alert"></p>
+  <button>進入</button>
+</form>
+<script>
+  const $ = (id) => document.getElementById(id), form = document.forms[0], button = form.querySelector('button'), alert = form.querySelector('[role=alert]');
+  const url = new URL(location.href), invited = url.searchParams.get('invite');
+  const WHY = { code: '這組代碼不能用，可能打錯、過期，或已經用過了', taken: '這個名字有人用了，換一個', name: '名字最多 12 個字' };
+  let asking = false;
+  function askName() {
+    asking = true;
+    $('title').textContent = '歡迎！';
+    $('hint').textContent = '取個朋友認得出來的名字';
+    $('code-row').hidden = true;
+    $('name-row').hidden = false;
+    $('name').focus();
+  }
+  async function enter() {
+    const first = !asking;
+    button.disabled = true;
+    alert.textContent = '';
+    try {
+      const response = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('code').value, name: $('name').value }) });
+      if (response.ok) { url.searchParams.delete('invite'); location.replace(url); return; }
+      const { why, error } = await response.json();
+      if (why === 'name' && first) askName(); else alert.textContent = WHY[why] || error || '現在進不去，等一下再試';
+    } catch { alert.textContent = '連不上，檢查一下網路'; }
+    button.disabled = false;
+  }
+  form.addEventListener('submit', (event) => { event.preventDefault(); if ($('code').value.trim()) void enter(); });
+  if (invited) { $('code').value = invited; void enter(); } else $('code').focus();
+</script>
+</body>
+</html>

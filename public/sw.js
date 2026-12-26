@@ -53,21 +53,26 @@ async function putInCache(request, response) {
   }
 }
 
+/** 拿不到新的時候用的副本；沒有存過的網頁就給首頁。 */
+async function savedCopy(request) {
+  const cached = await caches.match(request);
+  if (cached || request.mode !== 'navigate') return cached;
+  return await caches.match(SCOPE_PATH) || caches.match(`${SCOPE_PATH}index.html`);
+}
+
 async function networkFirst(event) {
   const { request } = event;
+  let response;
   try {
-    const response = await fetch(request);
-    if (isCacheable(response)) event.waitUntil(putInCache(request, response.clone()));
-    return response;
+    response = await fetch(request);
   } catch (error) {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-    if (request.mode === 'navigate') {
-      const shell = await caches.match(SCOPE_PATH) || await caches.match(`${SCOPE_PATH}index.html`);
-      if (shell) return shell;
-    }
+    const copy = await savedCopy(request);
+    if (copy) return copy;
     throw error;
   }
+  if (isCacheable(response)) event.waitUntil(putInCache(request, response.clone()));
+  // 伺服器壞了或正在重開：網站前面的 Cloudflare 會回 5xx，和連不上是一樣的。
+  return response.status >= 500 ? await savedCopy(request) || response : response;
 }
 
 async function cacheFirst(event) {
@@ -267,6 +272,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(SCOPE_PATH)) return;
   if (url.pathname.endsWith('/sw.js') || url.pathname.endsWith('.map')) return;
+  // 自架版的帳號、雲端存檔和房間：一定要是現在的，不能留副本。
+  if (url.pathname.startsWith(`${SCOPE_PATH}api/`)) return;
   if (isVersionedGame(url)) event.respondWith(gameFirst(event, url));
   else event.respondWith(HASHED_ASSET.test(url.pathname) ? cacheFirst(event) : networkFirst(event));
 });

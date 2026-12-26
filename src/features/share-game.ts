@@ -9,11 +9,15 @@ export function gameLink(file: string): string {
   return new URL(import.meta.env.PROD ? sharePath(file) : `?g=${gameId(file)}`, new URL(import.meta.env.BASE_URL, location.href)).href;
 }
 
-export async function shareGame(file: string, title: string): Promise<void> {
-  const url = gameLink(file);
+export function shareGame(file: string, title: string): Promise<void> {
+  return shareLink(gameLink(file), title, `來玩「${title}」`);
+}
+
+/** 手機打開內建的分享選單，電腦直接複製連結。 */
+export async function shareLink(url: string, title: string, text: string): Promise<void> {
   if (typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches) {
     try {
-      await navigator.share({ title, text: `來玩「${title}」`, url });
+      await navigator.share({ title, text, url });
       return;
     } catch (error) {
       // 使用者自己關掉分享選單就算了；真的打不開才改成複製連結。

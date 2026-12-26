@@ -49,11 +49,12 @@ function start(options: { quota?: number; pages?: number } = {}) {
   };
   /** 伺服器上的檔案：路徑 → 內容，以及它自稱的大小。 */
   const server = new Map<string, { body: string; size?: number }>();
-  const network = { online: true, asked: [] as string[] };
+  const network = { online: true, broken: false, asked: [] as string[] };
   const fetch = async (target: string | URL | { url: string }) => {
     const href = target instanceof URL ? target.href : hrefOf(target), path = decodeURIComponent(bare(href).slice(SCOPE.length));
     network.asked.push(path);
     if (!network.online) throw new TypeError('Failed to fetch');
+    if (network.broken) return Object.defineProperty(new Response('502', { status: 502 }), 'type', { value: 'basic' });
     const file = server.get(path);
     const response = new Response(file?.body ?? '沒有這個檔案', { status: file ? 200 : 404, headers: file?.size ? { 'content-length': String(file.size) } : {} });
     return Object.defineProperty(response, 'type', { value: 'basic' });
@@ -175,6 +176,13 @@ describe('離線副本', () => {
     app.network.online = false;
     expect(await app.get('roms.json')).toBe('二');
     app.network.online = true;
+    // 伺服器正在重開，回的是 502：也用副本；沒有副本的照實回報，也不會把錯誤頁存起來。
+    app.network.broken = true;
+    expect(await app.get('roms.json')).toBe('二');
+    expect(await app.get('game-metadata.json')).toBe('502');
+    app.network.broken = false;
+    expect(await app.get('roms.json')).toBe('二');
+    expect(app.held(RUNTIME)).toEqual(['roms.json']);
     app.network.asked.length = 0;
     await app.get('assets/main-abcdefgh.js');
     await app.get('assets/main-abcdefgh.js');

@@ -1,6 +1,7 @@
 /**
  * 遊戲內建電池存檔（SRAM）的保存與載入；實際存放方式由各後端決定。
  */
+import { online } from '../app/online';
 import { runtime } from '../app/runtime';
 import { getActiveBackend } from '../backends/registry';
 
@@ -17,11 +18,13 @@ export function getSramKey(): string {
 
 /** 保存目前遊戲的電池存檔 */
 export function saveSram(): void {
+  if (online.borrowed) return;
   getActiveBackend().persistBatterySave();
 }
 
 
 /** 載入目前遊戲的電池存檔 */
 export function loadSram(): void {
+  if (online.borrowed) return;
   getActiveBackend().restoreBatterySave();
 }

@@ -1,0 +1,73 @@
+/* 自架版的畫面：好友書架、卡片、選單、表情。沿用大廳和選單原本的樣子，只補不一樣的地方。 */
+
+/* ---------- 大廳的「朋友」書架 ---------- */
+.lobby-tools.is-list > .online-shelf { display: none; }
+.room3d-banner + .lobby-tools > .online-shelf { margin-top: clamp(16px, 2.4vw, 26px); }
+.room3d-banner + .lobby-tools > .online-shelf ~ .lobby-shelves { margin-top: 0; }
+.online-shelf .lobby-shelf-head { align-items: center; }
+.online-shelf .lobby-chip-cover { display: grid; place-items: center; }
+.online-shelf .lobby-chip-cover b { color: #fbf7ec; font-size: 16px; }
+.online-shelf .lobby-chip-name small { display: block; overflow: hidden; color: #6b5f52; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.online-chip { --system-color: #4a7c59; }
+.online-chip.is-hot { border-color: #c2321f; background: #fff1d2; }
+.online-empty { margin: 0; color: #6b5f52; font-size: 13px; }
+
+.online-me { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 4px 14px 4px 12px; border: 1px solid rgba(21, 19, 14, 0.18); border-radius: 999px; background: #fbf7ec; color: #15130e; font: 700 13px/1 var(--lobby-font); cursor: pointer; }
+.online-me:hover { border-color: rgba(21, 19, 14, 0.45); }
+.online-me:focus-visible, .online-chip:focus-visible { outline: 3px solid #e5a92a; outline-offset: 2px; }
+.online-me i { width: 8px; height: 8px; border-radius: 50%; background: #3f9b5b; }
+.online-me i.is-busy { background: #e5a92a; }
+.online-me i.is-off { background: #c2321f; }
+
+/* 手機橫拿時高度很寶貴：書架標題和朋友排成同一列。 */
+@media (orientation: landscape) and (max-height: 620px) {
+  body.lobby-compact .room3d-banner + .lobby-tools > .online-shelf { margin-top: 0; }
+  body.lobby-compact .online-shelf { display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; }
+  body.lobby-compact .online-shelf .lobby-shelf-head { margin: 0; }
+  body.lobby-compact .online-shelf .lobby-shelf-title { display: none; }
+  body.lobby-compact .online-shelf .lobby-shelf-row, body.lobby-compact .online-empty { flex: 1; }
+  body.lobby-compact .lobby-tools.is-list > .online-shelf { display: none; }
+}
+
+/* ---------- 卡片 ---------- */
+.online-card .invite-cover.is-code { padding: 16px; background: #fff; }
+.online-card .invite-cover.is-code svg { height: 100%; max-height: 218px; min-height: 0; aspect-ratio: 1; }
+.online-card .invite-cover.is-screen { padding: 0; }
+.online-card .invite-cover.is-screen img { width: 100%; height: 100%; border-radius: 0; image-rendering: pixelated; }
+.online-card .invite-about:empty { display: none; }
+.online-history { display: grid; gap: 8px; max-height: min(320px, 44vh); margin-top: 14px; overflow-y: auto; overscroll-behavior: contain; }
+.online-history button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 8px 14px; border: 1px solid rgba(21, 19, 14, 0.16); border-radius: 10px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.online-history button:hover { border-color: #c2321f; }
+.online-history button:focus-visible { outline: 3px solid #e5a92a; outline-offset: -2px; }
+.online-history span { color: #6b5f52; font-size: 13px; }
+
+/* ---------- 遊戲中 ---------- */
+.online-room { margin: 0 4px 12px; font-size: 14px; line-height: 1.5; }
+.online-emoji-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 14px; }
+.online-emoji-row button { min-width: 0; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.08); font-size: 22px; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.online-emoji-row button:hover { background: rgba(255, 255, 255, 0.18); }
+.online-emoji-row button:focus-visible { outline: 2px solid #d2a646; }
+
+.online-emoji-bar { position: fixed; z-index: 885; width: max-content; margin: 0; padding: 5px; border-radius: 16px; background: rgba(16, 16, 22, 0.92); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); transform: translateX(-50%); animation: resume-banner-in 160ms ease-out; }
+.online-emoji-bar button { width: 44px; }
+/* 進場動畫會用到 transform，置中改用 translate。 */
+.online-emoji-bar { translate: -50% 0; transform: none; }
+
+.online-emoji { position: fixed; z-index: 884; display: grid; justify-items: center; gap: 2px; pointer-events: none; translate: -50% 0; animation: online-emoji-rise 2.4s ease-out forwards; }
+.online-emoji b { font-size: 40px; line-height: 1; }
+.online-emoji span { padding: 1px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.62); color: #fff; font: 700 12px/1.5 system-ui, "Noto Sans TC", sans-serif; }
+@keyframes online-emoji-rise {
+  0% { opacity: 0; transform: translateY(20px) scale(0.6); }
+  12% { opacity: 1; transform: translateY(0) scale(1.12); }
+  20% { transform: translateY(-8px) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(calc(-1 * var(--rise, 160px))); }
+}
+
+.online-wait { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 8px); left: 50%; z-index: 882; box-sizing: border-box; max-width: calc(100vw - 24px); padding: 6px 16px; border-radius: 999px; background: rgba(0, 0, 0, 0.78); color: #fff; font: 700 14px/1.5 system-ui, "Noto Sans TC", sans-serif; text-align: center; pointer-events: none; transform: translateX(-50%); }
+.online-knock b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+@media (prefers-reduced-motion: reduce) {
+  .online-emoji { animation-duration: 1.6s; animation-name: online-emoji-fade; }
+  @keyframes online-emoji-fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+}

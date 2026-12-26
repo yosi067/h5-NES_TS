@@ -53,6 +53,20 @@ export async function readBinaryState(key: string): Promise<Uint8Array | null> {
   });
 }
 
+/** 只列出有哪些，不把內容讀出來。 */
+export async function listBinaryStateKeys(): Promise<string[]> {
+  const database = await openDatabase();
+  return new Promise<string[]>((resolve, reject) => {
+    try {
+      const request = database.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAllKeys();
+      request.onsuccess = () => resolve(request.result.filter((key): key is string => typeof key === 'string'));
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB 列舉失敗'));
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
 /** 列出全部二進位存檔（備份用）。 */
 export async function listBinaryStates(): Promise<Array<[string, Uint8Array]>> {
   const database = await openDatabase();
