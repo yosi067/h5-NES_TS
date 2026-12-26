@@ -11,7 +11,7 @@ function dice(seed: number): () => number {
 interface Net { latency: number; jitter: number; loss: number; ordered?: boolean }
 
 /** 兩台裝置加一條會掉封包、會亂序、忽快忽慢的線路；每一格都把按鍵攪進各自的「遊戲」。 */
-function duel({ net, seconds, delay = 3, late = 0, drift = [1, 1], pause }: { net: Net; seconds: number; delay?: number; late?: number; drift?: [number, number]; pause?: { from: number; to: number } }) {
+function duel({ net, seconds, delay = 3, late = 0, drift = [1, 1], pause, stuck = () => false }: { net: Net; seconds: number; delay?: number; late?: number; drift?: [number, number]; pause?: { from: number; to: number }; stuck?(now: number): boolean }) {
   const random = dice(7), wires: Array<{ at: number; to: 0 | 1; packet: Uint8Array }> = [];
   let now = 0;
   const last = [0, 0];
@@ -29,7 +29,7 @@ function duel({ net, seconds, delay = 3, late = 0, drift = [1, 1], pause }: { ne
   for (; now < seconds * 1000; now += 1) {
     for (let i = wires.length - 1; i >= 0; i--) if (wires[i].at <= now) { const [{ to, packet }] = wires.splice(i, 1); if (now >= to * late) players[to].sync.receive(packet); }
     for (const player of players) {
-      if (now < player.next || (pause && player.me === 1 && now >= pause.from && now < pause.to)) continue;
+      if (now < player.next || (player.me === 1 && (stuck(now) || (pause && now >= pause.from && now < pause.to)))) continue;
       if (random() < 0.2) player.held = Math.floor(random() * 4096);
       const pads = player.sync.step(player.held);
       player.next += (1000 / 60) * drift[player.me] * player.sync.pace;
@@ -69,8 +69,8 @@ describe('兩邊一起跑', () => {
     expect(players[1].sync.delay).toBe(players[0].sync.delay);
   });
 
-  it('一開始延遲設太長，會慢慢縮短', () => {
-    const players = duel({ net: { latency: 10, jitter: 5, loss: 0 }, seconds: 60, delay: 12 });
+  it('一開始延遲設太長，很快就縮短', () => {
+    const players = duel({ net: { latency: 10, jitter: 5, loss: 0 }, seconds: 12, delay: 12 });
     expectSame(players);
     expect(players[0].sync.delay).toBeLessThan(6);
   });
@@ -87,6 +87,19 @@ describe('兩邊一起跑', () => {
     expect(expectSame(players)).toBeGreaterThan(55 * 60 * 0.93);
     expect(players[0].longest).toBeGreaterThan(100);
     expect(players[0].sync.delay).toBeLessThan(8);
+  });
+
+  it('朋友的手機載入時卡了好幾下：延遲不會被拉長很久', () => {
+    const stuck = (now: number): boolean => [[300, 300], [900, 400], [1700, 250], [2600, 300]].some(([at, long]) => now >= at && now < at + long);
+    const players = duel({ net: { latency: 95, jitter: 15, loss: 0, ordered: true }, seconds: 15, delay: 7, stuck });
+    expectSame(players);
+    expect(players[0].sync.delay).toBeLessThanOrEqual(10);
+  });
+
+  it('朋友的手機偶爾卡一下：等他一下就好，不會兩邊一直按得很鈍', () => {
+    const players = duel({ net: { latency: 15, jitter: 6, loss: 0 }, seconds: 40, stuck: (now) => now % 8000 > 7750 });
+    expect(expectSame(players)).toBeGreaterThan(40 * 60 * 0.95);
+    expect(players[0].sync.delay).toBeLessThanOrEqual(5);
   });
 
   it('網路真的太糟，延遲也有上限', () => {

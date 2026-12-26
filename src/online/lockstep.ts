@@ -20,10 +20,10 @@ export interface LockstepOptions {
 /** 記得最近這麼多格就夠了：兩邊最多只會差兩倍的延遲。 */
 const RING = 512;
 export const MAX_DELAY = 20;
-/** 每隔這麼多格重新看一次提早量。 */
-const LOOK = 45;
-/** 連續這麼多次都太寬鬆才減少延遲。 */
-const CALM = 4;
+/** 每隔這麼多格看一次提早量；記得最近幾段；換過延遲之後，等幾段數字才算準。 */
+const LOOK = 45, MEMORY = 6, SETTLE = 3;
+/** 一段時間裡等了這麼多次，就是網路真的不夠快，不是對方偶爾卡一下。 */
+const TOO_LATE = 3;
 /** 等不到對方時，多久重送一次（毫秒）。 */
 const RESEND = 30;
 
@@ -41,21 +41,24 @@ export class Lockstep {
   private got = 0;
   private acked = 0;
   private sentAt = -Infinity;
-  /** 最近兩段時間裡，對方的按鍵最少提早幾格到。 */
-  private low = [Infinity, Infinity];
-  private stepsInLook = 0;
+  /** 這一段時間：跑了幾格、對方的按鍵總共提早幾格到、最少的一次、等了幾次。 */
+  private count = 0;
+  private sum = 0;
+  private low = Infinity;
+  private waits = 0;
+  /** 最近幾段裡，最晚到的那一次比平均晚了幾格。 */
+  private dips: number[] = [];
   private stalled = 0;
+  /** 兩邊各有幾格餘裕；負的是不夠。 */
+  private spare = 0;
   private theirSpare = 0;
   private heard = false;
-  private calm = 0;
+  private settling = 0;
 
   constructor(private readonly options: LockstepOptions) {
     this.delay = options.delay;
     this.lastStep = options.now();
   }
-
-  /** 對方的按鍵最近至少提早幾格到；負的是等了幾格。 */
-  get spare(): number { const low = Math.min(...this.low); return Number.isFinite(low) ? low : 0; }
 
   /** 已經等對方多久了（毫秒）。 */
   get waiting(): number { return this.options.now() - this.lastStep; }
@@ -71,14 +74,19 @@ export class Lockstep {
     if (this.planned !== planned || this.options.now() - this.sentAt >= RESEND) this.send();
     if (this.got <= this.frame) {
       // 對方還沒開始，不算來不及。
-      if (this.heard) this.note(-++this.stalled);
+      if (this.heard) {
+        if (!this.stalled) this.waits++;
+        this.low = Math.min(this.low, -++this.stalled);
+      }
       return null;
     }
     this.stalled = 0;
-    this.note(this.got - this.frame - 1);
+    const early = this.got - this.frame - 1;
+    this.sum += early;
+    this.low = Math.min(this.low, early);
     const at = this.frame++ % RING, one = this.mine[at], two = this.theirs[at];
     this.lastStep = this.options.now();
-    if (++this.stepsInLook >= LOOK) this.review();
+    if (++this.count >= LOOK) this.review();
     return this.options.me === 0 ? [one, two] : [two, one];
   }
 
@@ -103,24 +111,29 @@ export class Lockstep {
     this.options.send(encodeInput({ epoch: this.options.epoch, start, keys, ack: this.got, spare: this.spare, delay: this.options.me === 0 ? this.delay : 0 }));
   }
 
-  private note(spare: number): void { this.low[0] = Math.min(this.low[0], spare); }
-
-  /** 看看兩邊各有多少餘裕：分配不平均就讓超前的一邊慢下來；總共不夠就加長延遲。 */
+  /**
+   * 看看兩邊各有多少餘裕：分配不平均就讓超前的一邊慢下來；總共不夠就加長延遲，太多就縮短。
+   *
+   * 餘裕＝這一段平均提早幾格，扣掉網路忽快忽慢的幅度。幅度看最近幾段，最糟的一次不算：
+   * 對方的手機偶爾卡一下，延遲再長也沒有用，只會讓兩邊一直按得很鈍。
+   */
   private review(): void {
-    this.stepsInLook = 0;
+    const average = this.sum / this.count, dip = average - this.low;
+    this.dips = [dip, ...this.dips.slice(0, MEMORY - 1)];
+    const [, usual = 0] = [...this.dips].sort((a, b) => b - a);
+    this.spare = Math.round(average - (this.waits >= TOO_LATE ? dip : usual));
+    this.count = this.sum = this.waits = 0;
+    this.low = Infinity;
     const mine = this.spare, theirs = this.theirSpare;
-    this.low = [Infinity, this.low[0]];
     // 我這邊比較緊，代表我跑在前面。
-    this.pace = theirs - mine >= 2 ? 1 + Math.min(0.06, (theirs - mine) * 0.01) : 1;
+    this.pace = theirs - mine >= 2 ? 1 + Math.min(0.06, (theirs - mine) * 0.007) : 1;
     if (this.options.me !== 0) return;
-    // 兩邊都至少提早 1 格到，偶爾慢一點也不會卡。
-    const short = 2 - (mine + theirs);
-    if (short > 0) {
-      this.delay = Math.min(MAX_DELAY, this.delay + Math.ceil(short / 2));
-      this.calm = 0;
-    } else if (short <= -3) {
-      if (++this.calm >= CALM && this.delay > 1) { this.delay--; this.calm = 0; }
-    } else this.calm = 0;
+    // 兩邊都留 1 格。延遲每多 1 格，兩邊就各多 1 格。
+    const extra = mine + theirs - 2;
+    if (this.settling) this.settling--;
+    if (extra >= 0 && (extra < 2 || this.settling)) return;
+    this.delay = Math.min(MAX_DELAY, Math.max(1, this.delay - Math.floor(extra / 2)));
+    this.settling = SETTLE;
   }
 }
 
