@@ -1,0 +1,37 @@
+# H5-EMU 連線試玩站。EMU_ 開頭的三個值，emu.sh 會照 host.env 填好才送到主機。
+name: h5emu
+services:
+  emu:
+    image: node:24-alpine
+    container_name: h5-emu
+    working_dir: /app
+    command: ["node", "--disable-warning=ExperimentalWarning", "--max-old-space-size=192", "src/main.ts"]
+    environment:
+      ORIGIN: https://${EMU_HOST}
+      PORT: "8787"
+      SITE_DIR: /site
+      GAMES_DIR: /games
+      DATA_DIR: /data
+      TLS_CERT: /tls/origin.pem
+      TLS_KEY: /tls/origin.key
+    ports: ["127.0.0.1:${EMU_PORT}:8787"]
+    volumes:
+      - ./app:/app:ro
+      - ./site:/site:ro
+      - ./games:/games:ro
+      - ${EMU_TLS}:/tls:ro
+      # 帳號、存檔（emu.db）和最近 14 天的備份（backups/）
+      - ./data:/data
+    user: "1000:1000"
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # 主機是大家共用的：最多用一個核心、320 MB。
+    cpus: 1
+    mem_limit: 320m
+    pids_limit: 64
+    restart: unless-stopped
+    healthcheck: { test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://127.0.0.1:8787/api/health"], interval: 30s, timeout: 5s, retries: 3, start_period: 10s }
+    logging: { driver: json-file, options: { max-size: "5m", max-file: "2" } }
