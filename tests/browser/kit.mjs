@@ -81,11 +81,11 @@ export async function openSite({ url, dist }) {
   return { url: site.resolvedUrls.local[0], close: () => site.close() };
 }
 
-/** @param software 沒有顯示卡的機器（GitHub）用軟體畫 3D */
+/** @param software 沒有顯示卡的機器（GitHub）：網頁直接用處理器畫，只有遊戲用到的 3D 才模擬顯示卡；全部都模擬會慢好幾倍 */
 export function openBrowser(software) {
   return chromium.launch({
     channel: 'chrome',
-    args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--ignore-gpu-blocklist'])],
+    args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(software ? ['--disable-gpu', '--enable-unsafe-swiftshader'] : ['--ignore-gpu-blocklist'])],
   });
 }
 
