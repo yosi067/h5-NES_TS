@@ -35,6 +35,10 @@ describe('沒登入的人', () => {
     assert.match(headers.get('x-robots-tag')!, /noindex/);
     assert.equal(headers.get('cloudflare-cdn-cache-control'), 'no-store');
   });
+
+  test('網頁不准中途被改：Cloudflare 會自己塞流量統計的程式', async () => {
+    for (const path of ['/', '/pad.html']) assert.match((await kit.guest().fetch(path, { headers: { accept: 'text/html' } })).headers.get('cache-control')!, /no-transform/, path);
+  });
 });
 
 describe('進站', () => {
@@ -143,7 +147,7 @@ describe('網站檔案', () => {
     assert.equal(await plain.text(), 'main');
     assert.match(plain.headers.get('cache-control')!, /immutable/);
     const first = await player.fetch('/', { headers: { 'accept-encoding': 'identity' } }), tag = first.headers.get('etag')!;
-    assert.equal(first.headers.get('cache-control'), 'private, no-cache');
+    assert.equal(first.headers.get('cache-control'), 'private, no-cache, no-transform');
     assert.equal((await player.fetch('/', { headers: { 'accept-encoding': 'identity', 'if-none-match': `W/${tag}` } })).status, 304);
   });
 });

@@ -9,9 +9,15 @@ export class SignedOut extends Error {}
 /** 登入過期時通知一次畫面。 */
 export const session = { expired: null as (() => void) | null };
 
+/** 正在登出：網頁馬上就會重新載入，這時其他工作問到「沒有登入」不用再說登入過期。 */
+let leaving = false;
+
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
   const response = await fetch(`/api/${path}`, { cache: 'no-store', ...init });
-  if (response.status === 401) { session.expired?.(); session.expired = null; throw new SignedOut('登入過期'); }
+  if (response.status === 401) {
+    if (leaving) return new Promise(() => undefined);
+    session.expired?.(); session.expired = null; throw new SignedOut('登入過期');
+  }
   return response;
 }
 
@@ -31,7 +37,7 @@ export interface Moment { id: string; name: string; user: number; file: string; 
 
 export const api = {
   me: async () => (await json<{ me: Me }>('me')).me,
-  logout: () => json('logout', 'POST'),
+  logout: () => { leaving = true; return json('logout', 'POST'); },
   deviceCode: async () => (await json<{ code: string }>('device-code', 'POST')).code,
   invite: async () => (await json<{ code: string }>('invite', 'POST')).code,
 

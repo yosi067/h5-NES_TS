@@ -16,6 +16,8 @@ const TYPES: Record<string, string> = {
 /** 檔名帶內容雜湊，內容不會變。 */
 const HASHED = /^assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
 const FOREVER = 'private, max-age=31536000, immutable', CHECK = 'private, no-cache';
+/** 網頁不准中途改內容：Cloudflare 會自己塞流量統計的程式進去。 */
+const PAGE = `${CHECK}, no-transform`;
 
 export interface GameEntry { file: string; rev: string; size: number }
 
@@ -50,7 +52,7 @@ export class Site {
     const name = path === '' || /^g\/[0-9a-z]{1,8}\/$/.test(path) ? 'index.html' : path;
     const file = resolve(this.root, name);
     if (!file.startsWith(this.root + sep) || name.split('/').some((part) => part.startsWith('.')) || /\.(?:br|gz|map)$/.test(name)) { missing(response); return; }
-    this.send(request, response, file, HASHED.test(name) ? FOREVER : CHECK);
+    this.send(request, response, file, HASHED.test(name) ? FOREVER : name.endsWith('.html') ? PAGE : CHECK);
   }
 
   /**
@@ -59,7 +61,7 @@ export class Site {
    */
   private turnAway(request: IncomingMessage, response: ServerResponse): void {
     const page = request.headers['sec-fetch-dest'] === 'document' || (request.headers.accept ?? '').includes('text/html');
-    response.writeHead(401, { 'Content-Type': page ? TYPES['.html']! : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
+    response.writeHead(401, { 'Content-Type': page ? TYPES['.html']! : 'text/plain; charset=utf-8', 'Cache-Control': page ? 'no-store, no-transform' : 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
     response.end(request.method === 'HEAD' ? undefined : page ? this.login : 'sign in first');
   }
 
