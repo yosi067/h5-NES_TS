@@ -13,6 +13,7 @@
 | [ROOM3D.md](ROOM3D.md) | 3D 電玩收藏室：進入方式、操作、架構與模型更新流程 |
 | [TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md) | 執行架構、各後端邊界、主要目錄 |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | 環境、指令、ROM 目錄、後端路由、鍵盤、測試、部署 |
+| [SELF_HOSTING_PLAN.md](SELF_HOSTING_PLAN.md) | 搬到自己主機的計畫：接手方式、階段、待修問題與之後的項目 |
 | [NEAR_AND_SNES9X_TRIBUTE.md](NEAR_AND_SNES9X_TRIBUTE.md) | 致敬 Near 與 Snes9x 團隊的模擬器故事 |
 
 ## 模擬核心
