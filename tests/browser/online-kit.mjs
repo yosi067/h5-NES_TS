@@ -120,9 +120,8 @@ export async function openMenu(page) {
   await page.waitForSelector('.online-panel button:visible');
 }
 
-/** 按選單或卡片上的按鈕。先自己捲到看得見就好：Playwright 會捲到正中間，連外框都跟著捲走。 */
+/** 按選單或卡片上的按鈕。Playwright 找按鈕時會把電腦版的外框也捲走，按完放回來；玩家用滑鼠和鍵盤都不會這樣。 */
 export async function press(page, text) {
-  const button = page.locator('.online-panel button:visible, .online-card button:visible', { hasText: text }).first();
-  await button.evaluate((node) => node.scrollIntoView({ block: 'nearest' }));
-  await button.click();
+  await page.locator('.online-panel button:visible, .online-card button:visible', { hasText: text }).first().click();
+  await page.evaluate(() => document.querySelector('#gameboy-shell')?.scrollTo(0, 0)).catch(() => undefined);
 }
