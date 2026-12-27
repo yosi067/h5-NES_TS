@@ -1,19 +1,29 @@
 // ============================================================
-// DSP-1B 數學協處理器模擬 (精確匹配 snes9x 參考實作)
+// DSP-1：卡帶裡幫忙算立體的晶片（《超級瑪利歐賽車》）
 // ============================================================
-// 使用 DSP1ROM 查表確保位元精確匹配
+// 遊戲把一個命令和幾個數字寫進資料埠，再從同一個地方讀出答案。常用的三個：
+//   02 設定鏡頭（位置、方向、俯角），0A 每條掃描線的地面縮放，06 一個物體在畫面上的位置和大小。
+// 晶片用查表和很短的整數計算，答案有它自己的誤差；遊戲會拿答案再往下算，所以連誤差都要一樣。
+//
+// 算法照 Snes9x 的 dsp1.cpp，44 種命令用亂數參數比對過，答案都相同。唯一的例外是鏡頭的兩個角度都在
+// 180 度：Snes9x 的中間結果沒有截成 16 位元，正負號和真晶片相反；遊戲不會用到。
 // ============================================================
 
-// DSP1ROM lookup table (from snes9x dsp1.cpp)
+use serde::{Deserialize, Serialize};
+
+/// 晶片裡的資料表（DSP-1B）。測試會核對整張表的雜湊，少一格後面就全部對不齊。
+#[rustfmt::skip]
 static DSP1ROM: [u16; 1024] = [
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
-    0x0000, 0x0001, 0x0002, 0x0004, 0x0008, 0x0010, 0x0020, 0x0040,
-    0x0080, 0x0100, 0x0200, 0x0400, 0x0800, 0x1000, 0x2000, 0x4000,
-    0x7fff, 0x4000, 0x2000, 0x1000, 0x0800, 0x0400, 0x0200, 0x0100,
-    0x0080, 0x0040, 0x0020, 0x0010, 0x0008, 0x0004, 0x0002, 0x0001,
+    0x0000, 0x0000, 0x0001, 0x0002, 0x0004, 0x0008, 0x0010, 0x0020,
+    0x0040, 0x0080, 0x0100, 0x0200, 0x0400, 0x0800, 0x1000, 0x2000,
+    0x4000, 0x7fff, 0x4000, 0x2000, 0x1000, 0x0800, 0x0400, 0x0200,
+    0x0100, 0x0080, 0x0040, 0x0020, 0x0001, 0x0008, 0x0004, 0x0002,
+    0x0001, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
     0x0000, 0x0000, 0x8000, 0xffe5, 0x0100, 0x7fff, 0x7f02, 0x7e08,
@@ -132,9 +142,13 @@ static DSP1ROM: [u16; 1024] = [
     0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff,
     0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff,
     0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff,
-    0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff,
-    0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff,
 ];
+
+/// 讀資料表。晶片的位址只有 10 位元，超過就繞回開頭。
+#[inline]
+fn rom(at: i32) -> i32 {
+    DSP1ROM[(at & 0x3FF) as usize] as i16 as i32
+}
 
 static DSP1_MUL_TABLE: [i16; 256] = [
     0x0000, 0x0003, 0x0006, 0x0009, 0x000c, 0x000f, 0x0012, 0x0015,
@@ -245,14 +259,21 @@ fn fmul(a: i16, b: i16) -> i16 {
     ((a as i32 * b as i32) >> 15) as i16
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// 三個數各自相乘再加起來。超過 32 位元就繞回，和晶片一樣。
+#[inline]
+fn dot(a: [i16; 3], b: [i16; 3]) -> i32 {
+    a.iter().zip(b).fold(0i32, |sum, (a, b)| sum.wrapping_add(*a as i32 * b as i32))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 enum Phase {
     Idle,
     Params,
     Output,
 }
 
-/// DSP-1B 協處理器
+/// 欄位和順序也是存檔的格式（save.rs 的第三段），不能改
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Dsp1 {
     pub present: bool,
 
@@ -270,7 +291,6 @@ pub struct Dsp1 {
     // 位元組層級 I/O
     wr_lo: u8,
     wr_half: bool,
-    rd_hi: u8,
     rd_half: bool,
 
     // $0A Raster 自動遞增計數器
@@ -321,7 +341,6 @@ impl Dsp1 {
             o_idx: 0,
             wr_lo: 0,
             wr_half: false,
-            rd_hi: 0,
             rd_half: false,
             raster_vs: 0,
             matrices: [[[0; 3]; 3]; 3],
@@ -357,31 +376,26 @@ impl Dsp1 {
     // Bus I/O
     // ================================================================
 
+    /// 狀態：最高位元是「可以傳下一個位元組」。命令都是馬上算完，所以永遠可以。
     pub fn read_sr(&self) -> u8 {
-        if self.phase == Phase::Output {
-            0xC0 // RQM=1, DRS=1 — CPU should read DR
-        } else {
-            0x80 // RQM=1, DRS=0 — CPU should write DR
-        }
+        0x80
     }
 
     pub fn read_dr(&mut self) -> u8 {
+        // 沒有結果可讀時，資料埠裡是 $80：遊戲多讀了，再寫回來也不會變成命令。
         if self.phase != Phase::Output {
-            return 0x00;
+            return 0x80;
         }
 
-        if !self.rd_half {
-            let w = if self.o_idx < self.n_output {
-                self.output[self.o_idx] as u16
-            } else {
-                0x0000
-            };
-            self.rd_hi = (w >> 8) as u8;
-            self.rd_half = true;
-            let val = w as u8;
-            val
+        let word = if self.is_table_dump() {
+            DSP1ROM[self.o_idx & 0x3FF]
         } else {
-            let hi = self.rd_hi;
+            self.output[self.o_idx & 15] as u16
+        };
+        if !self.rd_half {
+            self.rd_half = true;
+            word as u8
+        } else {
             self.rd_half = false;
             self.o_idx += 1;
             if self.o_idx >= self.n_output {
@@ -396,7 +410,7 @@ impl Dsp1 {
                     self.phase = Phase::Idle;
                 }
             }
-            hi
+            (word >> 8) as u8
         }
     }
 
@@ -429,8 +443,11 @@ impl Dsp1 {
 
         match self.phase {
             Phase::Idle => {
-                // DSP-1 command is a SINGLE byte; only lower 6 bits matter (mirrors at $40/$80/$C0)
-                self.cmd = val & 0x3F;
+                // 命令只有一個位元組，最高兩個位元有值就不是命令，晶片不理會。
+                if val & 0xC0 != 0 {
+                    return;
+                }
+                self.cmd = val;
                 let (ni, no) = Self::cmd_io(self.cmd);
                 self.n_params = ni;
                 self.n_output = no;
@@ -477,8 +494,13 @@ impl Dsp1 {
         }
     }
 
+    /// $1F 這一組：把整張資料表送出來。
+    fn is_table_dump(&self) -> bool {
+        matches!(self.cmd, 0x1F | 0x17 | 0x37 | 0x3F)
+    }
+
     // ================================================================
-    // 命令 I/O 大小表 (匹配 snes9x)
+    // 每個命令要幾個參數、有幾個結果
     // ================================================================
 
     fn cmd_io(cmd: u8) -> (usize, usize) {
@@ -512,7 +534,7 @@ impl Dsp1 {
             0x2B => (3, 1),         // Scalar C
             0x14 | 0x34 => (6, 3),  // Gyrate
             0x0F | 0x07 => (1, 1),  // Memory Test
-            0x1F | 0x17 | 0x37 | 0x3F => (1, 1), // Data ROM
+            0x1F | 0x17 | 0x37 | 0x3F => (1, 1024), // Data ROM
             0x27 | 0x2F => (1, 1),  // Version
             _ => (0, 0),
         }
@@ -559,11 +581,9 @@ impl Dsp1 {
             0x2B => self.op_scalar(2),
             0x14 | 0x34 => self.op_gyrate(),
             0x0F | 0x07 => { self.output[0] = 0x0000; }
-            0x1F | 0x17 | 0x37 | 0x3F => { self.output[0] = 0x0100; }
+            0x1F | 0x17 | 0x37 | 0x3F => {} // 直接從資料表讀
             0x27 | 0x2F => { self.output[0] = 0x0100; }
-            _ => {
-                for i in 0..self.n_output { self.output[i] = 0; }
-            }
+            _ => {}
         }
     }
 
@@ -590,7 +610,7 @@ impl Dsp1 {
         }
 
         if e > 0 {
-            *coefficient = ((m as i32).wrapping_mul(DSP1ROM[0x21 + e as usize] as i16 as i32) << 1) as i16;
+            *coefficient = ((m as i32).wrapping_mul(rom(0x21 + e as i32)) << 1) as i16;
         } else {
             *coefficient = m;
         }
@@ -619,11 +639,11 @@ impl Dsp1 {
         }
 
         if e > 0 {
-            *coefficient = ((m as i32).wrapping_mul(DSP1ROM[0x0021 + e as usize] as i16 as i32) << 1) as i16;
+            *coefficient = ((m as i32).wrapping_mul(rom(0x21 + e as i32)) << 1) as i16;
 
             if e < 15 {
                 *coefficient = (*coefficient as i32
-                    + (n as i32 * DSP1ROM[0x0040 - e as usize] as i16 as i32 >> 15)) as i16;
+                    + (n as i32 * rom(0x40 - e as i32) >> 15)) as i16;
             } else {
                 let mut e2: i16 = 0;
                 if m < 0 {
@@ -642,7 +662,7 @@ impl Dsp1 {
                 }
 
                 if (e + e2) > 15 {
-                    *coefficient = ((n as i32).wrapping_mul(DSP1ROM[0x0012 + (e + e2) as usize] as i16 as i32) << 1) as i16;
+                    *coefficient = ((n as i32).wrapping_mul(rom(0x12 + (e + e2) as i32)) << 1) as i16;
                 } else {
                     *coefficient = (*coefficient).wrapping_add(n);
                 }
@@ -662,7 +682,7 @@ impl Dsp1 {
             if c > 0 { return 32767; }
             else if c < 0 { return -32767; }
         } else if e < 0 {
-            return (c as i32 * DSP1ROM[(0x0031i16 + e) as usize] as i16 as i32 >> 15) as i16;
+            return (c as i32 * rom(0x31 + e as i32) >> 15) as i16;
         }
         c
     }
@@ -670,7 +690,7 @@ impl Dsp1 {
     /// DSP1_ShiftR: matching snes9x exactly
     #[inline]
     fn shift_r(c: i16, e: i16) -> i16 {
-        (c as i32 * DSP1ROM[(0x0031i16 + e) as usize] as i16 as i32 >> 15) as i16
+        (c as i32 * rom(0x31 + e as i32) >> 15) as i16
     }
 
     /// DSP1_Inverse: matching snes9x exactly (ROM table initial guess)
@@ -693,7 +713,7 @@ impl Dsp1 {
         // Normalize
         while c < 0x4000 {
             c <<= 1;
-            e -= 1;
+            e = e.wrapping_sub(1);
         }
 
         if c == 0x4000 {
@@ -701,11 +721,11 @@ impl Dsp1 {
                 *i_coeff = 0x7FFF;
             } else {
                 *i_coeff = -0x4000;
-                e -= 1;
+                e = e.wrapping_sub(1);
             }
         } else {
             // Initial guess from ROM table
-            let mut i_val = DSP1ROM[((c as u16 - 0x4000) >> 7) as usize + 0x0065] as i16 as i32;
+            let mut i_val = rom(0x65 + (c as i32 - 0x4000 >> 7));
 
             // Two Newton iterations
             i_val = (i_val + (-i_val * (c as i32 * i_val >> 15) >> 15)) << 1;
@@ -714,7 +734,7 @@ impl Dsp1 {
             *i_coeff = (i_val * sign) as i16;
         }
 
-        *i_exp = 1 - e;
+        *i_exp = 1i16.wrapping_sub(e);
     }
 
     // ================================================================
@@ -826,16 +846,13 @@ impl Dsp1 {
         self.vplane_c = c;
         self.vplane_e = e;
 
-        // Clamp zenith angle using MaxAZS_Exp table
-        let max_azs: i16 = MAX_AZS_EXP[(-e).max(0).min(15) as usize];
-
+        // 俯角有上限，上限的正負跟著角度走（往反方向傾斜時是負的上限）
+        let mut max_azs: i16 = MAX_AZS_EXP[(-e).max(0).min(15) as usize];
         if azs < 0 {
-            let neg_max = -max_azs;
-            if azs < neg_max.wrapping_add(1) {
-                azs = neg_max.wrapping_add(1);
-            }
-        } else if azs > max_azs {
-            azs = max_azs;
+            max_azs = -max_azs;
+            azs = azs.max(max_azs + 1);
+        } else {
+            azs = azs.min(max_azs);
         }
 
         let sin_azs_clipped = dsp_sin(azs);
@@ -865,12 +882,12 @@ impl Dsp1 {
             if cd >= 0 { cd = cd.wrapping_sub(1); }
             let aux = !(cd << 2);
 
-            let f1 = (aux as i32 * DSP1ROM[0x0328] as i16 as i32 >> 15) as i16;
-            let f2 = ((f1 as i32 * aux as i32 >> 15) as i16).wrapping_add(DSP1ROM[0x0327] as i16);
+            let f1 = (aux as i32 * rom(0x328) >> 15) as i16;
+            let f2 = ((f1 as i32 * aux as i32 >> 15) as i16).wrapping_add(rom(0x327) as i16);
             vof = vof.wrapping_sub(((f2 as i32 * aux as i32 >> 15) as i32 * les as i32 >> 15) as i16);
 
             let c2 = (aux as i32 * aux as i32 >> 15) as i16;
-            let aux2 = ((c2 as i32 * DSP1ROM[0x0324] as i16 as i32 >> 15) as i16).wrapping_add(DSP1ROM[0x0325] as i16);
+            let aux2 = ((c2 as i32 * rom(0x324) >> 15) as i16).wrapping_add(rom(0x325) as i16);
             let cos_fix = ((c2 as i32 * aux2 as i32 >> 15) as i32 * self.cos_azs_clipped as i32 >> 15) as i16;
             self.cos_azs_clipped = self.cos_azs_clipped.wrapping_add(cos_fix);
         }
@@ -967,12 +984,8 @@ impl Dsp1 {
     }
 
     fn op_scalar(&mut self, group: usize) {
-        let x = self.params[0] as i32;
-        let y = self.params[1] as i32;
-        let z = self.params[2] as i32;
-        let m = &self.matrices[group];
-
-        self.output[0] = ((x * m[0][0] as i32 + y * m[0][1] as i32 + z * m[0][2] as i32) >> 15) as i16;
+        let [x, y, z, ..] = self.params;
+        self.output[0] = (dot([x, y, z], self.matrices[group][0]) >> 15) as i16;
     }
 
     fn op_projection(&mut self) {
@@ -1087,29 +1100,22 @@ impl Dsp1 {
     }
 
     fn op_radius(&mut self) {
-        let x = self.params[0] as i32;
-        let y = self.params[1] as i32;
-        let z = self.params[2] as i32;
-        let size = (x * x + y * y + z * z) << 1;
-        self.output[0] = (size & 0xFFFF) as i16;
-        self.output[1] = ((size >> 16) & 0xFFFF) as i16;
+        let [x, y, z, ..] = self.params;
+        let size = dot([x, y, z], [x, y, z]) << 1;
+        self.output[0] = size as i16;
+        self.output[1] = (size >> 16) as i16;
     }
 
     fn op_range(&mut self, inc: bool) {
-        let x = self.params[0] as i32;
-        let y = self.params[1] as i32;
-        let z = self.params[2] as i32;
-        let r = self.params[3] as i32;
-        let mut d = ((x * x + y * y + z * z - r * r) >> 15) as i16;
+        let [x, y, z, r, ..] = self.params;
+        let mut d = (dot([x, y, z], [x, y, z]).wrapping_sub(r as i32 * r as i32) >> 15) as i16;
         if inc { d = d.wrapping_add(1); }
         self.output[0] = d;
     }
 
     fn op_distance(&mut self) {
-        let x = self.params[0] as i32;
-        let y = self.params[1] as i32;
-        let z = self.params[2] as i32;
-        let radius = x * x + y * y + z * z;
+        let [x, y, z, ..] = self.params;
+        let radius = dot([x, y, z], [x, y, z]);
 
         if radius == 0 {
             self.output[0] = 0;
@@ -1124,8 +1130,8 @@ impl Dsp1 {
         }
 
         let pos = (c as i32 * 0x0040 >> 15) as usize;
-        let node1 = DSP1ROM[0x00d5 + pos] as i16;
-        let node2 = DSP1ROM[0x00d6 + pos] as i16;
+        let node1 = rom(0xD5 + pos as i32) as i16;
+        let node2 = rom(0xD6 + pos as i32) as i16;
 
         let mut result = (((node2 as i32 - node1 as i32) * (c as i32 & 0x1ff) >> 9) as i16).wrapping_add(node1);
         result >>= e >> 1;
@@ -1233,6 +1239,87 @@ impl Dsp1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fnv(sum: u32, bytes: [u8; 2]) -> u32 {
+        bytes.iter().fold(sum, |sum, byte| (sum ^ *byte as u32).wrapping_mul(0x0100_0193))
+    }
+
+    fn send(chip: &mut Dsp1, command: u8, words: &[i16]) {
+        chip.write_dr(command);
+        for byte in words.iter().flat_map(|word| word.to_le_bytes()) {
+            chip.write_dr(byte);
+        }
+    }
+
+    fn answer(chip: &mut Dsp1) -> i16 {
+        i16::from_le_bytes([chip.read_dr(), chip.read_dr()])
+    }
+
+    #[test]
+    fn the_table_is_the_one_inside_the_chip() {
+        // 內容的 MD5 是 1e3f568634a7d8284020dddc0ae905bc，和公開的 dsp1b.data.rom 相同。
+        // 少抄一個 0 就會整張錯一格，賽道的角度和縮放全部不對。
+        assert_eq!(DSP1ROM.iter().fold(0x811C_9DC5, |sum, word| fnv(sum, word.to_le_bytes())), 0x4CE5_EA75);
+    }
+
+    #[test]
+    fn answers_match_the_reference() {
+        // 同一串命令餵給 Snes9x 得到的答案，算成雜湊
+        let commands = [(0x00, 2, 1), (0x20, 2, 1), (0x10, 2, 2), (0x04, 2, 2), (0x08, 3, 2), (0x18, 4, 1), (0x38, 4, 1), (0x28, 3, 1), (0x0C, 3, 2), (0x1C, 6, 3), (0x14, 6, 3),
+            (0x02, 7, 4), (0x0A, 1, 4), (0x06, 3, 3), (0x0E, 2, 2), (0x01, 4, 0), (0x11, 4, 0), (0x21, 4, 0), (0x0D, 3, 3), (0x1D, 3, 3), (0x2D, 3, 3), (0x03, 3, 3), (0x13, 3, 3), (0x23, 3, 3), (0x0B, 3, 1), (0x1B, 3, 1), (0x2B, 3, 1)];
+        let mut seed = 1u32;
+        let mut random = || { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; seed };
+        let (mut chip, mut sum) = (Dsp1::new(), 0x811C_9DC5);
+        for n in 0..20_000 {
+            // 每次換鏡頭之後，都問一次地面、物體和座標
+            let (command, inputs, outputs) = commands[if n % 4 < 2 { 11 + (random() % 4) as usize } else { random() as usize % commands.len() }];
+            let words: Vec<i16> = (0..inputs).map(|_| (random() >> 8) as i16 >> [0, 0, 0, 7][random() as usize % 4]).collect();
+            // 兩個角度都接近 180 度時，參考答案的正負號有問題（見檔案開頭）
+            if command == 0x02 && words[5..].iter().all(|angle| angle.unsigned_abs() > 0x7F00) { continue; }
+            send(&mut chip, command, &words);
+            for _ in 0..outputs { sum = fnv(sum, answer(&mut chip).to_le_bytes()); }
+            // 0A 會一直給下一條線，寫八個位元組才停
+            if command == 0x0A { for _ in 0..8 { chip.write_dr(0); } }
+        }
+        assert_eq!(sum, 0xEB0A_BC81);
+    }
+
+    #[test]
+    fn the_data_port_reads_80_when_idle_and_ignores_bytes_that_are_not_commands() {
+        let mut chip = Dsp1::new();
+        assert_eq!((chip.read_dr(), chip.read_sr()), (0x80, 0x80));
+        for byte in [0x80, 0xC0, 0x40, 0xFF] {
+            chip.write_dr(byte);
+            assert_eq!(chip.phase_name(), "Idle");
+        }
+        send(&mut chip, 0x00, &[0x4000, 0x4000]);
+        assert_eq!(answer(&mut chip), 0x2000);
+        assert_eq!(chip.read_dr(), 0x80);
+    }
+
+    #[test]
+    fn the_whole_table_can_be_read_out() {
+        let mut chip = Dsp1::new();
+        send(&mut chip, 0x1F, &[0]);
+        for word in DSP1ROM {
+            assert_eq!(answer(&mut chip) as u16, word);
+        }
+        assert_eq!(chip.read_dr(), 0x80);
+    }
+
+    #[test]
+    fn reading_after_an_odd_number_of_skipped_bytes_gives_the_right_half() {
+        let camera = [0x1234, 0x2345, 0x0345, 0x0100, 0x0200, 0x1000, 0x2000];
+        let (mut whole, mut skipped) = (Dsp1::new(), Dsp1::new());
+        for chip in [&mut whole, &mut skipped] {
+            send(chip, 0x02, &camera);
+            for _ in 0..4 { answer(chip); }
+            send(chip, 0x0A, &[40]);
+        }
+        let bytes: Vec<u8> = (0..8).map(|_| whole.read_dr()).collect();
+        for _ in 0..3 { skipped.write_dr(0); }
+        assert_eq!((0..5).map(|_| skipped.read_dr()).collect::<Vec<_>>(), bytes[3..]);
+    }
 
     fn begin_raster_output(dsp1: &mut Dsp1) {
         dsp1.write_dr(0x0A);

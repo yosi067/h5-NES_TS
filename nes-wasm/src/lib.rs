@@ -452,7 +452,7 @@ impl EmuWasm {
             CoreType::Nes(_) => 256,
             CoreType::Gb(_) => 160,
             CoreType::Gg(emu) => emu.screen_width(),
-            CoreType::Snes(_) => 256,
+            CoreType::Snes(emu) => emu.screen_size().0 as u32,
             CoreType::N64(_) => 320,
             CoreType::None => 256,
         }
@@ -465,7 +465,7 @@ impl EmuWasm {
             CoreType::Nes(_) => 240,
             CoreType::Gb(_) => 144,
             CoreType::Gg(emu) => emu.screen_height(),
-            CoreType::Snes(_) => 224,
+            CoreType::Snes(emu) => emu.screen_size().1 as u32,
             CoreType::N64(_) => 240,
             CoreType::None => 240,
         }
@@ -662,8 +662,8 @@ impl EmuWasm {
                 snes::emulator::SnesEmulator::encode_base64(&emu.cartridge.ram)
             }
             CoreType::Snes(emu) => {
-                if emu.cart.sram_size > 0 {
-                    snes::emulator::SnesEmulator::encode_base64(&emu.cart.sram)
+                if emu.board.cart.sram_size > 0 {
+                    snes::emulator::SnesEmulator::encode_base64(&emu.board.cart.sram)
                 } else {
                     String::new()
                 }
@@ -702,10 +702,10 @@ impl EmuWasm {
                 true
             }
             CoreType::Snes(emu) => {
-                if bytes.len() != emu.cart.sram.len() {
+                if bytes.len() != emu.board.cart.sram.len() {
                     return false;
                 }
-                emu.cart.sram.copy_from_slice(&bytes);
+                emu.board.cart.sram.copy_from_slice(&bytes);
                 true
             }
             _ => false,
@@ -746,55 +746,6 @@ impl EmuWasm {
         }
     }
 
-    /// SNES per-scanline trace (captures one frame of mode/scroll data)
-    #[wasm_bindgen(js_name = "debugTraceFrame")]
-    pub fn debug_trace_frame(&mut self) -> String {
-        match &mut self.core {
-            CoreType::Snes(emu) => {
-                if !emu.ppu.debug_trace_log.is_empty() {
-                    // Return and clear existing log
-                    let log = emu.ppu.debug_trace_log.clone();
-                    emu.ppu.debug_trace_log.clear();
-                    emu.ppu.debug_trace_frame = false;
-                    log
-                } else {
-                    // Start tracing
-                    emu.ppu.debug_trace_frame = true;
-                    emu.ppu.debug_trace_log.clear();
-                    "Tracing started - call again after 1 frame to get results".to_string()
-                }
-            }
-            _ => "Not SNES".to_string(),
-        }
-    }
-
-    /// SNES 掃描線層級 debug
-    #[wasm_bindgen(js_name = "debugScanlineLayers")]
-    pub fn debug_scanline_layers(&self, y: u16, x_start: u16, x_end: u16) -> String {
-        match &self.core {
-            CoreType::Snes(emu) => emu.debug_scanline_layers(y, x_start, x_end),
-            _ => "Not SNES".to_string(),
-        }
-    }
-
-    /// SNES per-scanline register dump
-    #[wasm_bindgen(js_name = "debugSlRegs")]
-    pub fn debug_sl_regs(&self) -> String {
-        match &self.core {
-            CoreType::Snes(emu) => emu.debug_sl_regs(),
-            _ => "Not SNES".to_string(),
-        }
-    }
-
-    /// SNES $2130 write trace
-    #[wasm_bindgen(js_name = "debug2130Trace")]
-    pub fn debug_2130_trace(&self) -> String {
-        match &self.core {
-            CoreType::Snes(emu) => emu.debug_2130_trace(),
-            _ => "Not SNES".to_string(),
-        }
-    }
-
     /// SNES 單步追蹤
     #[wasm_bindgen(js_name = "debugStepTrace")]
     pub fn debug_step_trace(&mut self, count: u32) -> String {
@@ -804,47 +755,11 @@ impl EmuWasm {
         }
     }
 
-    /// SNES 幀追蹤
-    #[wasm_bindgen(js_name = "debugFrameTrace")]
-    pub fn debug_frame_trace(&mut self) -> String {
-        match &mut self.core {
-            CoreType::Snes(emu) => emu.debug_frame_trace(),
-            _ => "Not SNES".to_string(),
-        }
-    }
-
-    /// SNES 多幀執行計數
-    #[wasm_bindgen(js_name = "debugRunFrames")]
-    pub fn debug_run_frames(&mut self, num_frames: u32) -> String {
-        match &mut self.core {
-            CoreType::Snes(emu) => emu.debug_run_frames(num_frames),
-            _ => "Not SNES".to_string(),
-        }
-    }
-
-    /// SNES 指令計數執行 (不走 frame loop)
-    #[wasm_bindgen(js_name = "debugRunInstructions")]
-    pub fn debug_run_instructions(&mut self, count: u32) -> String {
-        match &mut self.core {
-            CoreType::Snes(emu) => emu.debug_run_instructions(count),
-            _ => "Not SNES".to_string(),
-        }
-    }
-
     /// SNES 記憶體讀取
     #[wasm_bindgen(js_name = "debugReadMem")]
-    pub fn debug_read_mem(&mut self, bank: u8, addr: u16, count: u16) -> String {
-        match &mut self.core {
+    pub fn debug_read_mem(&self, bank: u8, addr: u16, count: u16) -> String {
+        match &self.core {
             CoreType::Snes(emu) => emu.debug_read_mem(bank, addr, count),
-            _ => "Not SNES".to_string(),
-        }
-    }
-
-    /// SNES bank 轉移追蹤
-    #[wasm_bindgen(js_name = "debugTraceBankChange")]
-    pub fn debug_trace_bank_change(&mut self, target_bank: u8, max_insns: u32) -> String {
-        match &mut self.core {
-            CoreType::Snes(emu) => emu.debug_trace_bank_change(target_bank, max_insns),
             _ => "Not SNES".to_string(),
         }
     }
@@ -853,14 +768,6 @@ impl EmuWasm {
     pub fn debug_run_then_trace(&mut self, frames: u32, trace_count: u32) -> String {
         match &mut self.core {
             CoreType::Snes(emu) => emu.debug_run_then_trace(frames, trace_count),
-            _ => "Not SNES".to_string(),
-        }
-    }
-
-    #[wasm_bindgen(js_name = "debugReadRomRange")]
-    pub fn debug_read_rom_range(&self, bank: u8, start: u16, len: u16) -> String {
-        match &self.core {
-            CoreType::Snes(emu) => emu.debug_read_rom_range(bank, start, len),
             _ => "Not SNES".to_string(),
         }
     }
@@ -897,30 +804,6 @@ impl EmuWasm {
         match &mut self.core {
             CoreType::Snes(emu) => emu.debug_set_voice_mute(mask),
             _ => {}
-        }
-    }
-
-    #[wasm_bindgen(js_name = "debugCgram0Watch")]
-    pub fn debug_cgram0_watch(&mut self, enable: bool) {
-        match &mut self.core {
-            CoreType::Snes(emu) => emu.debug_cgram0_watch(enable),
-            _ => {}
-        }
-    }
-
-    #[wasm_bindgen(js_name = "debugCgram0Log")]
-    pub fn debug_cgram0_log(&mut self) -> String {
-        match &mut self.core {
-            CoreType::Snes(emu) => emu.debug_cgram0_log(),
-            _ => String::new(),
-        }
-    }
-
-    #[wasm_bindgen(js_name = "debugTrapLog")]
-    pub fn debug_trap_log(&mut self) -> String {
-        match &mut self.core {
-            CoreType::Snes(emu) => emu.debug_get_trap_log(),
-            _ => String::new(),
         }
     }
 }
@@ -965,13 +848,13 @@ mod sram_tests {
         assert!(matches!(&wrapper.core, CoreType::Gg(emu) if emu.cartridge.ram[789] == 0x3c));
 
         let mut snes = snes::emulator::SnesEmulator::new();
-        snes.cart.sram_size = snes.cart.sram.len();
-        snes.cart.sram[321] = 0xc3;
+        snes.board.cart.sram_size = snes.board.cart.sram.len();
+        snes.board.cart.sram[321] = 0xc3;
         let mut wrapper = EmuWasm { core: CoreType::Snes(snes) };
         let saved = wrapper.export_sram();
-        if let CoreType::Snes(emu) = &mut wrapper.core { emu.cart.sram.fill(0); }
+        if let CoreType::Snes(emu) = &mut wrapper.core { emu.board.cart.sram.fill(0); }
         assert!(wrapper.import_sram(&saved));
-        assert!(matches!(&wrapper.core, CoreType::Snes(emu) if emu.cart.sram[321] == 0xc3));
+        assert!(matches!(&wrapper.core, CoreType::Snes(emu) if emu.board.cart.sram[321] == 0xc3));
     }
 
     #[test]
@@ -1006,12 +889,12 @@ mod sram_tests {
         assert!(matches!(&wrapper.core, CoreType::Gg(emu) if emu.cartridge.ram[789] == 0x3c));
 
         let mut snes = snes::emulator::SnesEmulator::new();
-        snes.cart.sram[321] = 0xc3;
+        snes.board.cart.sram[321] = 0xc3;
         let mut wrapper = EmuWasm { core: CoreType::Snes(snes) };
         let snapshot = wrapper.export_rewind_state();
-        if let CoreType::Snes(emu) = &mut wrapper.core { emu.cart.sram.fill(0); }
+        if let CoreType::Snes(emu) = &mut wrapper.core { emu.board.cart.sram.fill(0); }
         assert!(wrapper.import_rewind_state(&snapshot));
-        assert!(matches!(&wrapper.core, CoreType::Snes(emu) if emu.cart.sram[321] == 0xc3));
+        assert!(matches!(&wrapper.core, CoreType::Snes(emu) if emu.board.cart.sram[321] == 0xc3));
     }
 
     #[test]
@@ -1042,11 +925,11 @@ mod sram_tests {
         assert!(matches!(&wrapper.core, CoreType::Gg(emu) if emu.cartridge.ram[789] == 0x3c));
 
         let mut snes = snes::emulator::SnesEmulator::new();
-        snes.cart.sram[321] = 0xc3;
+        snes.board.cart.sram[321] = 0xc3;
         let mut wrapper = EmuWasm { core: CoreType::Snes(snes) };
         let saved = wrapper.export_save_state();
-        if let CoreType::Snes(emu) = &mut wrapper.core { emu.cart.sram.fill(0); }
+        if let CoreType::Snes(emu) = &mut wrapper.core { emu.board.cart.sram.fill(0); }
         assert!(wrapper.import_save_state(&saved));
-        assert!(matches!(&wrapper.core, CoreType::Snes(emu) if emu.cart.sram[321] == 0xc3));
+        assert!(matches!(&wrapper.core, CoreType::Snes(emu) if emu.board.cart.sram[321] == 0xc3));
     }
 }

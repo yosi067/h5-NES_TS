@@ -1,193 +1,277 @@
 // ============================================================
-// SNES DMA & HDMA 引擎
+// 超任的資料傳輸：DMA 和 HDMA
 // ============================================================
-// 8 個 DMA/HDMA 通道
-// DMA: 通用資料搬移 (VBlank 期間大量傳輸)
-// HDMA: 每條掃描線自動更新暫存器 (色彩漸變、捲軸特效)
+// 八個通道都能用在兩種地方：
+//   DMA：遊戲寫 $420B 就馬上整批搬完，搬的時候主處理器停著等。
+//   HDMA：每條掃描線畫完時自動搬幾個位元組進暫存器，漸層、波浪、半透明的光束都靠它。
+// 一個通道的 $43x5/$43x6 在 DMA 是「還剩幾個位元組」，在 HDMA 是「資料放在哪裡」，同一個暫存器。
 // ============================================================
 
-/// DMA 傳輸方向
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum DmaDirection {
-    AtoB,  // CPU → PPU (A-bus → B-bus)
-    BtoA,  // PPU → CPU (B-bus → A-bus)
-}
+use serde::{Deserialize, Serialize};
 
-/// DMA 通道
-#[derive(Clone)]
+use super::board::Board;
+
+/// 每次傳輸要先等處理器和傳輸的時脈對齊，實際是 12～24 個主時脈；Snes9x 取 18，所有遊戲都以它測過。
+const SYNC: i32 = 18;
+/// 每個位元組、每個通道的開頭都是 8 個主時脈，和存取的記憶體快慢無關
+const BYTE: i32 = 8;
+
+/// 各種傳輸模式輪流寫進哪幾個暫存器（相對於 $43x1），以及 HDMA 每條線搬幾個位元組
+const OFFSETS: [[u8; 4]; 8] = [[0, 0, 0, 0], [0, 1, 0, 1], [0, 0, 0, 0], [0, 0, 1, 1], [0, 1, 2, 3], [0, 1, 0, 1], [0, 0, 0, 0], [0, 0, 1, 1]];
+const LENGTHS: [usize; 8] = [1, 2, 2, 4, 4, 4, 2, 4];
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct DmaChannel {
-    // === 暫存器 ($43x0-$43xA) ===
-    /// $43x0 - DMA 控制
+    /// $43x0：方向、間接、位址怎麼動、模式
     pub control: u8,
-    /// $43x1 - B-Bus 位址 ($21xx)
+    /// $43x1：畫面、聲音那一側的暫存器
     pub b_addr: u8,
-    /// $43x2-$43x4 - A-Bus 位址 (24-bit)
+    /// $43x2–$43x4：記憶體那一側
     pub a_addr: u16,
     pub a_bank: u8,
-    /// $43x5-$43x6 - 傳輸位元組數 / HDMA 間接位址
+    /// $43x5/$43x6：DMA 還剩幾個位元組（0 是 65536），或 HDMA 間接模式的資料位址
     pub count: u16,
-    /// $43x7 - HDMA 間接 Bank
     pub hdma_bank: u8,
-    /// $43x8-$43x9 - HDMA 表格位址
+    /// $43x8/$43x9：HDMA 的表格讀到哪裡
     pub hdma_addr: u16,
-    /// $43xA - HDMA 行計數器
+    /// $43xA：低 7 位元是還有幾條線，最高位元是「每條線都搬」
     pub hdma_line_counter: u8,
-
-    // === HDMA 內部狀態 ===
-    /// HDMA indirect data pointer (separate from count/$43x5-$43x6)
-    pub indirect_addr: u16,
+    /// $43xB：沒有作用，但寫什麼就讀到什麼
+    pub spare: u8,
+    /// 這條線結束時要不要搬
     pub hdma_do_transfer: bool,
-    pub hdma_completed: bool,
 }
 
 impl DmaChannel {
     pub fn new() -> Self {
         DmaChannel {
-            control: 0xFF,
-            b_addr: 0xFF,
-            a_addr: 0xFFFF,
-            a_bank: 0xFF,
-            count: 0xFFFF,
-            hdma_bank: 0xFF,
-            hdma_addr: 0,
-            hdma_line_counter: 0,
-            indirect_addr: 0,
-            hdma_do_transfer: false,
-            hdma_completed: false,
+            control: 0xFF, b_addr: 0xFF, a_addr: 0xFFFF, a_bank: 0xFF, count: 0xFFFF, hdma_bank: 0xFF,
+            hdma_addr: 0xFFFF, hdma_line_counter: 0xFF, spare: 0xFF, hdma_do_transfer: false,
         }
     }
 
-    /// 傳輸方向
-    pub fn direction(&self) -> DmaDirection {
-        if self.control & 0x80 != 0 { DmaDirection::BtoA } else { DmaDirection::AtoB }
-    }
-
-    /// 傳輸模式 (0-7)
-    pub fn transfer_mode(&self) -> u8 {
-        self.control & 0x07
-    }
-
-    /// A-Bus 位址調整模式
-    pub fn a_adjust(&self) -> i16 {
-        match (self.control >> 3) & 0x03 {
-            0 => 1,   // 遞增
-            1 => 0,   // 固定
-            2 => -1,  // 遞減
-            3 => 0,   // 固定
-            _ => 0,
-        }
-    }
-
-    /// HDMA 間接模式
-    pub fn hdma_indirect(&self) -> bool {
-        self.control & 0x40 != 0
-    }
+    fn indirect(&self) -> bool { self.control & 0x40 != 0 }
+    /// 從暫存器搬到記憶體（平常是反過來）
+    fn backwards(&self) -> bool { self.control & 0x80 != 0 }
+    fn mode(&self) -> usize { self.control as usize & 7 }
 }
 
-/// DMA 控制器（8 通道）
+#[derive(Clone, Serialize, Deserialize)]
 pub struct DmaController {
     pub channels: [DmaChannel; 8],
-    /// $420B - DMA 啟用
-    pub dma_enable: u8,
-    /// $420C - HDMA 啟用
+    /// $420C：遊戲開了哪些 HDMA
     pub hdma_enable: u8,
-    /// Debug: ch0 write log
-    pub ch0_write_log: String,
+    /// 這一格畫面裡還在動的 HDMA，以及表格已經讀完的
+    pub hdma_active: u8,
+    pub hdma_ended: u8,
+    /// DMA 正在搬
+    busy: bool,
+    /// DMA 搬到一半插進來的 HDMA 用了哪些通道
+    interrupted: u8,
 }
 
 impl DmaController {
     pub fn new() -> Self {
-        DmaController {
-            channels: [
-                DmaChannel::new(), DmaChannel::new(), DmaChannel::new(), DmaChannel::new(),
-                DmaChannel::new(), DmaChannel::new(), DmaChannel::new(), DmaChannel::new(),
-            ],
-            dma_enable: 0,
-            hdma_enable: 0,
-            ch0_write_log: String::new(),
-        }
+        DmaController { channels: [DmaChannel::new(); 8], hdma_enable: 0, hdma_active: 0, hdma_ended: 0, busy: false, interrupted: 0 }
     }
 
-    pub fn reset(&mut self) {
-        for ch in &mut self.channels {
-            *ch = DmaChannel::new();
-        }
-        self.dma_enable = 0;
-        self.hdma_enable = 0;
-        self.ch0_write_log.clear();
-    }
-
-    /// 寫入 DMA 暫存器
     pub fn write_register(&mut self, addr: u16, val: u8) {
-        let ch = ((addr >> 4) & 0x07) as usize;
-        let reg = addr & 0x0F;
-
-        match reg {
-            0x00 => self.channels[ch].control = val,
-            0x01 => self.channels[ch].b_addr = val,
-            0x02 => self.channels[ch].a_addr = (self.channels[ch].a_addr & 0xFF00) | val as u16,
-            0x03 => self.channels[ch].a_addr = (self.channels[ch].a_addr & 0x00FF) | ((val as u16) << 8),
-            0x04 => self.channels[ch].a_bank = val,
-            0x05 => self.channels[ch].count = (self.channels[ch].count & 0xFF00) | val as u16,
-            0x06 => self.channels[ch].count = (self.channels[ch].count & 0x00FF) | ((val as u16) << 8),
-            0x07 => self.channels[ch].hdma_bank = val,
-            0x08 => self.channels[ch].hdma_addr = (self.channels[ch].hdma_addr & 0xFF00) | val as u16,
-            0x09 => self.channels[ch].hdma_addr = (self.channels[ch].hdma_addr & 0x00FF) | ((val as u16) << 8),
-            0x0A => self.channels[ch].hdma_line_counter = val,
+        let c = &mut self.channels[(addr >> 4 & 7) as usize];
+        let low = |old: u16| old & 0xFF00 | val as u16;
+        let high = |old: u16| old & 0x00FF | (val as u16) << 8;
+        match addr & 15 {
+            0x0 => c.control = val,
+            0x1 => c.b_addr = val,
+            0x2 => c.a_addr = low(c.a_addr),
+            0x3 => c.a_addr = high(c.a_addr),
+            0x4 => c.a_bank = val,
+            0x5 => c.count = low(c.count),
+            0x6 => c.count = high(c.count),
+            0x7 => c.hdma_bank = val,
+            0x8 => c.hdma_addr = low(c.hdma_addr),
+            0x9 => c.hdma_addr = high(c.hdma_addr),
+            0xA => c.hdma_line_counter = val,
+            0xB | 0xF => c.spare = val,
             _ => {}
         }
     }
 
-    /// 讀取 DMA 暫存器
-    pub fn read_register(&self, addr: u16) -> u8 {
-        let ch = ((addr >> 4) & 0x07) as usize;
-        let reg = addr & 0x0F;
-
-        match reg {
-            0x00 => self.channels[ch].control,
-            0x01 => self.channels[ch].b_addr,
-            0x02 => self.channels[ch].a_addr as u8,
-            0x03 => (self.channels[ch].a_addr >> 8) as u8,
-            0x04 => self.channels[ch].a_bank,
-            0x05 => self.channels[ch].count as u8,
-            0x06 => (self.channels[ch].count >> 8) as u8,
-            0x07 => self.channels[ch].hdma_bank,
-            0x08 => self.channels[ch].hdma_addr as u8,
-            0x09 => (self.channels[ch].hdma_addr >> 8) as u8,
-            0x0A => self.channels[ch].hdma_line_counter,
-            _ => 0,
+    pub fn read_register(&self, addr: u16, open_bus: u8) -> u8 {
+        let c = &self.channels[(addr >> 4 & 7) as usize];
+        match addr & 15 {
+            0x0 => c.control,
+            0x1 => c.b_addr,
+            0x2 => c.a_addr as u8,
+            0x3 => (c.a_addr >> 8) as u8,
+            0x4 => c.a_bank,
+            0x5 => c.count as u8,
+            0x6 => (c.count >> 8) as u8,
+            0x7 => c.hdma_bank,
+            0x8 => c.hdma_addr as u8,
+            0x9 => (c.hdma_addr >> 8) as u8,
+            0xA => c.hdma_line_counter,
+            0xB | 0xF => c.spare,
+            _ => open_bus,
         }
     }
 
-    /// HDMA 初始化（VBlank 開始時呼叫）
-    /// Only resets the address pointer and marks as not completed.
-    /// The emulator must then call hdma_init_read() to read the first table entries.
-    pub fn hdma_init(&mut self) {
-        // Initialize ALL 8 channels at frame start, not just currently enabled ones.
-        // This ensures channels that get enabled mid-frame (via $420C) start from
-        // the correct table address, preventing out-of-sync duplicate channels.
-        // (e.g. SoM uses ch0-3 and ch4-7 as duplicate HDMA sets enabled at different times)
+    /// 寫 $420C。畫到一半才打開的通道從下一條線開始動，已經讀完表格的要等下一格。
+    pub fn enable_hdma(&mut self, channels: u8) {
+        self.hdma_enable = channels;
+        self.hdma_active = channels & !self.hdma_ended;
+    }
+}
+
+impl Board {
+    /// 遊戲寫了 $420B
+    pub(super) fn run_dma(&mut self, channels: u8) {
+        if channels == 0 {
+            return;
+        }
+        self.time.clock += SYNC;
         for i in 0..8 {
-            let ch = &mut self.channels[i];
-            ch.hdma_addr = ch.a_addr;
-            ch.hdma_line_counter = 0;
-            ch.hdma_do_transfer = false;
-            ch.hdma_completed = if self.hdma_enable & (1 << i) != 0 { false } else { true };
+            if channels >> i & 1 != 0 {
+                self.transfer(i);
+            }
         }
     }
 
-    /// 取得 B-Bus 偏移（根據傳輸模式）
-    pub fn get_b_offsets(mode: u8) -> &'static [u8] {
-        match mode {
-            0 => &[0],           // 1 byte:  p
-            1 => &[0, 1],       // 2 bytes: p, p+1
-            2 => &[0, 0],       // 2 bytes: p, p
-            3 => &[0, 0, 1, 1], // 4 bytes: p, p, p+1, p+1
-            4 => &[0, 1, 2, 3], // 4 bytes: p, p+1, p+2, p+3
-            5 => &[0, 1, 0, 1], // 4 bytes: p, p+1, p, p+1
-            6 => &[0, 0],       // 2 bytes: p, p (same as 2)
-            7 => &[0, 0, 1, 1], // 4 bytes: p, p, p+1, p+1 (same as 3)
-            _ => &[0],
+    fn transfer(&mut self, i: usize) {
+        self.dma.busy = true;
+        self.time.clock += BYTE;
+        let c = self.dma.channels[i];
+        let step = match c.control >> 3 & 3 {
+            0 => 1,
+            2 => 0xFFFF,
+            _ => 0u16,
+        };
+        let offsets = OFFSETS[c.mode()];
+        let bank = (c.a_bank as u32) << 16;
+        let mut n = 0;
+        loop {
+            let from = bank | self.dma.channels[i].a_addr as u32;
+            self.copy(from, c.b_addr.wrapping_add(offsets[n & 3]), c.backwards());
+            n += 1;
+            let now = &mut self.dma.channels[i];
+            now.a_addr = now.a_addr.wrapping_add(step);
+            now.count = now.count.wrapping_sub(1);
+            let finished = now.count == 0;
+            self.tick(BYTE);
+            // 每條線結束時的 HDMA 剛好用到同一個通道：這次 DMA 就到此為止
+            if std::mem::take(&mut self.dma.interrupted) >> i & 1 != 0 {
+                self.dma.busy = false;
+                return;
+            }
+            if finished {
+                break;
+            }
+        }
+        self.dma.busy = false;
+        self.delay_nmi_after_dma();
+    }
+
+    /// 搬一個位元組。兩邊都是主記憶體的話晶片做不到，什麼都不會發生，只是時間照算。
+    #[inline(always)]
+    fn copy(&mut self, a: u32, b: u8, backwards: bool) {
+        let clash = b == 0x80 && Self::is_wram(a);
+        if backwards {
+            let value = if clash { self.open_bus } else { self.read_b(b) };
+            self.write_a(a, value);
+        } else {
+            let value = self.read_a(a);
+            if !clash {
+                self.write_b(b, value);
+            }
+        }
+    }
+
+    /// 一格畫面開始（V=0）：每個通道從表格開頭讀起
+    pub(super) fn start_hdma(&mut self) {
+        self.dma.hdma_active = self.dma.hdma_enable;
+        self.dma.hdma_ended = 0;
+        if self.dma.hdma_active != 0 {
+            self.time.clock += SYNC;
+        }
+        for i in 0..8 {
+            let on = self.dma.hdma_active >> i & 1 != 0;
+            self.dma.channels[i].hdma_do_transfer = on;
+            if on {
+                self.dma.channels[i].hdma_addr = self.dma.channels[i].a_addr;
+                self.next_entry(i);
+            }
+        }
+        self.dma.interrupted = if self.dma.busy { self.dma.hdma_active } else { 0 };
+    }
+
+    /// 一條線畫完：先把每個通道的資料都搬完，再各自數線
+    pub(super) fn run_hdma(&mut self) {
+        let active = self.dma.hdma_active;
+        self.dma.interrupted = if self.dma.busy { active } else { 0 };
+        self.time.clock += SYNC;
+        for i in 0..8 {
+            let c = self.dma.channels[i];
+            if active >> i & 1 == 0 || !c.hdma_do_transfer {
+                continue;
+            }
+            let (bank, start) = if c.indirect() { (c.hdma_bank, c.count) } else { (c.a_bank, c.hdma_addr) };
+            let length = LENGTHS[c.mode()];
+            for (n, offset) in OFFSETS[c.mode()][..length].iter().enumerate() {
+                let at = (bank as u32) << 16 | start.wrapping_add(n as u16) as u32;
+                self.copy(at, c.b_addr.wrapping_add(*offset), c.backwards());
+                self.time.clock += BYTE;
+            }
+            let c = &mut self.dma.channels[i];
+            if c.indirect() { c.count = start.wrapping_add(length as u16) } else { c.hdma_addr = start.wrapping_add(length as u16) }
+        }
+        for i in 0..8 {
+            if active >> i & 1 == 0 {
+                continue;
+            }
+            let c = &mut self.dma.channels[i];
+            c.hdma_line_counter = c.hdma_line_counter.wrapping_sub(1);
+            c.hdma_do_transfer = c.hdma_line_counter & 0x80 != 0;
+            if c.hdma_line_counter & 0x7F == 0 {
+                c.hdma_do_transfer = true;
+                self.next_entry(i);
+            } else {
+                // 還沒輪到下一筆，晶片還是會讀一次
+                self.peek_table(i);
+            }
+        }
+    }
+
+    /// HDMA 表格現在這個位元組。它會留在資料線上，遊戲剛好在這時候讀暫存器的話看得到。
+    fn peek_table(&mut self, i: usize) -> u8 {
+        let c = &self.dma.channels[i];
+        self.open_bus = self.read_a((c.a_bank as u32) << 16 | c.hdma_addr as u32);
+        self.time.clock += BYTE;
+        self.open_bus
+    }
+
+    fn read_table(&mut self, i: usize) -> u8 {
+        let value = self.peek_table(i);
+        let c = &mut self.dma.channels[i];
+        c.hdma_addr = c.hdma_addr.wrapping_add(1);
+        value
+    }
+
+    /// 讀表格的下一筆：幾條線，間接模式再加上資料的位址。讀到 0 這個通道就結束。
+    fn next_entry(&mut self, i: usize) {
+        let lines = self.read_table(i);
+        self.dma.channels[i].hdma_line_counter = lines;
+        if self.dma.channels[i].indirect() {
+            // 最後一個還在動的通道結束時，晶片少讀一個位元組
+            let last = lines == 0 && self.dma.hdma_active as u32 >> (i + 1) == 0;
+            for _ in 0..if last { 1 } else { 2 } {
+                let value = self.read_table(i) as u16;
+                let c = &mut self.dma.channels[i];
+                c.count = c.count >> 8 | value << 8;
+            }
+        }
+        if lines == 0 {
+            self.dma.channels[i].hdma_do_transfer = false;
+            self.dma.hdma_active &= !(1 << i);
+            self.dma.hdma_ended |= 1 << i;
         }
     }
 }

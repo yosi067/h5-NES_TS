@@ -30,12 +30,14 @@ export function createSnesFrameDiagnostics(coreType: string): SnesFrameDiagnosti
   let lastBlackLogFrame = 0;
   let wasBlackScreen = false;
 
-  const readFrameBuffer = (): { fb: Uint8Array; len: number } | null => {
+  /** at 換算的是平常 256×224 的位置；畫面變細時大小不同。 */
+  const readFrameBuffer = (): { fb: Uint8Array; len: number; at: (x: number, y: number) => number } | null => {
     if (!runtime.nes) return null;
     const memory = runtime.nes.getWasmMemory() as WebAssembly.Memory;
     const ptr = runtime.nes.getFrameBufferPtr();
     const len = runtime.nes.getFrameBufferLen();
-    return { fb: new Uint8Array(memory.buffer, ptr, len), len };
+    const width = runtime.nes.getScreenWidth(), height = runtime.nes.getScreenHeight();
+    return { fb: new Uint8Array(memory.buffer, ptr, len), len, at: (x, y) => (y * height / 224 * width + x * width / 256) * 4 };
   };
 
   const logBootState = (): void => {
@@ -52,7 +54,7 @@ export function createSnesFrameDiagnostics(coreType: string): SnesFrameDiagnosti
     try {
       const buffer = readFrameBuffer();
       if (!buffer) return;
-      const { fb, len } = buffer;
+      const { fb, len, at } = buffer;
       // 採樣畫面中央 10 行 x 32 列
       let nonBlackPixels = 0;
       const totalSamples = 10 * 32;
@@ -60,7 +62,7 @@ export function createSnesFrameDiagnostics(coreType: string): SnesFrameDiagnosti
         const y = 60 + row * 10;
         for (let col = 0; col < 32; col++) {
           const x = 16 + col * 7;
-          const i = (y * 256 + x) * 4;
+          const i = at(x, y);
           if (i + 3 < len && (fb[i] > 2 || fb[i + 1] > 2 || fb[i + 2] > 2)) nonBlackPixels++;
         }
       }
@@ -100,13 +102,13 @@ export function createSnesFrameDiagnostics(coreType: string): SnesFrameDiagnosti
     try {
       const buffer = readFrameBuffer();
       if (!buffer) return;
-      const { fb, len } = buffer;
+      const { fb, len, at } = buffer;
       let rSum = 0, gSum = 0, bSum = 0, samples = 0;
       for (let row = 0; row < 8; row++) {
         const y = 30 + row * 25;
         for (let col = 0; col < 16; col++) {
           const x = 16 + col * 14;
-          const i = (y * 256 + x) * 4;
+          const i = at(x, y);
           if (i + 3 < len) {
             rSum += fb[i]; gSum += fb[i + 1]; bSum += fb[i + 2];
             samples++;
