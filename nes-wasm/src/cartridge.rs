@@ -58,6 +58,9 @@ pub struct Cartridge {
     /// 背景畫面用哪一頁是由圖案 bank 的最高位決定，不是 MMC3 的 $A000（TxSROM 卡帶，編號 118）。
     /// 有的檔案把這種卡帶標成 4；標頭會寫進存檔、不能改，所以另外記在這裡。
     pub chr_selects_screen: bool,
+    /// 寫到程式區（$8000 以上）就換圖案，看最高位元（聖謙 SA-0036，編號 149）。
+    /// 台灣 16 張麻將的檔案標成 113，理由同上，另外記在這裡。
+    pub prg_write_selects_chr: bool,
     prg_overlay_values: Vec<u8>,
     prg_overlay_mask: Vec<bool>,
 }
@@ -92,6 +95,7 @@ impl Cartridge {
             mapper: Box::new(Mapper0::new(1, 1)),
             loaded: false,
             chr_selects_screen: false,
+            prg_write_selects_chr: false,
             prg_overlay_values: Vec::new(),
             prg_overlay_mask: Vec::new(),
         }
@@ -201,6 +205,7 @@ impl Cartridge {
         }
 
         self.chr_selects_screen = false;
+        self.prg_write_selects_chr = false;
         self.loaded = true;
 
         true
@@ -297,6 +302,13 @@ impl Cartridge {
                 self.prg_ram[index] = data;
             }
         }
+
+        // 這種卡帶的程式晶片同時也在輸出，兩個值碰在一起，都是 1 才算 1
+        let (addr, data) = if self.prg_write_selects_chr && addr >= 0x8000 {
+            (0x4100, (data & self.cpu_read(addr)) >> 7)
+        } else {
+            (addr, data)
+        };
 
         // 通知 Mapper（可能觸發 bank 切換等）
         if let Some(result) = self.mapper.cpu_write(addr, data) {
@@ -428,6 +440,31 @@ mod tests {
         cartridge.clear_prg_overlays();
         assert_eq!(cartridge.cpu_read(0x8000), 0x11);
     }
+
+    #[test]
+    fn writing_to_the_program_can_choose_the_pictures() {
+        let mut rom = ines_rom(113);
+        (rom[4], rom[5]) = (2, 2);
+        rom.resize(16 + 32 * 1024 + 16 * 1024, 0);
+        rom[16..18].copy_from_slice(&[0x57, 0xA8]);
+        rom[16 + 32 * 1024 + 8 * 1024] = 0x99; // 第二組圖案的第一個位元組
+        let mut cartridge = Cartridge::new();
+        assert!(cartridge.load_rom(&rom));
+
+        // 編號 113 的卡帶：寫到程式區沒有作用
+        cartridge.cpu_write(0x8001, 0xA8);
+        assert_eq!(cartridge.ppu_read(0), 0);
+
+        cartridge.prg_write_selects_chr = true;
+        cartridge.cpu_write(0x8001, 0xA8);
+        assert_eq!(cartridge.ppu_read(0), 0x99);
+        assert_eq!(cartridge.header.mirror_mode, MirrorMode::Horizontal);
+        cartridge.cpu_write(0x8000, 0x57);
+        assert_eq!(cartridge.ppu_read(0), 0);
+        cartridge.cpu_write(0x8000, 0xFF); // 那個位置的程式最高位元是 0，寫 1 也沒用
+        assert_eq!(cartridge.ppu_read(0), 0);
+    }
+
     #[test]
     fn chr_bank_can_choose_the_screen_page() {
         let mut rom = ines_rom(4);
