@@ -1,7 +1,6 @@
 /**
  * 遊戲選單裡的「和朋友一起」。手機的 ☰ 和電腦的抽屜各有一份，位置是 tools-panel.ts 留好的。
  */
-import { runtime } from '../app/runtime';
 import { type Actions, closeMenus, cloudText, type Parts } from './actions';
 import { emojiButtons } from './hud';
 import { canPlay, canWatch, currentGame } from './play';
@@ -54,7 +53,7 @@ function content(parts: Parts, actions: Actions): HTMLElement[] {
     if (room.members.some(({ slot, role }) => slot !== room.slot && role !== 'pad')) nodes.push(emojiButtons((emoji) => { closeMenus(); party.react(emoji); }));
   }
   if (!room || hosting) {
-    if (canWatch(game.system)) nodes.push(button(room ? '👥 再找朋友來' : canPlay(game.system) ? '👥 找朋友一起玩' : '👀 讓朋友看我玩', () => actions.invite(), 'tools-share'));
+    nodes.push(canWatch(game) ? button(room ? '👥 再找朋友來' : canPlay(game) ? '👥 找朋友一起玩' : '👀 讓朋友看我玩', () => actions.invite(), 'tools-share') : line('這款還不能連線一起玩'));
     group.append(button('📱 手機當手把', () => actions.usePhone()), button('🔗 分享遊戲', () => actions.share()));
     if (help.canAsk) group.append(button('🆘 幫我過這關', () => actions.askHelp()));
     group.append(button('☁️ 以前的進度', () => actions.showHistory()));
@@ -66,7 +65,7 @@ function content(parts: Parts, actions: Actions): HTMLElement[] {
 
 export function renderPanels(parts: Parts, actions: Actions): void {
   const { party, help, cloud } = parts, { room } = party;
-  const state = JSON.stringify([runtime.gameSessionActive && runtime.currentCatalogFile, help.canAsk, help.helping?.id, room && [room.code, room.role, room.game.file, room.members], party.path, cloudText(cloud)]);
+  const state = JSON.stringify([currentGame(), help.canAsk, help.helping?.id, room && [room.code, room.role, room.game.file, room.members], party.path, cloudText(cloud)]);
   for (const box of document.querySelectorAll<HTMLElement>('.online-panel')) {
     if (box.dataset.state === state) continue;
     box.dataset.state = state;

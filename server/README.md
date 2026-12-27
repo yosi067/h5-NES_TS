@@ -9,6 +9,8 @@
 | 手機當手把、存檔上雲端 | 全部 |
 | 幫我過這關 | N64 以外 |
 
+少數 FC、超任遊戲跑的是備用核心或有中文字幕，不能連線，遊戲選單裡會寫。
+
 ## 平常會用到的
 
 ```bash
@@ -21,7 +23,7 @@ server/deploy/emu.sh update         # 更新到現在的 commit
 server/deploy/emu.sh back           # 退回上一版
 ```
 
-- **換遊戲**：改 [games.json](games.json)（檔名要和 `roms/` 裡一樣），commit 後 `update`。
+- **換遊戲**：[遊戲清單](../public/roms.json)上的都會放；有問題、先不放的寫在 [skip-games.json](skip-games.json)，附上原因。改完 commit 再 `update`。
 - **更新前**：先跑 `npm run build:online && npm run test:online`，會用真的瀏覽器兩個人連線玩一遍。
 - 更新時大約斷線兩三秒，正在一起玩的人會自己接回來。
 

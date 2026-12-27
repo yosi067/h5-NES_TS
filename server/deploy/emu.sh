@@ -71,7 +71,7 @@ update() {
   mkdir -p "$TMP/app" "$TMP/games"
   cp -R server/src server/pages server/package.json server/package-lock.json "$TMP/app/"
   ( cd "$TMP/app"; npm ci --silent --omit=dev --ignore-scripts --no-audit --no-fund )
-  node -e 'for (const file of JSON.parse(fs.readFileSync("server/games.json", "utf8"))) fs.cpSync(`roms/${file}`, `${process.argv[1]}/${file}`, { mode: fs.constants.COPYFILE_FICLONE })' "$TMP/games"
+  node -e 'for (const { file } of JSON.parse(fs.readFileSync("dist-online/roms.json", "utf8")).roms) fs.cpSync(`roms/${file}`, `${process.argv[1]}/${file}`, { mode: fs.constants.COPYFILE_FICLONE })' "$TMP/games"
 
   echo "● 送到主機，比對"
   # 先照現在這一版放一份（硬連結，不佔空間），只補上不一樣的。
@@ -92,7 +92,7 @@ outside() {
   local url="https://$HOST" want game code; want="ok $(cat dist-online/build.txt)"
   echo "● 從外面看"
   if [ "$(curl -s -m 15 "$url/api/health")" != "$want" ]; then echo "外面還看不到這一版（DNS 或入口還沒設好？）"; return; fi
-  game=$(node -p 'encodeURIComponent(JSON.parse(fs.readFileSync("server/games.json", "utf8"))[0])')
+  game=$(node -p 'encodeURIComponent(JSON.parse(fs.readFileSync("dist-online/roms.json", "utf8")).roms[0].file)')
   for path in "" roms.json "roms/$game"; do
     code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' "$url/$path")
     if [ "$code" != 401 ]; then echo "沒登入也拿得到 /${path}（${code}），先關站檢查：server/deploy/emu.sh stop"; exit 1; fi

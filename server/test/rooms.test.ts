@@ -3,7 +3,7 @@ import { after, before, describe, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { type Kit, type Line, start } from './kit.ts';
 
-const GAME = { file: '雪人+兄弟.zip', title: '雪人兄弟', system: 'nes' };
+const GAME = { file: '雪人+兄弟.zip', title: '雪人兄弟', system: 'nes', alone: false };
 let kit: Kit, count = 0;
 before(async () => { kit = await start(300); });
 after(() => kit.stop());
@@ -136,10 +136,10 @@ describe('房間', () => {
     await assert.rejects(other.line.next('room', 200));
   });
 
-  test('房主玩不能連線的那幾款：房間停在上一款，但是朋友看得到他在玩什麼', async () => {
+  test('房主玩不能連線的遊戲：房間停在上一款，但是朋友看得到他在玩什麼、知道不能連線', async () => {
     const { host, guest } = await room();
-    host.line.send({ t: 'playing', game: { ...GAME, title: '一個人玩的' }, alone: true });
-    await guest.line.next((message) => message.t === 'friends' && message.friends.some((friend: any) => friend.name === host.name && friend.game.title === '一個人玩的'));
+    host.line.send({ t: 'playing', game: { ...GAME, title: '一個人玩的', alone: true } });
+    await guest.line.next((message) => message.t === 'friends' && message.friends.some((friend: any) => friend.name === host.name && friend.game.title === '一個人玩的' && friend.game.alone));
     host.line.send({ t: 'playing', game: { ...GAME, title: '下一款' } });
     assert.equal((await guest.line.next('members')).game.title, '下一款');
   });

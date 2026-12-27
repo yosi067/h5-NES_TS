@@ -16,7 +16,11 @@ import { unzip, zip } from './zip';
 
 export type Role = 'host' | 'play' | 'watch' | 'pad';
 export interface Member { slot: number; role: Role; name: string; here: boolean }
-export interface GameInfo { file: string; title: string; system: string }
+export interface GameInfo {
+  file: string; title: string; system: string;
+  /** 這款不能連線（machine.ts）。 */
+  alone: boolean;
+}
 export interface Friend { id: number; name: string; game: GameInfo | null; room: string | null; open: boolean }
 export interface Me { id: number; name: string; admin: boolean }
 export interface Room { code: string; key: string; slot: number; role: Role; game: GameInfo; members: Member[]; pad: string }
@@ -310,7 +314,7 @@ export class Party {
   // ---- 遊戲開始、結束 ----
 
   private announce(): void {
-    this.link.send({ t: 'playing', game: this.stage.game(), alone: this.stage.machine() === null });
+    this.link.send({ t: 'playing', game: this.stage.game() });
   }
 
   /** 一局開始跑了。 */

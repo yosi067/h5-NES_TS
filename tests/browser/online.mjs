@@ -230,6 +230,15 @@ const CHECKS = {
     await shot(friend, 'others-gb');
     await openMenu(friend); await press(friend, '離開房間'); await friend.evaluate(() => window.showRomSelector());
     await openMenu(host); await press(host, '離開房間'); await host.evaluate(() => window.showRomSelector());
+    // 同樣是 FC，跑備用核心的就不能連線：選單要說清楚，朋友點了也不會白跑一趟。
+    await play(host, 'nes', '勇者鬥惡龍4.zip'); await openMenu(host);
+    const spare = await labels(host);
+    if (spare.some((text) => /找朋友一起玩|看我玩/.test(text)) || !await host.locator('.online-panel p:visible', { hasText: '這款還不能連線' }).count()) problems.push(`備用核心的選單不對：${spare}`);
+    await shot(host, 'others-spare');
+    if (!await waitUntil(async () => (await party(friend)).friends.some(({ name, game }) => name === '小明' && game?.alone), 5000)) problems.push('朋友不知道這款不能連線');
+    await friend.locator('.online-chip', { hasText: '小明' }).click(); await shot(friend, 'others-spare-friend');
+    if (!await friend.locator('.online-card', { hasText: '這款還不能連線' }).count()) problems.push(`朋友看到的卡片不對：${await friend.locator('.online-card').allTextContents()}`);
+    await press(friend, '關閉'); await host.evaluate(() => window.showRomSelector());
     // MD：不能連線，但是可以求救。
     await play(host, 'genesis', 'Golden Axe III (Japan).zip'); await pause(2500); await openMenu(host);
     const genesis = await labels(host);

@@ -53,7 +53,7 @@ export class Actions {
   async invite(): Promise<void> {
     const { party } = this.parts;
     if (!await party.open()) return;
-    const { code, game } = party.room!, link = here(`?room=${code}`), two = canPlay(game.system);
+    const { code, game } = party.room!, link = here(`?room=${code}`), two = canPlay(game);
     closeMenus();
     openCard({
       kicker: two ? '找朋友一起玩' : '讓朋友看你玩',
@@ -73,12 +73,12 @@ export class Actions {
     if (!room) { showToast('這個房間已經關了', true); return; }
     const { name, game, open } = room;
     if (name && name === this.parts.party.me?.name) return;
-    const play = open && canPlay(game.system);
+    const play = open && canPlay(game);
     openCard({
       kicker: `${name} 找你${play ? '玩' : '看'}`,
       title: game.title,
       cover: { file: game.file },
-      actions: [...this.joinActions(code, play, canWatch(game.system)), { label: '先逛逛大廳', run: (card) => card.close() }],
+      actions: [...this.joinActions(code, play, canWatch(game)), { label: '先逛逛大廳', run: (card) => card.close() }],
     });
   }
 
@@ -96,8 +96,8 @@ export class Actions {
     if (!friend) return;
     const { name, game, room } = friend;
     if (!game) { showToast(`${name} 還沒開始玩`); return; }
-    const watch = canWatch(game.system), play = canPlay(game.system);
-    if (!watch) { openCard({ kicker: `${name} 正在玩`, title: game.title, about: '這台主機的遊戲還不能連線', cover: { file: game.file }, actions: [close] }); return; }
+    const play = canPlay(game);
+    if (!canWatch(game)) { openCard({ kicker: `${name} 正在玩`, title: game.title, about: '這款還不能連線', cover: { file: game.file }, actions: [close] }); return; }
     const knock = (want: 'play' | 'watch'): CardAction['run'] => async (card) => {
       card.close();
       showWaiting(`已經問 ${name} 了…`);

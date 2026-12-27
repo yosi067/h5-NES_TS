@@ -9,7 +9,8 @@ import type { WebSocket } from 'ws';
 import type { User } from './accounts.ts';
 import { newCode } from './db.ts';
 
-export interface Game { file: string; title: string; system: string }
+/** alone：這款不能連線。 */
+export interface Game { file: string; title: string; system: string; alone: boolean }
 type Role = 'host' | 'play' | 'watch' | 'pad';
 
 interface Member { slot: number; key: string; role: Role; user: number | null; name: string; client: Client | null; timer: NodeJS.Timeout | null }
@@ -92,8 +93,8 @@ export class Rooms {
       case 'echo': send(client, { t: 'echo', at: message.at }); return;
       case 'playing': {
         client.playing = this.game(message.game);
-        // 房主換了一款，房間跟著換。不能連線的那幾款（alone）不換，朋友在原地等他玩下一款。
-        if (room && member?.role === 'host' && client.playing && message.alone !== true) { room.game = client.playing; this.tell(room); }
+        // 房主換了一款，房間跟著換。不能連線的不換，朋友在原地等他玩下一款。
+        if (room && member?.role === 'host' && client.playing && !client.playing.alone) { room.game = client.playing; this.tell(room); }
         this.announce();
         return;
       }
@@ -165,8 +166,8 @@ export class Rooms {
   }
 
   private game(value: unknown): Game | null {
-    const { file, title, system } = (value ?? {}) as Record<string, unknown>;
-    const game = { file: text(file, 200), title: text(title, 100), system: text(system, 12) };
+    const { file, title, system, alone } = (value ?? {}) as Record<string, unknown>;
+    const game = { file: text(file, 200), title: text(title, 100), system: text(system, 12), alone: alone === true };
     return game.file && this.hasGame(game.file) ? game : null;
   }
 

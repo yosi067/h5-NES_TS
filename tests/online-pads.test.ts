@@ -40,7 +40,7 @@ describe('手把分給誰', () => {
   const seats = (...slots: number[]): void => { party.room.members = [{ slot: 0, role: 'host' }, ...slots.map((slot) => ({ slot, role: 'pad' }))]; pads.sync(); };
   beforeEach(() => {
     pressed.clear(); sent = []; online.gate = null;
-    game = { file: 'a.nes', title: '第一款', system: 'nes' };
+    game = { file: 'a.nes', title: '第一款', system: 'nes', alone: false };
     party = { hosting: true, path: null, room: { game, members: [] } };
     pads = new Pads({ send: (message: any) => { sent.push(message); return true; } } as any, party, () => game);
   });
@@ -74,7 +74,7 @@ describe('手把分給誰', () => {
 
   it('換了一款：照著正在玩的變，就算房間還停在能連線的上一款；回大廳時先不變', () => {
     seats(1);
-    game = { file: 'b.z64', title: '第二款', system: 'n64' }; pads.sync();
+    game = { file: 'b.z64', title: '第二款', system: 'n64', alone: true }; pads.sync();
     expect(sent.at(-1)!.data.pad).toMatchObject({ system: 'n64', title: '第二款' });
     pads.press(1, 1 << START, 1);
     expect([...pressed]).toEqual(['1P start']);

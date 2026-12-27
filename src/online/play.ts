@@ -5,18 +5,19 @@ import { detectRomSystem, getRomCatalogEntry, getRomDisplayName } from '../catal
 import { romCatalog } from '../lobby/lobby-view';
 import { isRoomOpen, stepOutOfRoom } from '../room3d/entry';
 import { loadRomFromServer, showRomSelector } from '../session/game-loader';
+import { currentMachine } from './machine';
 import type { GameInfo } from './party';
 
-/** 能不能兩個人一起玩、能不能觀戰；MD 和 N64 的核心都不行（machine.ts）。 */
-export const canPlay = (system: string): boolean => ['nes', 'snes', 'arcade'].includes(system);
-export const canWatch = (system: string): boolean => canPlay(system) || system === 'gb' || system === 'gg';
+/** 能不能觀戰、能不能兩個人一起玩；GB 和 GG 只有一個手把。 */
+export const canWatch = ({ alone }: GameInfo): boolean => !alone;
+export const canPlay = (game: GameInfo): boolean => canWatch(game) && game.system !== 'gb' && game.system !== 'gg';
 
 export const titleOf = (file: string): string => getRomDisplayName(getRomCatalogEntry(file));
 
 export function currentGame(): GameInfo | null {
   const file = runtime.currentCatalogFile;
   const rom = runtime.gameSessionActive && file ? romCatalog.find((item) => item.file === file) : undefined;
-  return rom ? { file, title: runtime.currentGameTitle, system: detectRomSystem(rom) } : null;
+  return rom ? { file, title: runtime.currentGameTitle, system: detectRomSystem(rom), alone: currentMachine() === null } : null;
 }
 
 async function load(file: string): Promise<boolean> {

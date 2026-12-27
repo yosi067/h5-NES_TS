@@ -15,7 +15,7 @@ const root = fileURLToPath(new URL('..', import.meta.url)), dist = join(root, 'd
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 
 // 每一版的代號：兩邊一樣才能連線，大廳也靠它知道網站換版了。還沒 commit 的改動每次都算新的一版。
-const changes = git('status', '--porcelain', '--', 'src', 'public', 'index.html', 'pad.html', 'vite.config.ts', 'server/games.json');
+const changes = git('status', '--porcelain', '--', 'src', 'public', 'index.html', 'pad.html', 'vite.config.ts', 'server/skip-games.json');
 const build = git('rev-parse', '--short=10', 'HEAD') + (changes ? `-${Date.now().toString(36)}` : '');
 
 if (!existsSync(join(root, 'src/wasm/nes_wasm_simd_bg.wasm'))) throw new Error('還沒有編譯核心，先執行 npm run wasm:build');

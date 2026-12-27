@@ -8,7 +8,7 @@ import { sharePage } from './src/catalog/share-page';
 import { getRomMagazineMeta } from './src/data/rom-metadata';
 import { getN64RebuiltAssetFileName, N64_REBUILT_ASSET_VERSION } from './src/n64/runtime-assets';
 
-// 自架版（server/）：有登入、連線和雲端存檔，只放 server/games.json 裡的遊戲。
+// 自架版（server/）：有登入、連線和雲端存檔。架上的遊戲都放，server/skip-games.json 裡的除外。
 // 打包到另一個資料夾，和 GitHub Pages 的互不影響。
 const ONLINE = process.env.VITE_ONLINE === '1';
 const DIST = resolve(__dirname, ONLINE ? 'dist-online' : 'dist');
@@ -215,12 +215,12 @@ function trialGamesPlugin() {
     name: 'trial-games',
     writeBundle() {
       const read = (path: string) => JSON.parse(readFileSync(resolve(__dirname, path), 'utf8'));
-      const { roms, ...catalog } = read('public/roms.json') as { roms: Array<{ file: string }> }, wanted = new Set<string>(read('server/games.json'));
-      const list = roms.filter(({ file }) => wanted.delete(file)).map((rom) => {
+      const { roms, ...catalog } = read('public/roms.json') as { roms: Array<{ file: string }> }, skip = new Set(Object.keys(read('server/skip-games.json')));
+      const list = roms.filter(({ file }) => !skip.delete(file)).map((rom) => {
         const data = readFileSync(resolve(__dirname, 'roms', rom.file));
         return { ...rom, rev: createHash('sha1').update(data).digest('hex').slice(0, 10), size: data.length };
       });
-      if (wanted.size) throw new Error(`server/games.json 裡有不在架上的遊戲：${[...wanted].join('、')}`);
+      if (skip.size) throw new Error(`server/skip-games.json 裡有不在架上的遊戲：${[...skip].join('、')}`);
       writeFileSync(resolve(DIST, 'roms.json'), JSON.stringify({ ...catalog, roms: list }));
       writeFileSync(resolve(DIST, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
       console.log(`Trial games: ${list.length}`);
