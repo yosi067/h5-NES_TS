@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import initFbNeo from '@mantou/fbneo/fbneo-arcade';
 import fbneoWasmUrl from '@mantou/fbneo/fbneo-arcade.wasm?url';
+import { addSoundChip, findSoundChip, restoreSoundChip } from './parodius-sound';
 
 export const FBNEO_SUPPORTED_GAMES = [
   'ddonpach',
@@ -199,6 +200,8 @@ export class FbNeoArcadeCore {
   private audioSamples = new Float32Array();
   private romReadyResolve: (() => void) | null = null;
   private statePath = '';
+  /** 《瘋狂大射擊》的音效晶片在記憶體的哪裡；其他遊戲是 -1，還沒找是 null。 */
+  private soundChip: number | null = null;
 
   async init(): Promise<void> {
     await this.loadModule();
@@ -274,7 +277,8 @@ export class FbNeoArcadeCore {
       throw new Error('FBNeo 尚未建立狀態存檔路徑');
     }
     module._saveAllState(1);
-    return module.FS.readFile(this.statePath);
+    const state = module.FS.readFile(this.statePath), chip = this.findMissingChip(module);
+    return chip < 0 ? state : addSoundChip(state, new Int32Array(module.HEAP8.buffer), chip);
   }
 
   loadState(state: Uint8Array): void {
@@ -284,6 +288,15 @@ export class FbNeoArcadeCore {
     }
     module.FS.writeFile(this.statePath, state);
     module._saveAllState(0);
+    const chip = this.findMissingChip(module);
+    if (chip >= 0) restoreSoundChip(state, new Int32Array(module.HEAP8.buffer), chip);
+  }
+
+  private findMissingChip(module: MantouFbNeoModule): number {
+    if (this.soundChip === null) {
+      this.soundChip = this.loadedGameName === 'parodius' ? findSoundChip(new Int32Array(module.HEAP8.buffer)) : -1;
+    }
+    return this.soundChip;
   }
 
   getLog(): string {
@@ -295,6 +308,7 @@ export class FbNeoArcadeCore {
     await this.mountRomSet(romSet);
     this.pendingGameName = romSet.gameName;
     this.loadedGameName = null;
+    this.soundChip = null;
     this.ensureDir('/libsdl');
     this.ensureDir('/libsdl/fbneo');
     this.ensureDir('/libsdl/fbneo/states');
