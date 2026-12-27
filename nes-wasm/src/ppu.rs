@@ -244,6 +244,8 @@ pub enum MirrorMode {
     SingleScreenLow,  // 單屏低頁
     SingleScreenHigh, // 單屏高頁
     FourScreen,       // 四屏（需要額外 VRAM）
+    // 存檔裡記的是第幾個，新的只能加在最後面。
+    Pages(u8),        // 四個畫面各自選第幾頁：位元 0-3 依序是 $2000、$2400、$2800、$2C00
 }
 
 impl Ppu {
@@ -388,6 +390,13 @@ impl Ppu {
             self.chr_bank_offsets = [0, 0x400, 0x800, 0xC00, 0x1000, 0x1400, 0x1800, 0x1C00];
         } else {
             self.chr_use_bank_mapping = true;
+        }
+    }
+
+    /// 把圖案 RAM 的第一塊 4KB 複製到第二塊（見 `MapperState::has_single_chr_ram_bank`）。
+    pub(crate) fn copy_first_chr_ram_bank(&mut self) {
+        if self.chr_data.len() >= 0x2000 {
+            self.chr_data.copy_within(0..0x1000, 0x1000);
         }
     }
 
@@ -784,6 +793,10 @@ impl Ppu {
             }
             MirrorMode::FourScreen => {
                 addr as usize // 需要 4KB VRAM
+            }
+            MirrorMode::Pages(pages) => {
+                let page = (pages >> (addr >> 10)) & 1;
+                page as usize * 0x0400 + (addr & 0x03FF) as usize
             }
         }
     }
@@ -1446,7 +1459,22 @@ impl Ppu {
 
 #[cfg(test)]
 mod tests {
-    use super::Ppu;
+    use super::{MirrorMode, Ppu};
+
+    #[test]
+    fn each_screen_can_use_its_own_page() {
+        let mut ppu = Ppu::new();
+        ppu.mirror_mode = MirrorMode::Pages(0b0110);
+        let pages: Vec<usize> = (0..4).map(|screen| ppu.mirror_nametable_addr(0x2005 + screen * 0x400)).collect();
+        assert_eq!(pages, [0x005, 0x405, 0x405, 0x005]);
+    }
+
+    #[test]
+    fn mirror_modes_keep_their_number_in_saves() {
+        assert_eq!(bincode::serialize(&MirrorMode::Horizontal).unwrap(), [0, 0, 0, 0]);
+        assert_eq!(bincode::serialize(&MirrorMode::FourScreen).unwrap(), [4, 0, 0, 0]);
+        assert_eq!(bincode::serialize(&MirrorMode::Pages(9)).unwrap(), [5, 0, 0, 0, 9]);
+    }
 
     #[test]
     fn text_observer_write_generations_track_same_tile_rewrites() {

@@ -55,6 +55,9 @@ pub struct Cartridge {
     pub mapper: Box<dyn MapperTrait>,
     /// 是否已載入 ROM
     pub loaded: bool,
+    /// 背景畫面用哪一頁是由圖案 bank 的最高位決定，不是 MMC3 的 $A000（TxSROM 卡帶，編號 118）。
+    /// 有的檔案把這種卡帶標成 4；標頭會寫進存檔、不能改，所以另外記在這裡。
+    pub chr_selects_screen: bool,
     prg_overlay_values: Vec<u8>,
     prg_overlay_mask: Vec<bool>,
 }
@@ -64,7 +67,7 @@ pub struct PortableCartridgeState {
     header: CartridgeHeader,
     prg_ram: Vec<u8>,
     chr_ram: bool,
-    mapper: MapperState,
+    pub(crate) mapper: MapperState,
     loaded: bool,
     prg_overlay_values: Vec<u8>,
     prg_overlay_mask: Vec<bool>,
@@ -88,6 +91,7 @@ impl Cartridge {
             chr_ram: false,
             mapper: Box::new(Mapper0::new(1, 1)),
             loaded: false,
+            chr_selects_screen: false,
             prg_overlay_values: Vec::new(),
             prg_overlay_mask: Vec::new(),
         }
@@ -196,6 +200,7 @@ impl Cartridge {
             self.chr_data.resize(chr_rom_size + 8192, 0);
         }
 
+        self.chr_selects_screen = false;
         self.loaded = true;
 
         true
@@ -204,6 +209,7 @@ impl Cartridge {
     /// 重置卡帶
     pub fn reset(&mut self) {
         self.mapper.reset();
+        self.update_screen_pages();
     }
 
     pub fn export_portable_state(&self) -> PortableCartridgeState {
@@ -242,7 +248,20 @@ impl Cartridge {
         self.mapper = mapper;
         self.prg_overlay_values = state.prg_overlay_values;
         self.prg_overlay_mask = state.prg_overlay_mask;
+        self.update_screen_pages();
         true
+    }
+
+    /// 依圖案 bank 決定四個背景畫面各用哪一頁（只有 `chr_selects_screen` 的卡帶）。
+    pub fn update_screen_pages(&mut self) {
+        if !self.chr_selects_screen { return; }
+        let mut pages = 0;
+        for screen in 0..4 {
+            // bank 以 1KB 為單位，最高位（位元 7）就是位址的位元 17
+            let chr = self.mapper.ppu_read(screen * 0x0400).unwrap_or(0);
+            pages |= ((chr >> 17 & 1) as u8) << screen;
+        }
+        self.header.mirror_mode = MirrorMode::Pages(pages);
     }
 
     /// CPU 讀取
@@ -285,6 +304,7 @@ impl Cartridge {
                 self.header.mirror_mode = mode;
             }
         }
+        self.update_screen_pages();
     }
 
     /// PPU 讀取（CHR ROM/RAM）
@@ -407,5 +427,37 @@ mod tests {
 
         cartridge.clear_prg_overlays();
         assert_eq!(cartridge.cpu_read(0x8000), 0x11);
+    }
+    #[test]
+    fn chr_bank_can_choose_the_screen_page() {
+        let mut rom = ines_rom(4);
+        rom[5] = 32; // 256KB 圖案，位元 17 才有作用
+        rom.resize(16 + 16 * 1024 + 256 * 1024, 0);
+        let mut cartridge = Cartridge::new();
+        assert!(cartridge.load_rom(&rom));
+        let mut set_bank = |cartridge: &mut Cartridge, bank: u8, value: u8| {
+            cartridge.cpu_write(0x8000, bank);
+            cartridge.cpu_write(0x8001, value);
+        };
+
+        // 一般的 MMC3：由 $A000 決定
+        cartridge.cpu_write(0xA000, 1);
+        set_bank(&mut cartridge, 0, 0x80);
+        assert_eq!(cartridge.header.mirror_mode, MirrorMode::Horizontal);
+
+        // 伊蘇國 3：前兩個畫面看第 0 組圖案的最高位，後兩個看第 1 組
+        cartridge.chr_selects_screen = true;
+        set_bank(&mut cartridge, 0, 0x80);
+        set_bank(&mut cartridge, 1, 0x02);
+        cartridge.cpu_write(0xA000, 0);
+        assert_eq!(cartridge.header.mirror_mode, MirrorMode::Pages(0b0011));
+        set_bank(&mut cartridge, 1, 0x82);
+        assert_eq!(cartridge.header.mirror_mode, MirrorMode::Pages(0b1111));
+
+        // 存檔裡沒有這個模式的舊檔，讀進來也要重新算一次
+        let mut state = cartridge.export_portable_state();
+        state.header.mirror_mode = MirrorMode::Horizontal;
+        assert!(cartridge.import_portable_state(state));
+        assert_eq!(cartridge.header.mirror_mode, MirrorMode::Pages(0b1111));
     }
 }

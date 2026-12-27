@@ -160,6 +160,14 @@ pub enum MapperState {
     Mapper253(Mapper253),
 }
 
+impl MapperState {
+    /// 舊版的 MMC1 存檔：圖案 RAM 切成兩塊時，兩塊讀寫的其實都是第一塊。
+    pub(crate) fn has_single_chr_ram_bank(&self) -> bool {
+        matches!(self, MapperState::Mapper1(saved)
+            if saved.chr_banks == 0 && saved.control & (Mapper1::TWO_CHR_RAM_BANKS | 0x10) == 0x10)
+    }
+}
+
 macro_rules! mapper_state_methods {
     ($ty:ident, $variant:ident) => {
         fn save_state(&self) -> MapperState {
@@ -258,6 +266,10 @@ pub struct Mapper1 {
 }
 
 impl Mapper1 {
+    /// 存檔裡 `control` 的記號：圖案 RAM 的兩塊是分開的（見 `MapperState::has_single_chr_ram_bank`）。
+    /// 控制暫存器只有 5 位元，舊存檔的這個位元一定是 0，舊版核心也不會看它。
+    const TWO_CHR_RAM_BANKS: u8 = 0x80;
+
     pub fn new(prg_banks: u8, chr_banks: u8) -> Self {
         Mapper1 {
             prg_banks,
@@ -272,7 +284,15 @@ impl Mapper1 {
 }
 
 impl MapperTrait for Mapper1 {
-    mapper_state_methods!(Mapper1, Mapper1);
+    fn save_state(&self) -> MapperState {
+        MapperState::Mapper1(Mapper1 { control: self.control | Self::TWO_CHR_RAM_BANKS, ..self.clone() })
+    }
+
+    fn restore_state(&mut self, state: &MapperState) -> bool {
+        let MapperState::Mapper1(saved) = state else { return false };
+        *self = Mapper1 { control: saved.control & !Self::TWO_CHR_RAM_BANKS, ..saved.clone() };
+        true
+    }
 
     fn cpu_read(&self, addr: u16) -> Option<u32> {
         if addr >= 0x8000 {
@@ -344,7 +364,8 @@ impl MapperTrait for Mapper1 {
     fn ppu_read(&self, addr: u16) -> Option<u32> {
         if addr < 0x2000 {
             let chr_mode = (self.control >> 4) & 0x01;
-            let total_chr_banks = (self.chr_banks as u32 * 2).max(1);
+            // 沒有圖案 ROM 的卡帶有 8KB 的圖案 RAM，一樣分成兩塊 4KB
+            let total_chr_banks = (self.chr_banks as u32 * 2).max(2);
 
             if chr_mode == 0 {
                 // 8KB 模式
@@ -366,11 +387,8 @@ impl MapperTrait for Mapper1 {
     }
 
     fn ppu_write(&self, addr: u16) -> Option<u32> {
-        if addr < 0x2000 && self.chr_banks == 0 {
-            Some(addr as u32) // CHR RAM
-        } else {
-            None
-        }
+        // CHR RAM 寫和讀要用同一塊
+        if self.chr_banks == 0 { self.ppu_read(addr) } else { None }
     }
 
     fn reset(&mut self) {
@@ -2053,7 +2071,26 @@ pub fn create_mapper(mapper_id: u8, prg_banks: u8, chr_banks: u8) -> Box<dyn Map
 
 #[cfg(test)]
 mod tests {
-    use super::{Mapper4, MapperTrait};
+    use super::{Mapper1, Mapper4, MapperTrait};
+
+    fn mmc1_write(mapper: &mut Mapper1, addr: u16, value: u8) {
+        for bit in 0..5 { mapper.cpu_write(addr, value >> bit & 1); }
+    }
+
+    #[test]
+    fn mmc1_switches_the_two_halves_of_chr_ram() {
+        // 伊蘇國：圖案放在 RAM，兩塊 4KB 分開切換；寫進哪一塊就要從哪一塊讀出來
+        let mut mapper = Mapper1::new(8, 0);
+        mmc1_write(&mut mapper, 0x8000, 0x10); // 圖案 4KB 模式
+        mmc1_write(&mut mapper, 0xA000, 1);
+        mmc1_write(&mut mapper, 0xC000, 0);
+
+        for addr in [0x0000, 0x0FFF, 0x1000, 0x1FFF] {
+            assert_eq!(mapper.ppu_read(addr), Some(addr as u32 ^ 0x1000));
+            assert_eq!(mapper.ppu_write(addr), mapper.ppu_read(addr));
+        }
+        assert_eq!(Mapper1::new(8, 4).ppu_write(0), None); // 圖案 ROM 不能寫
+    }
 
     #[test]
     fn mmc3_irq_remains_asserted_until_acknowledged() {
