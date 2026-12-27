@@ -60,6 +60,8 @@ const PERSISTENT_STATE_LIMIT: usize = 8_000_000;
 
 /// 伊蘇國 3：檔案標成 mapper 4，實際上是 118（見 `Cartridge::chr_selects_screen`）。
 const YS3_SHA256: &str = "afa4bbfb87aab679689635d24fbc66f612715a22c12684377b7b68e56ec87766";
+/// 台灣 16 張麻將：檔案標成 mapper 113，實際上是 149（見 `Cartridge::prg_write_selects_chr`）。
+const MAHJONG16_SHA256: &str = "cdf51be37c97a37affda48f7bfac19a2bde1f67f151de024d3775593e24d9d4f";
 
 #[derive(Clone)]
 struct TemporaryState {
@@ -332,6 +334,7 @@ impl Emulator {
         if success {
             self.loaded_rom_sha256 = sha256_hex(data);
             self.cartridge.chr_selects_screen = self.loaded_rom_sha256 == YS3_SHA256;
+            self.cartridge.prg_write_selects_chr = self.loaded_rom_sha256 == MAHJONG16_SHA256;
             self.cartridge.update_screen_pages();
             self.zombie_tuning = zombie_tuning::ZombieTuning::for_rom(
                 &self.loaded_rom_sha256, self.cartridge.header.mapper_id);
