@@ -576,20 +576,21 @@ impl Ppu {
                 val
             }
             // $2139-$213A - VMDATALREAD/VMDATAHREAD: VRAM 讀取
-            // Read returns OLD prefetch, then increment, then prefetch from NEW address
+            // 交出上次預取的值，然後先從「目前的位址」再預取一次，最後位址才前進。
+            // 所以設定位址之後，第一個字會讀到兩次；遊戲都會先空讀一次，順序不對就整排差一格。
             0x2139 => {
                 let val = self.vram_prefetch as u8;
                 if !self.vram_incmode {
-                    self.vram_addr = self.vram_addr.wrapping_add(self.vram_increment);
                     self.prefetch_vram();
+                    self.vram_addr = self.vram_addr.wrapping_add(self.vram_increment);
                 }
                 val
             }
             0x213A => {
                 let val = (self.vram_prefetch >> 8) as u8;
                 if self.vram_incmode {
-                    self.vram_addr = self.vram_addr.wrapping_add(self.vram_increment);
                     self.prefetch_vram();
+                    self.vram_addr = self.vram_addr.wrapping_add(self.vram_increment);
                 }
                 val
             }
@@ -1257,15 +1258,15 @@ impl Ppu {
             let color = self.cgram[color_idx as usize];
             let rgba = bgr15_to_rgba(color);
 
-            // 寫入 Main/Sub
+            // 寫入 Main/Sub：排在優先 0 的精靈（3）前面、優先 1（5）後面
             if self.tm & 0x01 != 0 {
                 self.main_buf[screen_x] = rgba;
-                self.main_pri[screen_x] = 2;
+                self.main_pri[screen_x] = 4;
                 self.main_src[screen_x] = 0;
             }
             if self.ts & 0x01 != 0 {
                 self.sub_buf[screen_x] = rgba;
-                self.sub_pri[screen_x] = 2;
+                self.sub_pri[screen_x] = 4;
                 self.sub_src[screen_x] = 0;
             }
         }
@@ -1549,9 +1550,9 @@ impl Ppu {
             };
 
             let final_rgba = if color_math_enabled && !prevent {
-                // Sub screen 或固定色
+                // Sub screen 或固定色；子畫面這一點沒有東西時，用的也是固定色（不是調色盤第 0 色）
                 let using_fixed = self.cgwsel & 0x02 == 0;
-                let (sr, sg, sb) = if using_fixed {
+                let (sr, sg, sb) = if using_fixed || self.sub_src[x] == 5 {
                     ((self.fixed_color_r as u32) << 3,
                      (self.fixed_color_g as u32) << 3,
                      (self.fixed_color_b as u32) << 3)
@@ -1768,5 +1769,57 @@ mod tests {
         ppu.composite_scanline(1);
 
         assert_eq!(&ppu.framebuffer[0..3], &[124, 124, 0]);
+    }
+    #[test]
+    fn video_memory_reads_refill_before_the_address_moves() {
+        // 雷霆任務換行時用這個順序把第二行搬到第一行，錯了整行就往左偏一格
+        let mut ppu = Ppu::new();
+        for word in 0..4 { ppu.vram[word * 2] = 10 + word as u8; }
+        for register in [0x2115, 0x2116, 0x2117] { ppu.write_register(register, 0); }
+
+        let read: Vec<u8> = (0..4).map(|_| ppu.read_register(0x2139)).collect();
+
+        assert_eq!(read, [10, 10, 11, 12]);
+    }
+
+    #[test]
+    fn empty_sub_screen_adds_the_fixed_color_not_the_backdrop() {
+        let mut ppu = Ppu::new();
+        ppu.brightness = 15;
+        ppu.cgwsel = 0x02; // 加上子畫面
+        ppu.cgadsub = 0x01; // 只算 BG1
+        ppu.fixed_color_b = 4;
+        ppu.main_buf[0] = bgr15_to_rgba(0x001f);
+        ppu.main_src[0] = 0;
+        ppu.sub_buf[0] = bgr15_to_rgba(0x03e0); // 調色盤第 0 色
+        ppu.sub_src[0] = 5; // 子畫面這一點沒有東西
+
+        ppu.composite_scanline(1);
+
+        assert_eq!(&ppu.framebuffer[0..3], &[248, 0, 32]);
+    }
+
+    #[test]
+    fn mode7_background_sits_between_sprite_priority_zero_and_one() {
+        for (priority, expected) in [(0u8, 0x001f), (1, 0x03e0)] {
+            let mut ppu = Ppu::new();
+            ppu.bg_mode = 7;
+            ppu.brightness = 15;
+            ppu.force_blank = false;
+            ppu.tm = 0x11;
+            (ppu.m7a, ppu.m7d) = (0x100, 0x100);
+            for pixel in 0..64 { ppu.vram[pixel * 2 + 1] = 1; } // 第 0 塊圖整塊塗滿
+            ppu.cgram[1] = 0x001f;
+
+            ppu.obj_base = 0x8000;
+            ppu.vram[0x8000 + 32..0x8000 + 48].fill(0xff);
+            ppu.cgram[128 + 3] = 0x03e0;
+            (ppu.oam[2], ppu.oam[3]) = (1, priority << 4);
+
+            ppu.render_visible_scanline(4);
+
+            let row = 3 * SCREEN_WIDTH * 4;
+            assert_eq!(&ppu.framebuffer[row..row + 3], &rgba_bytes(bgr15_to_rgba(expected)), "優先 {priority}");
+        }
     }
 }

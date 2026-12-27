@@ -7,6 +7,9 @@
 //        Echo 迴響 (FIR 8-tap)、雜訊產生器
 // ============================================================
 
+use serde::{Deserialize, Serialize};
+use serde_big_array::BigArray;
+
 /// 高斯插值係數表 (256 entries × 4 taps)
 static GAUSS_TABLE: [i16; 512] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -57,7 +60,8 @@ const DSP_COUNTER_OFFSETS: [u32; 32] = [
     536, 0, 1040, 536, 0, 1040, 0, 0,
 ];
 
-/// S-DSP 聲道
+/// S-DSP 聲道（整個放進存檔，欄位不能改，見 emulator.rs 的 StateTail）
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct DspVoice {
     /// BRR 起始位址 (source number)
     pub(crate) src_addr: u16,
@@ -95,7 +99,7 @@ pub(crate) struct DspVoice {
     brr_old2: i32,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub(crate) enum EnvMode {
     Release,
     Attack,
@@ -131,9 +135,13 @@ impl DspVoice {
     }
 }
 
-/// S-DSP
+/// S-DSP（整個放進存檔，欄位不能改，見 emulator.rs 的 StateTail）
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Dsp {
     pub(crate) voices: [DspVoice; 8],
+    /// 遊戲寫進每個暫存器的值，讀的時候要原樣還給它。
+    #[serde(with = "BigArray")]
+    regs: [u8; 128],
     /// 全域暫存器
     pub(crate) mvol_l: i8,
     pub(crate) mvol_r: i8,
@@ -172,6 +180,7 @@ pub struct Dsp {
     /// 內部計時
     counter: u32,
     /// Debug: voice mute mask (bit N = mute voice N)
+    #[serde(skip)]
     pub(crate) voice_mute_mask: u8,
 }
 
@@ -182,6 +191,11 @@ impl Dsp {
                 DspVoice::new(), DspVoice::new(), DspVoice::new(), DspVoice::new(),
                 DspVoice::new(), DspVoice::new(), DspVoice::new(), DspVoice::new(),
             ],
+            regs: {
+                let mut regs = [0; 128];
+                regs[0x6C] = 0xE0;
+                regs
+            },
             mvol_l: 0, mvol_r: 0,
             evol_l: 0, evol_r: 0,
             kon: 0, koff: 0,
@@ -202,8 +216,15 @@ impl Dsp {
         }
     }
 
+    /// 存檔有可能壞掉：會拿來當陣列索引的值超出範圍，就不能用。
+    pub(crate) fn is_sane(&self) -> bool {
+        self.echo_hist_pos < self.echo_hist_l.len()
+            && self.voices.iter().all(|v| v.buf_pos < v.brr_buf.len())
+    }
+
     /// 寫入 DSP 暫存器
     fn write(&mut self, addr: u8, val: u8, ram: &[u8]) {
+        self.regs[(addr & 0x7F) as usize] = val;
         let voice = (addr >> 4) as usize;
         let reg = addr & 0x0F;
 
@@ -273,37 +294,17 @@ impl Dsp {
         }
     }
 
-    /// 讀取 DSP 暫存器
+    /// 讀取 DSP 暫存器：包絡、輸出、播完的聲道是晶片自己寫的，其餘都是遊戲上次寫進去的值。
+    /// 很多遊戲換曲時會讀迴音長度（$7D）；讀不到的話會以為迴音本來就關著，
+    /// 沒有先停掉就搬走緩衝區，迴音因此蓋掉音效程式，整個遊戲停住（勇者鬥惡龍 3、6）。
     fn read(&self, addr: u8) -> u8 {
-        let voice = (addr >> 4) as usize;
-        let reg = addr & 0x0F;
-
-        match addr {
-            0x0C => self.mvol_l as u8,
-            0x1C => self.mvol_r as u8,
-            0x2C => self.evol_l as u8,
-            0x3C => self.evol_r as u8,
-            0x4C => self.kon,
-            0x5C => self.koff,
-            0x6C => self.flg,
-            0x7C => self.endx,
-            _ if voice < 8 => {
-                let v = &self.voices[voice];
-                match reg {
-                    0x00 => v.vol_l as u8,
-                    0x01 => v.vol_r as u8,
-                    0x02 => v.pitch as u8,
-                    0x03 => (v.pitch >> 8) as u8,
-                    0x04 => v.src_addr as u8,
-                    0x05 => v.adsr1,
-                    0x06 => v.adsr2,
-                    0x07 => v.gain,
-                    0x08 => (v.env_level >> 4) as u8,
-                    0x09 => v.output as u8,
-                    _ => 0,
-                }
-            }
-            _ => 0,
+        let addr = addr & 0x7F;
+        let voice = &self.voices[(addr >> 4) as usize];
+        match addr & 0x0F {
+            0x08 => (voice.env_level >> 4) as u8,
+            0x09 => voice.output as u8,
+            _ if addr == 0x7C => self.endx,
+            _ => self.regs[addr as usize],
         }
     }
 
@@ -543,8 +544,9 @@ impl Dsp {
 
             self.echo_hist_pos = (self.echo_hist_pos + 1) & 7;
 
-            // 寫入 echo buffer (feedback)
-            if self.flg & 0x20 == 0 {
+            // 寫入 echo buffer (feedback)。位置是 0 代表還沒設定過：剛開機，或讀進沒記錄音效晶片的舊存檔。
+            // 那裡是音效程式自己的變數，寫下去它就停不下來，遊戲會一直等它（勇者鬥惡龍 3）。
+            if self.flg & 0x20 == 0 && self.esa != 0 {
                 let write_l = (echo_l + ((fir_l * self.efb as i32) >> 7)).max(-32768).min(32767) as i16;
                 let write_r = (echo_r + ((fir_r * self.efb as i32) >> 7)).max(-32768).min(32767) as i16;
                 ram[echo_addr] = write_l as u8;
@@ -720,7 +722,7 @@ pub struct Apu {
     pub timer_counter: [u8; 3],
     pub timer_divider: [u16; 3],
     pub timer_enabled: [bool; 3],
-    timer_enabled_prev: [bool; 3], // 用於 0→1 邊緣偵測
+    pub(crate) timer_enabled_prev: [bool; 3], // 用於 0→1 邊緣偵測
 
     // === DSP ===
     pub(crate) dsp: Dsp,
@@ -737,7 +739,7 @@ pub struct Apu {
     pub audio_buffer: Vec<f32>,
     sample_rate: f64,
     sample_counter: f64,
-    dsp_sample_counter: f64,
+    pub(crate) dsp_sample_counter: f64,
 
     // === DSP 重取樣線性插值 ===
     prev_dsp_l: f32,
@@ -1785,5 +1787,57 @@ mod tests {
         apu.emit_resampled_stereo(1.0, -1.0);
 
         assert_eq!(apu.audio_buffer, vec![0.5, -0.5, 1.0, -1.0]);
+    }
+    fn write_dsp(apu: &mut Apu, register: u8, value: u8) {
+        apu.spc_write(0xF2, register);
+        apu.spc_write(0xF3, value);
+    }
+
+    fn read_dsp(apu: &mut Apu, register: u8) -> u8 {
+        apu.spc_write(0xF2, register);
+        apu.spc_read(0xF3)
+    }
+
+    #[test]
+    fn sound_settings_read_back_what_the_game_wrote() {
+        let mut apu = Apu::new();
+        assert_eq!(read_dsp(&mut apu, 0x6C), 0xE0);
+        for register in [0x0C, 0x0D, 0x0F, 0x2D, 0x4D, 0x5D, 0x6D, 0x7D, 0x7F, 0x15, 0x1A] {
+            write_dsp(&mut apu, register, 0x0B);
+            assert_eq!(read_dsp(&mut apu, register), 0x0B, "暫存器 {register:02X}");
+        }
+
+        // 包絡、輸出、播完的聲道是晶片自己寫的
+        apu.dsp.voices[2].env_level = 0x7F0;
+        apu.dsp.endx = 0x05;
+        write_dsp(&mut apu, 0x28, 0);
+        assert_eq!(read_dsp(&mut apu, 0x28), 0x7F);
+        assert_eq!(read_dsp(&mut apu, 0x7C), 0x05);
+    }
+
+    #[test]
+    fn echo_never_overwrites_sound_variables_before_its_buffer_is_placed() {
+        let mut apu = Apu::new();
+        apu.ram[0..4].fill(9);
+        write_dsp(&mut apu, 0x7D, 0); // 迴音長度 0：緩衝區只有 4 個位元組
+        write_dsp(&mut apu, 0x6C, 0x00);
+        apu.dsp.generate_sample(&mut apu.ram);
+        assert_eq!(&apu.ram[0..4], &[9; 4]);
+
+        write_dsp(&mut apu, 0x6D, 0x40);
+        apu.ram[0x4000..0x4004].fill(9);
+        apu.dsp.generate_sample(&mut apu.ram);
+        assert_eq!(&apu.ram[0x4000..0x4004], &[0; 4]);
+    }
+
+    #[test]
+    fn damaged_sound_state_is_recognised() {
+        let mut dsp = Dsp::new();
+        assert!(dsp.is_sane());
+        dsp.echo_hist_pos = 8;
+        assert!(!dsp.is_sane());
+        dsp.echo_hist_pos = 0;
+        dsp.voices[7].buf_pos = 12;
+        assert!(!dsp.is_sane());
     }
 }

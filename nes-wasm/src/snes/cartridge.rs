@@ -27,6 +27,8 @@ pub struct Cartridge {
     pub rom_size: usize,
     /// SRAM 大小 (bytes)
     pub sram_size: usize,
+    /// 位址超過多少就從頭重複 (bytes)，見 parse_header
+    sram_wrap: usize,
     /// 遊戲名稱 (ASCII)
     pub title: String,
     /// 是否使用 FastROM
@@ -47,6 +49,7 @@ impl Cartridge {
             map_mode: MapMode::HiROM,
             rom_size: 0,
             sram_size: 0x8000,
+            sram_wrap: 0x8000,
             title: String::new(),
             fast_rom: false,
             has_dsp1: false,
@@ -246,6 +249,11 @@ impl Cartridge {
             self.sram_size = 0;
         }
         self.sram = vec![0; self.sram_size.max(0x8000)]; // 最少 32KB
+
+        // 真的卡帶會照 SRAM 的大小重複。這兩款用它檢查是不是盜版卡，不重複就擋著不給玩。
+        // 其他遊戲不跟著改：大盜五右衛門 3 會寫到超過大小的地方，改了可能讀不到以前的存檔。
+        let checks_sram_size = matches!(self.title.as_str(), "DONKEY KONG COUNTRY" | "SFX DBZ TOTSUGEKIHEN");
+        self.sram_wrap = if checks_sram_size && self.sram_size > 0 { self.sram_size } else { self.sram.len() };
     }
 
     /// 讀取 ROM 資料（使用 HiROM/LoROM 映射）
@@ -312,21 +320,12 @@ impl Cartridge {
 
     /// 讀取 SRAM
     pub fn read_sram(&self, addr: usize) -> u8 {
-        if addr < self.sram.len() {
-            self.sram[addr]
-        } else if !self.sram.is_empty() {
-            self.sram[addr % self.sram.len()]
-        } else {
-            0
-        }
+        self.sram[addr % self.sram_wrap]
     }
 
     /// 寫入 SRAM
     pub fn write_sram(&mut self, addr: usize, val: u8) {
-        if !self.sram.is_empty() {
-            let addr = addr % self.sram.len();
-            self.sram[addr] = val;
-        }
+        self.sram[addr % self.sram_wrap] = val;
     }
 
     /// 重置
@@ -370,5 +369,27 @@ mod tests {
         assert_eq!(cartridge.map_rom_offset(0x3F, 0xFFFF), 0x1FFFFF);
         assert_eq!(cartridge.map_rom_offset(0xC0, 0x0088), 0x000088);
         assert_eq!(cartridge.map_rom_offset(0xFF, 0xFFFF), 0x3FFFFF);
+    }
+    fn cartridge_with(title: &str, sram_size_byte: u8) -> Cartridge {
+        let mut cartridge = Cartridge::new();
+        cartridge.map_mode = MapMode::LoROM;
+        cartridge.rom = vec![0; 0x8000];
+        cartridge.rom[0x7FC0..0x7FC0 + title.len()].copy_from_slice(title.as_bytes());
+        cartridge.rom[0x7FD8] = sram_size_byte;
+        cartridge.parse_header();
+        cartridge
+    }
+
+    #[test]
+    fn save_memory_repeats_only_for_games_that_check_its_size() {
+        let mut dkc = cartridge_with("DONKEY KONG COUNTRY", 1); // 2KB
+        dkc.write_sram(0x0800, 7);
+        assert_eq!(dkc.read_sram(0), 7);
+
+        // 其他遊戲照舊：寫到超過大小的地方也各自留著，以前的存檔才讀得到
+        let mut other = cartridge_with("GOEMON 3", 1);
+        other.write_sram(0x0800, 7);
+        assert_eq!((other.read_sram(0), other.read_sram(0x0800)), (0, 7));
+        assert_eq!((dkc.sram.len(), other.sram.len()), (0x8000, 0x8000));
     }
 }
