@@ -8,9 +8,11 @@
 // APU: 1.024 MHz (獨立時鐘)
 // ============================================================
 
+use serde::{Deserialize, Serialize};
+
 use super::cpu::{Cpu65816, flags};
 use super::ppu::Ppu;
-use super::apu::Apu;
+use super::apu::{Apu, Dsp};
 use super::cartridge::Cartridge;
 use super::controller::Controller;
 use super::dma::{DmaController, DmaDirection};
@@ -35,6 +37,30 @@ const APU_CLOCK: u64 = 1_024_000;
 const MASTER_CLOCK_HZ: u64 = 21_477_272;
 /// DRAM 刷新消耗 (每掃描線 40 master clocks)
 const DRAM_REFRESH_CYCLES: u32 = 40;
+/// HDMA 在每條掃描線的第 278 點開始，剛進入 HBlank（$4212 位元 6 從第 274 點起）
+const HDMA_START: u32 = 278 * 4;
+
+/// 接在存檔最後面的補充資料。少了它，讀檔之後音樂會停或走音，兩台一起玩的時候也會慢慢對不起來。
+/// 舊存檔沒有這一段，舊版核心則是讀到這裡之前就停了，所以新舊存檔兩邊都能讀。
+/// 欄位和順序就是檔案格式，不能改；以後要再存別的，就在它後面另外接一段。
+#[derive(Serialize, Deserialize)]
+struct StateTail {
+    dsp: Dsp,
+    dsp_sample_counter: f64,
+    timer_enabled_prev: [bool; 3],
+    apu_master_remainder: u64,
+    cpu_cycles: u32,
+    fast_rom: bool,
+    /// 兩支手把：自動讀取的結果、是否正在鎖定、還沒讀出去的按鈕
+    pads: [(u16, bool, u16); 2],
+    /// 畫面位置計數器：水平、垂直，以及各自是否已讀過低位元組
+    beam: (u16, u16, bool, bool),
+    /// CX4 的記憶體，只有洛克人 X2、X3 有
+    cx4_ram: Vec<u8>,
+}
+
+/// 補充資料的開頭
+const TAIL_MAGIC: &[u8; 4] = b"TAIL";
 
 pub struct SnesEmulator {
     pub cpu: Cpu65816,
@@ -267,9 +293,11 @@ impl SnesEmulator {
             self.dma.hdma_init();
             self.hdma_init_read(); // Read first table entries for each channel
         }
-        // HDMA 傳輸（掃描線 1-224 的 H-Blank）
-        if scanline >= 1 && scanline <= 224 {
+        // 第 1 條線的 HDMA 接在上面的初始化後面；之後每一條都在前一條線的 HBlank 做（見下面）。
+        if scanline == 1 {
             self.run_hdma();
+        }
+        if scanline >= 1 && scanline <= 224 {
             // Debug: detect CGWSEL=0x02 and log cpu state
             if self.ppu.cgwsel == 0x02 && scanline == 1 && self.ppu.debug_2130_frame > 10 {
                 // Only log once (check if last trace entry is already 0x02)
@@ -328,6 +356,13 @@ impl SnesEmulator {
 
         if scanline >= 1 && scanline <= 224 {
             self.ppu.render_visible_scanline(scanline as u16);
+        }
+
+        // 下一條線的 HDMA：一進 HBlank 就先做，CPU 在 HBlank 裡寫的東西才會排在它後面。
+        // 順序反過來的話，遊戲在 HBlank 改調色盤時會被 HDMA 從中間插隊，顏色就寫到別格去了（雷霆任務）。
+        if (1..224).contains(&scanline) && self.dma.hdma_enable != 0 {
+            self.run_cpu_for(HDMA_START.saturating_sub(self.cpu_cycles_this_line));
+            self.run_hdma();
         }
 
         // 執行 CPU 直到掃描線結束
@@ -743,6 +778,7 @@ impl SnesEmulator {
                 0x2181 => { self.wram_addr = (self.wram_addr & 0x1FF00) | val as u32; }
                 0x2182 => { self.wram_addr = (self.wram_addr & 0x100FF) | ((val as u32) << 8); }
                 0x2183 => { self.wram_addr = (self.wram_addr & 0x0FFFF) | ((val as u32 & 0x01) << 16); }
+                0x4016 => { self.write_strobe(val); }
                 0x4200..=0x42FF => { self.write_cpu_register(addr, val); }
                 0x4300..=0x43FF => {
                     // Debug: log ch0 control/b_addr writes
@@ -834,6 +870,7 @@ impl SnesEmulator {
             0x2181 => { self.wram_addr = (self.wram_addr & 0x1FF00) | val as u32; }
             0x2182 => { self.wram_addr = (self.wram_addr & 0x100FF) | ((val as u32) << 8); }
             0x2183 => { self.wram_addr = (self.wram_addr & 0x0FFFF) | ((val as u32 & 0x01) << 16); }
+            0x4016 => { self.write_strobe(val); }
             0x4200..=0x42FF => { self.write_cpu_register(addr, val); }
             0x4300..=0x43FF => {
                     // Debug: log ch0 control/b_addr writes (bus_write path 2)
@@ -868,8 +905,9 @@ impl SnesEmulator {
 
     fn read_cpu_register(&mut self, addr: u16) -> u8 {
         match addr {
-            0x4016 => { /* Joypad serial - 簡化 */ 0 }
-            0x4017 => 0,
+            // 自己讀手把：位元 0 是按鈕，其餘是匯流排上殘留的值；$4017 的位元 2-4 永遠是 1。
+            0x4016 => (self.open_bus & 0xFC) | self.ctrl1.read_serial(),
+            0x4017 => (self.open_bus & 0xE0) | 0x1C | self.ctrl2.read_serial(),
             0x4210 => {
                 // RDNMI: bit 7 = NMI flag (set at VBlank start, cleared at VBlank end)
                 // 在掃描線級模擬器中，不在讀取時清除 bit 7。
@@ -899,6 +937,12 @@ impl SnesEmulator {
             0x421B => (self.ctrl2.auto_read_result >> 8) as u8,
             _ => self.open_bus,
         }
+    }
+
+    /// $4016 位元 0 同時接到兩支手把。
+    fn write_strobe(&mut self, val: u8) {
+        self.ctrl1.write_strobe(val & 1 != 0);
+        self.ctrl2.write_strobe(val & 1 != 0);
     }
 
     fn write_cpu_register(&mut self, addr: u16, val: u8) {
@@ -2254,7 +2298,44 @@ impl SnesEmulator {
             buf.push(ch.hdma_completed as u8);
         }
 
+        let pad = |c: &Controller| (c.auto_read_result, c.strobe, c.shift);
+        let tail = StateTail {
+            dsp: self.apu.dsp.clone(),
+            dsp_sample_counter: self.apu.dsp_sample_counter,
+            timer_enabled_prev: self.apu.timer_enabled_prev,
+            apu_master_remainder: self.apu_master_remainder,
+            cpu_cycles: self.cpu.cycles,
+            fast_rom: self.cart.fast_rom,
+            pads: [pad(&self.ctrl1), pad(&self.ctrl2)],
+            beam: (self.ppu.ophct, self.ppu.opvct, self.ppu.ophct_latch, self.ppu.opvct_latch),
+            cx4_ram: if self.cx4.present { self.cx4.ram.to_vec() } else { Vec::new() },
+        };
+        buf.extend_from_slice(TAIL_MAGIC);
+        buf.extend(bincode::serialize(&tail).unwrap_or_default());
+
         buf
+    }
+
+    /// 讀進存檔最後面的補充資料；沒有或壞掉就維持原樣。
+    fn import_tail(&mut self, bytes: &[u8]) {
+        let Some(bytes) = bytes.strip_prefix(TAIL_MAGIC) else { return };
+        let Ok(mut tail) = bincode::deserialize::<StateTail>(bytes) else { return };
+        if !tail.dsp.is_sane() || !(0.0..32.0).contains(&tail.dsp_sample_counter) { return; }
+
+        tail.dsp.voice_mute_mask = self.apu.dsp.voice_mute_mask;
+        self.apu.dsp = tail.dsp;
+        self.apu.dsp_sample_counter = tail.dsp_sample_counter;
+        self.apu.timer_enabled_prev = tail.timer_enabled_prev;
+        self.apu_master_remainder = tail.apu_master_remainder % MASTER_CLOCK_HZ;
+        self.cpu.cycles = tail.cpu_cycles;
+        self.cart.fast_rom = tail.fast_rom;
+        for (pad, saved) in [&mut self.ctrl1, &mut self.ctrl2].into_iter().zip(tail.pads) {
+            (pad.auto_read_result, pad.strobe, pad.shift) = saved;
+        }
+        (self.ppu.ophct, self.ppu.opvct, self.ppu.ophct_latch, self.ppu.opvct_latch) = tail.beam;
+        if tail.cx4_ram.len() == self.cx4.ram.len() {
+            self.cx4.ram.copy_from_slice(&tail.cx4_ram);
+        }
     }
 
     pub fn import_save_state(&mut self, data: &str) -> bool {
@@ -2430,8 +2511,13 @@ impl SnesEmulator {
             ch.hdma_completed = read_u8!() != 0;
         }
 
+        self.ctrl1.finish_serial();
+        self.ctrl2.finish_serial();
+
         // Restore DSP registers from APU RAM
         self.apu.restore_dsp_from_ram();
+
+        self.import_tail(&buf[pos..]);
 
         true
     }
@@ -3167,5 +3253,102 @@ mod tests {
         emulator.execute_instruction(0xD0);
         assert_eq!(emulator.cpu.pc, 0x0100);
         assert_eq!(emulator.cpu.cycles, 4);
+    }
+    #[test]
+    fn serial_pads_are_read_through_the_bus() {
+        let mut emulator = SnesEmulator::new();
+        emulator.set_button(1, 0, true); // 二號手把的 B
+        emulator.write(0x4016, 1);
+        emulator.write(0x4016, 0);
+
+        assert_eq!(emulator.read(0x4016) & 0x03, 0);
+        assert_eq!(emulator.read(0x4017) & 0x1F, 0x1D); // 位元 2-4 永遠是 1
+        assert_eq!(emulator.read(0x4017) & 0x1F, 0x1C);
+    }
+
+    #[test]
+    fn hdma_runs_before_the_cpu_writes_in_hblank() {
+        let mut emulator = SnesEmulator::new();
+        // HDMA 每條線都把調色盤位址設成 0，跟雷霆任務一樣
+        emulator.wram[0x1000] = 0xFF;
+        emulator.dma.channels[0].control = 0;
+        emulator.dma.channels[0].b_addr = 0x21;
+        emulator.dma.channels[0].a_bank = 0x7E;
+        emulator.dma.channels[0].a_addr = 0x1000;
+        emulator.dma.hdma_enable = 1;
+        // 等 HBlank，把位址改成 5，連寫三個顏色；寫不完，會跨到下一條線
+        let program = [
+            0xAD, 0x12, 0x42, 0x29, 0x40, 0xF0, 0xF9, // wait: LDA $4212 / AND #$40 / BEQ wait
+            0xA9, 0x05, 0x8D, 0x21, 0x21, 0xA2, 0x06, // LDA #5 / STA $2121 / LDX #6
+            0x8D, 0x22, 0x21, 0xCA, 0xD0, 0xFA, 0xDB, // loop: STA $2122 / DEX / BNE loop / STP
+        ];
+        emulator.wram[0x0200..0x0200 + program.len()].copy_from_slice(&program);
+        emulator.cpu.stopped = true;
+        emulator.run_scanline(0);
+        emulator.cpu.stopped = false;
+        emulator.cpu.pc = 0x0200;
+        for scanline in 1..4 { emulator.run_scanline(scanline); }
+
+        assert!(emulator.cpu.stopped);
+        assert_eq!(emulator.ppu.cgram[0..9], [0, 0, 0, 0, 0, 0x0505, 0x0505, 0x0505, 0]);
+        assert_eq!(emulator.ppu.cgram_addr, 0); // 寫完之後又輪到 HDMA
+    }
+
+    fn emulator_with_sound_and_pads() -> SnesEmulator {
+        let mut emulator = SnesEmulator::new();
+        emulator.apu.dsp.voices[3].env_level = 0x123;
+        emulator.apu.dsp.voices[3].env_mode = super::super::apu::EnvMode::Sustain;
+        emulator.apu.dsp.echo_pos = 77;
+        emulator.apu.dsp_sample_counter = 5.0;
+        emulator.apu_master_remainder = 1234;
+        emulator.cpu.cycles = 9;
+        emulator.cart.fast_rom = true;
+        emulator.ctrl1.auto_read_result = 0x8000;
+        emulator.ctrl2.shift = 0x00FF;
+        emulator.ppu.opvct = 200;
+        emulator
+    }
+
+    /// 以前的存檔：補充資料之前的部分
+    fn without_tail(state: &[u8]) -> &[u8] {
+        let at = state.windows(4).rposition(|four| four == TAIL_MAGIC).unwrap();
+        &state[..at]
+    }
+
+    #[test]
+    fn save_state_keeps_sound_chip_pads_and_timing() {
+        let state = emulator_with_sound_and_pads().export_state_binary();
+        let mut other = SnesEmulator::new();
+
+        assert!(other.import_state_binary(&state));
+
+        assert_eq!(other.apu.dsp.voices[3].env_level, 0x123);
+        assert_eq!(other.ctrl2.shift, 0x00FF);
+        assert!(other.export_state_binary() == state, "讀進去再存出來要一模一樣");
+    }
+
+    #[test]
+    fn save_state_tail_layout_is_frozen() {
+        // 這個數字變了，代表存進去的欄位變了，已經存好的檔案就讀不回來。
+        // 要多存東西請在後面另外接一段，不要改 StateTail、Dsp、DspVoice。
+        let state = emulator_with_sound_and_pads().export_state_binary();
+        assert_eq!(state.len() - without_tail(&state).len(), 865);
+    }
+
+    #[test]
+    fn save_states_without_or_with_a_damaged_tail_still_load() {
+        let state = emulator_with_sound_and_pads().export_state_binary();
+        let old = without_tail(&state);
+        for bytes in [old, &state[..state.len() - 20], &state[..old.len() + 2]] {
+            let mut other = SnesEmulator::new();
+            other.apu.dsp.echo_pos = 5;
+            other.ctrl1.write_strobe(true);
+
+            assert!(other.import_state_binary(bytes));
+
+            assert_eq!(other.apu.dsp.echo_pos, 5);
+            assert_eq!(other.ctrl1.read_serial(), 1);
+        }
+        assert!(!SnesEmulator::new().import_state_binary(&old[..old.len() - 1]));
     }
 }

@@ -2,7 +2,7 @@
 // SNES 控制器 - 12 鍵手把模擬
 // ============================================================
 // B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R
-// 透過 $4016/$4017 自動讀取 ($4218-$421F)
+// 遊戲有兩種讀法：主機自動讀好放在 $4218-$421F，或是自己從 $4016/$4017 一顆一顆讀。
 // ============================================================
 
 /// SNES 控制器按鈕定義
@@ -27,6 +27,9 @@ pub struct Controller {
     pub state: u16,
     /// 自動讀取結果 (latched)
     pub auto_read_result: u16,
+    // $4016/$4017 一顆一顆讀的進度
+    pub(crate) strobe: bool,
+    pub(crate) shift: u16,
 }
 
 impl Controller {
@@ -34,6 +37,8 @@ impl Controller {
         Controller {
             state: 0,
             auto_read_result: 0,
+            strobe: false,
+            shift: 0xFFFF,
         }
     }
 
@@ -66,5 +71,60 @@ impl Controller {
     /// 執行自動讀取（VBlank 期間由硬體觸發）
     pub fn auto_read(&mut self) {
         self.auto_read_result = self.state;
+        self.shift = 0xFFFF;
+    }
+
+    /// 寫 $4016 位元 0：放開的那一刻鎖定目前的按鈕，接著就能一顆一顆讀。
+    pub fn write_strobe(&mut self, on: bool) {
+        if on || self.strobe {
+            self.shift = self.state;
+        }
+        self.strobe = on;
+    }
+
+    /// 讀 $4016/$4017 位元 0：依 B、Y、Select… 的順序每次一顆，16 顆讀完之後都是 1。
+    /// 勇者鬥惡龍 3、6 就是看自動讀取之後是不是 1，來判斷有沒有接手把。
+    pub fn read_serial(&mut self) -> u8 {
+        if self.strobe {
+            return (self.state >> 15) as u8;
+        }
+        let bit = (self.shift >> 15) as u8;
+        self.shift = (self.shift << 1) | 1;
+        bit
+    }
+
+    /// 讀進沒有記錄進度的舊存檔之後：當作都讀完了。
+    pub fn finish_serial(&mut self) {
+        self.strobe = false;
+        self.shift = 0xFFFF;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serial_reads_go_button_by_button_then_stay_one() {
+        let mut pad = Controller::new();
+        pad.set_button(0, true); // B
+        pad.set_button(8, true); // A
+        pad.write_strobe(true);
+        pad.write_strobe(false);
+
+        let bits: Vec<u8> = (0..18).map(|_| pad.read_serial()).collect();
+
+        assert_eq!(bits, [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
+    }
+
+    #[test]
+    fn auto_read_leaves_a_connected_pad_reading_one() {
+        // 勇者鬥惡龍 3、6 讀到 0 會當作沒接手把，按什麼都沒反應
+        let mut pad = Controller::new();
+        pad.write_strobe(true);
+        pad.write_strobe(false);
+        pad.auto_read();
+
+        assert_eq!(pad.read_serial(), 1);
     }
 }
