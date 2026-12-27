@@ -58,6 +58,9 @@ const PERSISTENT_STATE_PREFIX: &str = "NES-SAVE-1:";
 const PERSISTENT_STATE_FORMAT: &str = "NES-SAVE-1";
 const PERSISTENT_STATE_LIMIT: usize = 8_000_000;
 
+/// 伊蘇國 3：檔案標成 mapper 4，實際上是 118（見 `Cartridge::chr_selects_screen`）。
+const YS3_SHA256: &str = "afa4bbfb87aab679689635d24fbc66f612715a22c12684377b7b68e56ec87766";
+
 #[derive(Clone)]
 struct TemporaryState {
     token: String,
@@ -328,6 +331,8 @@ impl Emulator {
         let success = self.cartridge.load_rom(data);
         if success {
             self.loaded_rom_sha256 = sha256_hex(data);
+            self.cartridge.chr_selects_screen = self.loaded_rom_sha256 == YS3_SHA256;
+            self.cartridge.update_screen_pages();
             self.zombie_tuning = zombie_tuning::ZombieTuning::for_rom(
                 &self.loaded_rom_sha256, self.cartridge.header.mapper_id);
             self.ct2_tuning = crate::game_profile::ct2_tuning::Ct2Tuning::for_rom(
@@ -1781,6 +1786,7 @@ impl Emulator {
             return false;
         }
 
+        let single_chr_ram_bank = state.cartridge.mapper.has_single_chr_ram_bank();
         let mut cartridge = self.cartridge.clone();
         if !cartridge.import_portable_state(state.cartridge) {
             return false;
@@ -1800,6 +1806,12 @@ impl Emulator {
         self.dmc_dma_phase = state.dmc_dma_phase;
         self.text_observer.reset();
         self.ppu.set_text_provenance(provenance_enabled);
+        if single_chr_ram_bank {
+            // 兩塊放一樣的東西，就和存檔當時看到的相同；不補的話背景是空的，伊蘇國會一直等
+            // 狀態列畫出來，整個停住。換場景時遊戲會重新放進正確的圖案。
+            self.ppu.copy_first_chr_ram_bank();
+            self.sync_mapper_to_ppu();
+        }
         true
     }
 
@@ -1969,6 +1981,49 @@ mod tests {
             assert_eq!(a1.read(), b1.read(), "controller 1 latch");
             assert_eq!(a2.read(), b2.read(), "controller 2 latch");
         }
+    }
+
+    #[test]
+    fn old_mmc1_saves_fill_the_second_chr_ram_bank() {
+        use crate::mappers::{Mapper1, MapperState, MapperTrait};
+        let poke = |emu: &mut Emulator, addr: u16, value: u8| {
+            for byte in addr.to_be_bytes() { emu.bus_write(0x2006, byte); }
+            emu.bus_write(0x2007, value);
+        };
+        let peek = |emu: &mut Emulator| [0x0000u16, 0x1000].map(|addr| {
+            for byte in addr.to_be_bytes() { emu.bus_write(0x2006, byte); }
+            emu.ppu.cpu_read(7); // 第一次讀到的是上次留下的值
+            emu.ppu.cpu_read(7)
+        });
+
+        // MMC1、圖案放在 RAM，切成兩塊：$0000 用第 0 塊，$1000 用第 1 塊
+        let mut rom = vec![0; 16 + 2 * 16384];
+        rom[..8].copy_from_slice(b"NES\x1a\x02\0\x10\0");
+        let mut emu = Emulator::new();
+        assert!(emu.load_rom(&rom));
+        let mut old_mapper = Mapper1::new(2, 0);
+        for (addr, value) in [(0x8000, 0x1C), (0xA000, 0), (0xC000, 1)] {
+            for bit in 0..5 {
+                emu.bus_write(addr, value >> bit & 1);
+                old_mapper.cpu_write(addr, value >> bit & 1);
+            }
+        }
+        poke(&mut emu, 0x0000, 7);
+
+        // 新存檔：第二塊原本是空的，讀回來也是空的
+        let saved = emu.export_persistent_save_state();
+        assert!(emu.import_persistent_save_state(&saved));
+        assert_eq!(peek(&mut emu), [7, 0]);
+        assert_eq!(emu.cartridge.mapper.trace_mapper1_state().unwrap().control, 0x1C);
+
+        // 舊存檔沒有記號：第二塊補成和第一塊一樣，之後就各自分開
+        let mut old = emu.persistent_state();
+        old.cartridge.mapper = MapperState::Mapper1(old_mapper);
+        old.ppu.set_chr_bank_offsets([0, 0x400, 0x800, 0xC00, 0, 0x400, 0x800, 0xC00]);
+        assert!(emu.restore_persistent_state(old));
+        assert_eq!(peek(&mut emu), [7, 7]);
+        poke(&mut emu, 0x1000, 9);
+        assert_eq!(peek(&mut emu), [7, 9]);
     }
 
     #[test]
