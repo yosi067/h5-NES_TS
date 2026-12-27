@@ -43,6 +43,8 @@ interface EmulatorJsGameManager {
 interface EmulatorJsInstance {
   gameManager?: EmulatorJsGameManager;
   started?: boolean;
+  volume?: number;
+  setVolume?(volume: number): void;
   callEvent?(event: string): void;
 }
 
@@ -418,6 +420,13 @@ window.parent.postMessage({source:'h5-emu-snes9x-shortcut',action,slot:action===
   const getEmulator = (): EmulatorJsInstance | undefined =>
     (iframe.contentWindow as EmulatorJsWindow | null)?.EJS_emulator;
   let mainLoopRunning = true;
+
+  // EmulatorJS 預設只開一半音量，還會記在瀏覽器裡（只改預設值，玩過的人不會變）。每次都開到底，才和其他主機一樣大聲。
+  const emulatorAtStart = getEmulator();
+  if (emulatorAtStart?.setVolume) {
+    emulatorAtStart.volume = 1;
+    emulatorAtStart.setVolume(1);
+  }
 
   const backend: Snes9xBackend = {
     setButton(button, pressed, player = 0) {
