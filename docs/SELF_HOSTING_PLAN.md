@@ -1,8 +1,8 @@
 # 搬到自己主機：計畫與接手說明
 
-> 現況（2026-12-26）：計畫已定，**還沒有開始實作**，程式碼沒有任何改動。
+> 現況（2026-12-27）：階段 0 的第 1、2 項已經修好，公開網站也更新了。連線、帳號和雲端存檔在 `self-host-trial` 分支試作，公開網站沒有。
 > 決定：網站、遊戲檔與存檔都搬到自己的主機；GitHub 只留程式碼和備用入口，不再放遊戲檔。
-> 下一步是[階段 0](#階段-0先修好不需要主機)，不需要主機就能做。
+> 下一步是[階段 0](#階段-0先修好不需要主機)剩下的項目，不需要主機就能做。
 
 換一台電腦接手時，先讀這份，環境與指令再看[開發指南](DEVELOPMENT.md)。
 
@@ -59,66 +59,23 @@ npm run dev
 
 ## 階段 0：先修好（不需要主機）
 
-### 1. 超任遊戲按鍵沒反應
+### 1. 八款不能玩的遊戲 ✅ 核心已修好（2026-12-27）
 
-《勇者鬥惡龍 3》《勇者鬥惡龍 6》《超級瑪利歐大集合》（進關卡後）、《超級大金剛》《超悟空傳 突擊篇》。原因是核心讀 `$4016`／`$4017` 永遠得到 0。前三款套用下面的修正後可以玩；後兩款仍不行，改交給 Snes9x，在 `src/backends/core-overrides.ts` 各加一行：
+| 遊戲 | 原因（詳見 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)） |
+|---|---|
+| 勇者鬥惡龍 3、6 | 手把讀取（SNES-24）、音效設定讀不回來（SNES-29） |
+| 超級瑪利歐大集合 | 手把讀取（SNES-24） |
+| 超級大金剛 | 手把讀取（SNES-24）、存檔記憶體大小（SNES-25） |
+| 超悟空傳 突擊篇 | 存檔記憶體大小（SNES-25） |
+| 雷霆任務 | HDMA 的順序（SNES-31）、VRAM 讀取順序（SNES-28） |
+| FC 伊蘇國 | MMC1 的圖案 RAM（NES-8） |
+| FC 伊蘇國 3 | 檔頭寫錯 mapper（NES-9） |
 
-| 遊戲 | size | crc | 修正後仍有的問題 |
-|---|---|---|---|
-| 超級大金剛 | 4,194,304 | `0x3EAA5697` | 核心至少給 32 KB 存檔記憶體，卡帶只有 2 KB，會跳防拷畫面（`cartridge.rs`） |
-| 超悟空傳 突擊篇 | 2,097,664 | `0xEFBC4700` | 仍然卡在迴圈，原因未查明 |
+全部在自製核心修好，不需要換成 Snes9x 或 FCEUmm，舊存檔都讀得到。
 
-### 2. 畫面顏色或背景錯誤
+### 2. 超任畫面顏色錯誤 ✅ 核心已修好（2026-12-27）
 
-- 超任有 14 款顏色不對，例如《洛克人 X3》整片泛白、《薩爾達》開場不夠暗。原因是副畫面沒有圖案時要用固定色。
-- FC《伊蘇國》背景錯亂：MMC1 搭配圖形 RAM 時要能切兩個 4 KB 區塊。
-
-這兩項和按鍵的修正都在試驗版核心跑過，顏色與 Snes9x 幾乎一致。**還沒放進專案，也還沒用試驗版跑過舊存檔檢查**，放進去後要跑 `npm run test:browser -- --only=saves`。
-
-```diff
---- nes-wasm/src/snes/controller.rs   （新欄位不可加入存檔）
- pub struct Controller {
-+    strobe: bool,      // 初始值 false
-+    shift: u16,        // 初始值 0xFFFF
- pub fn auto_read(&mut self) {
-     self.auto_read_result = self.state;
-+    self.shift = 0xFFFF;
- }
-+pub fn write_strobe(&mut self, on: bool) {
-+    if on || self.strobe { self.shift = self.state; }
-+    self.strobe = on;
-+}
-+pub fn read_serial(&mut self) -> u8 {
-+    if self.strobe { return (self.state >> 15) as u8; }
-+    let bit = (self.shift >> 15) as u8;
-+    self.shift = (self.shift << 1) | 1;
-+    bit
-+}
-
---- nes-wasm/src/snes/emulator.rs   （兩條寫入路徑都要加，放在 0x4200..=0x42FF 前面）
-+0x4016 => { let on = val & 1 != 0; self.ctrl1.write_strobe(on); self.ctrl2.write_strobe(on); }
- fn read_cpu_register
--0x4016 => { /* Joypad serial - 簡化 */ 0 }
--0x4017 => 0,
-+0x4016 => (self.open_bus & 0xFC) | self.ctrl1.read_serial(),
-+0x4017 => (self.open_bus & 0xE0) | 0x1C | self.ctrl2.read_serial(),
-
---- nes-wasm/src/snes/ppu.rs
--let (sr, sg, sb) = if using_fixed {
-+let (sr, sg, sb) = if using_fixed || self.sub_src[x] == 5 {
-
---- nes-wasm/src/mappers.rs   （Mapper1）
--let total_chr_banks = (self.chr_banks as u32 * 2).max(1);
-+let total_chr_banks = (self.chr_banks as u32 * 2).max(2);
- fn ppu_write
--if addr < 0x2000 && self.chr_banks == 0 { Some(addr as u32) } else { None }
-+if self.chr_banks == 0 { self.ppu_read(addr) } else { None }
-```
-
-還沒有修正方法的兩款：
-
-- FC《伊蘇國 3》（393,232 bytes，CRC `0xE9E13C0E`）缺背景和文字。檔頭寫 mapper 4，實際是 118。交給 FCEUmm 畫面正確，但自製核心的舊存檔會讀不到，所以優先考慮在自製核心支援 mapper 118。
-- 超任《雷霆任務》任務說明幾乎看不見、地圖有紅黃雜點，原因未查明，Snes9x 正常。
+十多款的顏色不對，例如《洛克人 X3》泛白（SNES-26），以及《太空戰士 5》標題（SNES-27），都與 Snes9x 比對過。
 
 ### 3. 自動存檔被蓋掉
 
