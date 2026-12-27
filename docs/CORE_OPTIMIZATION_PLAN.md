@@ -56,13 +56,12 @@
 
 ### SFC / SNES
 
-已有 65816、PPU Mode 0-7、SPC700/S-DSP、DMA/HDMA、DSP-1 與 CX4。SPC700 的 cycle 與旗標仍缺少自動測試；特殊晶片目前只支援 DSP-1 與 CX4。
+2026-12-27 照真機的時間重寫了 65816、PPU、SPC700/S-DSP、DMA/HDMA 和 CX4，DSP-1 也對過。35 款的畫面和聲音與 Snes9x 相同，做法、驗證和少數例外見 [SNES-32](TROUBLESHOOTING.md#snes-32照真機的時間重寫和-snes9x-逐點比對)。
 
-- **P0**：建立 SPC700 全部 256 個 opcode 的 cycle 與旗標測試，並以 Secret of Mana、Chrono Trigger、FF6 做音訊回歸。
-- **P0**：補 binary/decimal ADC/SBC 表格測試，以及 NMI/IRQ、WAI/STP、emulation/native mode 測試。
-- **P0**：建立 PPU screenshot/hash suite，涵蓋 Mode 5/7、window/color math、OAM priority、HDMA、overscan/interlace，以及水平捲動的實機場景。
-- **P1（進行中）**：補 NMI/IRQ、WAI 與 DMA/HDMA 的邊界同步測試。
-- **P2**：特殊晶片依 ROM 需求選擇整合成熟核心或個別實作。SA-1、SuperFX、S-DD1、SPC7110 遊戲在完成前要明確標示不支援。
+處理器的公開題庫太大，沒有放進專案。要重跑時，照 `cpu.rs`、`spc700.rs` 測試上的說明下載，用環境變數指到資料夾。
+
+- **P1**：玩家在實機上回報的問題，先用同一份 ROM 和 Snes9x 比，再改。
+- **P2**：特殊晶片依 ROM 需求選擇整合成熟核心或個別實作。SA-1、SuperFX、S-DD1、SPC7110 目前都走 Snes9x。
 
 ### Game Boy / Game Boy Color
 

@@ -53,7 +53,7 @@ N64 跨越到 3D 圖形、R4300 動態重編譯、RSP/RDP 微碼與更高記憶�
 `src/snes/snes9x-backend.ts` 以隔離的 iframe 載入 EmulatorJS 核心，沿用既有的鍵盤、觸控與 F5/F7 存讀檔：
 
 - **Genesis Plus GX**：Mega Drive / Genesis 的主要後端；內部系統鍵為 `genesis`，僅在 iframe 邊界轉成 `EJS_core=segaMD`。
-- **Snes9x**：原生 SNES 核心未模擬 SA-1，SA-1 與 S-DD1 遊戲自動改走此路徑。
+- **Snes9x**：原生 SNES 核心沒有 SA-1、S-DD1、SPC7110，這些遊戲自動改走此路徑。《瑪利歐賽車》和《超武鬥傳 3》也走這裡，換核心會讀不到以前的存檔。
 - **FCEUmm**：原生 NES 核心拒絕的 Mapper，以及少數已知黑畫面 ROM 的相容性備援。
 - **改用名單**：開得起來但玩不了的 FC／SFC 遊戲列在 `src/backends/core-overrides.ts`，依檔案內容改走 FCEUmm 或 Snes9x。
 
