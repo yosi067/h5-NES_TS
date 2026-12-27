@@ -1,556 +1,401 @@
 // ============================================================
-// Capcom CX4 協處理器 (Hitachi HG51B169) - HLE 實作
+// CX4：洛克人 X2、X3 卡帶裡的輔助晶片（日立 HG51B169）
 // ============================================================
-// 基於 snes9x c4emu.cpp 參考實作
-// 使用遊戲：Mega Man X2, Mega Man X3
-// 記憶體映射 (SNES LoROM):
-//   $00-3F/$80-BF:$6000-$7FFF → CX4 RAM + I/O
-// ============================================================
-// 命令觸發：寫入 $7F4F 時，以寫入值作為命令碼分發
-//   $1F4D: page (cmd=0x00 時的子命令選擇)
-//   $1F4F: 命令觸發
-//   $1F5E: 狀態 (bit 6 = 忙碌)
-//   $1F80-$1FAF: CX4 暫存器 R0-R15 (各 24-bit)
+// 它是一顆 24 位元的小處理器，程式放在遊戲卡帶裡。遊戲把資料擺好、寫 $7F4F 就叫它跑一段：
+// 排精靈、旋轉縮放、立體線框、波浪、爆碎、算角度和長度。
+// 這裡直接執行卡帶裡的那些程式，算出來的結果和真的晶片一樣，不用一個功能一個功能模仿。
+// 真的晶片要花一點時間，遊戲會等它；這裡馬上跑完，和 Snes9x 一樣。
+//
+//   $6000–$6BFF  3 KB 記憶體
+//   $7F40–$7F47  從卡帶搬資料進來
+//   $7F49–$7F4F  程式在卡帶的哪裡、從哪裡開始跑
+//   $7F5E        位元 6：忙碌中
+//   $7F80–$7FAF  十六個 24 位元的暫存器 R0–R15
+//
+// 指令和暫存器的編號：https://problemkaputt.de/fullsnes.htm 的 CX4 一節。
 // ============================================================
 
-use std::f64::consts::PI;
+use std::f64::consts::FRAC_PI_2;
+
+const DMA_SOURCE: usize = 0x1F40;
+const DMA_LENGTH: usize = 0x1F43;
+const DMA_TARGET: usize = 0x1F45;
+const DMA_START: usize = 0x1F47;
+const PROGRAM_BASE: usize = 0x1F49;
+const PROGRAM_PAGE: usize = 0x1F4D;
+const PROGRAM_START: usize = 0x1F4F;
+const STATUS: usize = 0x1F5E;
+const R0: usize = 0x1F80;
+
+const BITS_24: u32 = 0xFF_FFFF;
+/// 遊戲最久的一段是立體線框，十幾萬個指令；跑這麼多還沒停就是壞了，不要讓整個網頁卡住。
+const MOST_INSTRUCTIONS: u32 = 4_000_000;
+
+/// 暫存器編號 $50–$5F 是常數
+const CONSTANTS: [u32; 16] = [
+    0x000000, 0xFFFFFF, 0x00FF00, 0xFF0000, 0x00FFFF, 0xFFFF00, 0x800000, 0x7FFFFF,
+    0x008000, 0x007FFF, 0xFF7FFF, 0xFFFF7F, 0x010000, 0xFEFFFF, 0x000100, 0x00FEFF,
+];
 
 pub struct Cx4 {
     pub present: bool,
+    /// 遊戲看得到的 $6000–$7FFF，R0–R15 也放在這裡面
     pub ram: [u8; 0x2000],
-    sin_table: [i16; 512],
-    cos_table: [i16; 512],
+    /// 晶片裡固定的數學表：倒數、平方根、正弦、反正弦、正切、餘弦
+    table: Vec<u32>,
 }
 
-const DMA_SRC_LO: usize = 0x1F40;
-const DMA_LEN_LO: usize = 0x1F43;
-const DMA_DST_LO: usize = 0x1F45;
-const DMA_TRIGGER: usize = 0x1F47;
-const CMD_TRIGGER: usize = 0x1F4F;
-const STATUS: usize = 0x1F5E;
-const REG_BASE: usize = 0x1F80;
-
-/// 從 24-bit SNES 位址讀取 ROM (LoROM)
-fn rom_read(rom: &[u8], snes_addr: u32) -> u8 {
-    if rom.is_empty() { return 0; }
-    let bank = ((snes_addr >> 16) & 0x7F) as usize;
-    let addr = (snes_addr & 0xFFFF) as usize;
-    let offset = (bank << 15) | (addr & 0x7FFF);
-    rom[offset % rom.len()]
+/// 跑一段程式時的狀態，每次都從頭開始
+#[derive(Default)]
+struct Run {
+    a: u32,
+    /// 乘法結果，48 位元
+    product: u64,
+    /// 從卡帶讀到的位元組，和它的位址
+    bus_data: u32,
+    bus_addr: u32,
+    /// 從數學表、從 3 KB 記憶體讀到的值
+    table_data: u32,
+    ram_data: u32,
+    ram_addr: u32,
+    /// 跳到別頁時用的頁碼
+    next_page: u32,
+    page: u32,
+    pc: u32,
+    stack: [(u32, u32); 8],
+    negative: bool,
+    zero: bool,
+    carry: bool,
+    overflow: bool,
 }
-
-#[inline]
-fn sar(val: i32, shift: u32) -> i32 { val >> shift }
 
 impl Cx4 {
     pub fn new() -> Self {
-        let mut cx4 = Cx4 {
-            present: false,
-            ram: [0u8; 0x2000],
-            sin_table: [0i16; 512],
-            cos_table: [0i16; 512],
-        };
-        cx4.init_tables();
-        cx4
-    }
-
-    fn init_tables(&mut self) {
-        for i in 0..512 {
-            let angle = 2.0 * PI * (i as f64) / 512.0;
-            self.sin_table[i] = (angle.sin() * 32768.0).round() as i16;
-            self.cos_table[i] = (angle.cos() * 32768.0).round() as i16;
-        }
+        Cx4 { present: false, ram: [0; 0x2000], table: math_table() }
     }
 
     pub fn reset(&mut self) {
-        self.ram = [0u8; 0x2000];
+        self.ram = [0; 0x2000];
     }
-
-    // ================================================================
-    // 記憶體存取
-    // ================================================================
 
     pub fn read(&self, offset: u16) -> u8 {
-        let off = offset as usize & 0x1FFF;
-        if off == STATUS { return 0; } // HLE 永遠不忙碌
-        self.ram[off]
+        let at = offset as usize & 0x1FFF;
+        if at == STATUS { 0 } else { self.ram[at] }
     }
 
-    pub fn write(&mut self, offset: u16, val: u8, rom: &[u8]) {
-        let off = offset as usize & 0x1FFF;
-        self.ram[off] = val;
-        match off {
-            DMA_TRIGGER => self.do_dma(rom),
-            CMD_TRIGGER => self.execute_command(rom),
+    pub fn write(&mut self, offset: u16, value: u8, rom: &[u8]) {
+        let at = offset as usize & 0x1FFF;
+        self.ram[at] = value;
+        match at {
+            DMA_START => self.copy_from_cartridge(rom),
+            PROGRAM_START => self.run(rom),
             _ => {}
         }
     }
 
-    // ================================================================
-    // CX4 內部 DMA: SNES ROM → CX4 RAM
-    // ================================================================
+    fn word(&self, at: usize) -> u32 {
+        self.ram[at] as u32 | (self.ram[at + 1] as u32) << 8
+    }
 
-    fn do_dma(&mut self, rom: &[u8]) {
-        let src = self.ram[DMA_SRC_LO] as u32
-            | ((self.ram[DMA_SRC_LO + 1] as u32) << 8)
-            | ((self.ram[DMA_SRC_LO + 2] as u32) << 16);
-        let len = self.ram[DMA_LEN_LO] as u32
-            | ((self.ram[DMA_LEN_LO + 1] as u32) << 8);
-        let dst = self.ram[DMA_DST_LO] as u16
-            | ((self.ram[DMA_DST_LO + 1] as u16) << 8);
+    fn long(&self, at: usize) -> u32 {
+        self.word(at) | (self.ram[at + 2] as u32) << 16
+    }
 
-        if len == 0 { return; }
+    fn set_long(&mut self, at: usize, value: u32) {
+        self.ram[at..at + 3].copy_from_slice(&value.to_le_bytes()[..3]);
+    }
 
-        for i in 0..len {
-            let val = rom_read(rom, src.wrapping_add(i));
-            let dst_off = dst.wrapping_add(i as u16).wrapping_sub(0x6000);
-            if (dst_off as usize) < 0x2000 {
-                self.ram[dst_off as usize] = val;
+    fn copy_from_cartridge(&mut self, rom: &[u8]) {
+        let (source, target) = (self.long(DMA_SOURCE), self.word(DMA_TARGET));
+        for i in 0..self.word(DMA_LENGTH) {
+            self.ram[(target + i) as usize & 0x1FFF] = cartridge(rom, source + i);
+        }
+    }
+
+    // === 執行 ===
+
+    fn run(&mut self, rom: &[u8]) {
+        let base = self.long(PROGRAM_BASE);
+        let mut run = Run { page: self.word(PROGRAM_PAGE) & 0x7FFF, pc: self.ram[PROGRAM_START] as u32, ..Default::default() };
+        for _ in 0..MOST_INSTRUCTIONS {
+            let at = base + run.page * 512 + run.pc * 2;
+            let op = cartridge(rom, at) as u32 | (cartridge(rom, at + 1) as u32) << 8;
+            run.next();
+            if op >> 10 == 0x3F {
+                return;
             }
+            self.execute(&mut run, op, rom);
         }
     }
 
-    // ================================================================
-    // 命令分發 (基於 snes9x S9xSetC4)
-    // ================================================================
-
-    pub fn execute_command(&mut self, rom: &[u8]) {
-        self.ram[STATUS] |= 0x40;
-
-        let cmd = self.ram[CMD_TRIGGER];
-        let page = self.ram[0x1F4D];
-
-        // 測試命令特殊路徑: page=0x0E, cmd<0x40, (cmd&3)==0
-        if page == 0x0E && cmd < 0x40 && (cmd & 3) == 0 {
-            self.ram[0x1F80] = cmd >> 2;
-            self.ram[STATUS] &= !0x40;
-            return;
-        }
-
-        match cmd {
-            0x00 => self.cmd_process_sprites(rom),
-            0x01 => {
-                // Draw wireframe (clear + draw)
-                let end = (16 * 12 * 3 * 4 + 0x300).min(0x0C00);
-                for i in 0x0300..end { self.ram[i] = 0; }
-                self.cmd_draw_wireframe(rom);
-            }
-            0x05 => self.cmd_propulsion(),
-            0x0D => self.cmd_set_vector_length(),
-            0x10 => self.cmd_polar_to_rect1(),
-            0x13 => self.cmd_polar_to_rect2(),
-            0x15 => self.cmd_pythagorean(),
-            0x1F => self.cmd_atan(),
-            0x22 => self.cmd_trapezoid(),
-            0x25 => self.cmd_multiply(),
-            0x2D => self.cmd_transform_coords(),
-            0x40 => self.cmd_test_sum(),
-            0x54 => self.cmd_test_square(),
-            0x5C => self.cmd_test_immediate_reg(),
-            0x89 => self.cmd_test_immediate_rom(),
-            _ => {}
-        }
-
-        self.ram[STATUS] &= !0x40;
-    }
-
-    // ================================================================
-    // 輔助函式
-    // ================================================================
-
-    fn read16(&self, offset: usize) -> u16 {
-        if offset + 1 < self.ram.len() {
-            self.ram[offset] as u16 | ((self.ram[offset + 1] as u16) << 8)
-        } else { 0 }
-    }
-
-    fn write16(&mut self, offset: usize, val: u16) {
-        if offset + 1 < self.ram.len() {
-            self.ram[offset] = val as u8;
-            self.ram[offset + 1] = (val >> 8) as u8;
-        }
-    }
-
-    fn read24(&self, offset: usize) -> u32 {
-        if offset + 2 < self.ram.len() {
-            self.ram[offset] as u32
-                | ((self.ram[offset + 1] as u32) << 8)
-                | ((self.ram[offset + 2] as u32) << 16)
-        } else { 0 }
-    }
-
-    fn write24(&mut self, offset: usize, val: u32) {
-        if offset + 2 < self.ram.len() {
-            self.ram[offset] = val as u8;
-            self.ram[offset + 1] = (val >> 8) as u8;
-            self.ram[offset + 2] = (val >> 16) as u8;
-        }
-    }
-
-    // ================================================================
-    // cmd=0x00: 精靈處理 (依 $1F4D 子分發)
-    // ================================================================
-
-    fn cmd_process_sprites(&mut self, rom: &[u8]) {
-        match self.ram[0x1F4D] {
-            0x00 => self.conv_oam(rom),
-            0x03 => self.do_scale_rotate(0),
-            0x07 => self.do_scale_rotate(64),
-            0x08 => self.cmd_draw_wireframe(rom),
-            _ => {}
-        }
-    }
-
-    // ================================================================
-    // C4ConvOAM — 建構 OAM 表 (核心功能)
-    // 基於 snes9x C4ConvOAM
-    // ================================================================
-
-    fn conv_oam(&mut self, rom: &[u8]) {
-        let oam_start = self.ram[0x626] as usize;
-        let mut oam_ptr = oam_start << 2;
-        let mut oam_ptr2 = 0x200 + (oam_start >> 2);
-
-        // 清除 OAM (Y=0xE0 隱藏)，從末尾往回清到起始位置
-        {
-            let mut i = 0x1FD_usize;
-            while i >= oam_ptr + 4 {
-                self.ram[i] = 0xE0;
-                i = i.wrapping_sub(4);
-            }
-        }
-
-        let global_x = self.read16(0x0621);
-        let global_y = self.read16(0x0623);
-
-        let sprite_count = self.ram[0x0620] as usize;
-        if sprite_count == 0 { return; }
-
-        let mut spr_remaining = 128usize.saturating_sub(oam_start);
-        let mut offset: usize = (oam_start & 3) * 2;
-        let mut srcptr = 0x220_usize;
-
-        for _ in 0..sprite_count {
-            if spr_remaining == 0 { break; }
-            if srcptr + 15 >= 0x2000 { break; }
-
-            let spr_x = (self.read16(srcptr) as i16 as i32) - (global_x as i16 as i32);
-            let spr_y = (self.read16(srcptr + 2) as i16 as i32) - (global_y as i16 as i32);
-            let spr_name = self.ram[srcptr + 5];
-            let spr_attr = self.ram[srcptr + 4] | self.ram[srcptr + 6];
-
-            let sub_addr = self.read24(srcptr + 7);
-            let sub_count = rom_read(rom, sub_addr);
-
-            if sub_count != 0 {
-                let mut sub_ptr = sub_addr + 1;
-                let mut sub_rem = sub_count as usize;
-
-                while sub_rem > 0 && spr_remaining > 0 {
-                    let s0 = rom_read(rom, sub_ptr);
-                    let s1 = rom_read(rom, sub_ptr + 1) as i8 as i32;
-                    let s2 = rom_read(rom, sub_ptr + 2) as i8 as i32;
-                    let s3 = rom_read(rom, sub_ptr + 3);
-
-                    let mut x = s1;
-                    if spr_attr & 0x40 != 0 {
-                        x = -x - if s0 & 0x20 != 0 { 16 } else { 8 };
+    /// 指令 16 位元：最高 6 位元是哪一種，接著 2 位元是變化，最低 8 位元是暫存器編號或一個小數字
+    fn execute(&mut self, run: &mut Run, op: u32, rom: &[u8]) {
+        let kind = op >> 10;
+        let variant = op >> 8 & 3;
+        let small = op & 0xFF;
+        // 成對的指令，單數的那個用小數字，雙數的用暫存器
+        let operand = |chip: &Self, run: &mut Run| if kind & 1 != 0 { small } else { chip.register(run, small, rom) };
+        let shifted_a = run.a << [0, 1, 8, 16][variant as usize] & BITS_24;
+        match kind {
+            // 跳、呼叫：不管怎樣、相等、有進位、負的、溢位
+            0x02..=0x06 | 0x0A..=0x0E => {
+                if [true, run.zero, run.carry, run.negative, run.overflow][(kind as usize & 7) - 2] {
+                    if kind >= 0x0A {
+                        run.stack.rotate_right(1);
+                        run.stack[0] = (run.page, run.pc);
                     }
-                    x += spr_x;
-
-                    if x >= -16 && x <= 272 {
-                        let mut y = s2;
-                        if spr_attr & 0x80 != 0 {
-                            y = -y - if s0 & 0x20 != 0 { 16 } else { 8 };
-                        }
-                        y += spr_y;
-
-                        if y >= -16 && y <= 224 {
-                            if oam_ptr + 3 < 0x200 {
-                                self.ram[oam_ptr] = (x & 0xFF) as u8;
-                                self.ram[oam_ptr + 1] = y as u8;
-                                self.ram[oam_ptr + 2] = spr_name.wrapping_add(s3);
-                                self.ram[oam_ptr + 3] = spr_attr ^ (s0 & 0xC0);
-
-                                if oam_ptr2 < 0x220 {
-                                    self.ram[oam_ptr2] &= !(3u8 << offset);
-                                    if x & 0x100 != 0 {
-                                        self.ram[oam_ptr2] |= 1u8 << offset;
-                                    }
-                                    if s0 & 0x20 != 0 {
-                                        self.ram[oam_ptr2] |= 2u8 << offset;
-                                    }
-                                }
-
-                                oam_ptr += 4;
-                                spr_remaining -= 1;
-                                offset = (offset + 2) & 6;
-                                if offset == 0 { oam_ptr2 += 1; }
-                            }
-                        }
+                    if op & 0x200 != 0 {
+                        run.page = run.next_page;
                     }
-
-                    sub_ptr += 4;
-                    sub_rem -= 1;
-                }
-            } else if spr_remaining > 0 {
-                // 單精靈 (sub_count == 0)
-                if oam_ptr + 3 < 0x200 {
-                    self.ram[oam_ptr] = (spr_x & 0xFF) as u8;
-                    self.ram[oam_ptr + 1] = spr_y as u8;
-                    self.ram[oam_ptr + 2] = spr_name;
-                    self.ram[oam_ptr + 3] = spr_attr;
-
-                    if oam_ptr2 < 0x220 {
-                        self.ram[oam_ptr2] &= !(3u8 << offset);
-                        if spr_x & 0x100 != 0 {
-                            self.ram[oam_ptr2] |= 3u8 << offset;
-                        } else {
-                            self.ram[oam_ptr2] |= 2u8 << offset;
-                        }
-                    }
-
-                    oam_ptr += 4;
-                    spr_remaining -= 1;
-                    offset = (offset + 2) & 6;
-                    if offset == 0 { oam_ptr2 += 1; }
+                    run.pc = small;
                 }
             }
+            0x0F => {
+                (run.page, run.pc) = run.stack[0];
+                run.stack.rotate_left(1);
+            }
+            // 條件成立就跳過下一個指令
+            0x09 => if [run.overflow, run.carry, run.zero, run.negative][variant as usize] == (op & 1 != 0) { run.next() },
+            0x10 => run.bus_addr = run.bus_addr + 1 & BITS_24,
 
-            srcptr += 16;
-        }
-    }
+            0x12 | 0x13 => { let b = operand(self, run); run.subtract(b, shifted_a); }
+            0x14 | 0x15 => { let b = operand(self, run); run.subtract(shifted_a, b); }
+            0x16 => run.a = run.flags(match variant { 1 => run.a as i8 as u32, 2 => run.a as i16 as u32, _ => run.a }),
 
-    // ================================================================
-    // Scale / Rotate
-    // ================================================================
-
-    fn do_scale_rotate(&mut self, row_padding: usize) {
-        let x_scale = (self.read16(0x1F8F) as i32) & 0x7FFF;
-        let y_scale = (self.read16(0x1F92) as i32) & 0x7FFF;
-        let angle = self.read16(0x1F80) as usize & 0x1FF;
-
-        let (a, b, c, d): (i16, i16, i16, i16) = match angle {
-            0   => (x_scale as i16, 0, 0, y_scale as i16),
-            128 => (0, -(y_scale as i16), x_scale as i16, 0),
-            256 => (-(x_scale as i16), 0, 0, -(y_scale as i16)),
-            384 => (0, y_scale as i16, -(x_scale as i16), 0),
-            _ => (
-                sar(self.cos_table[angle] as i32 * x_scale, 15) as i16,
-                -(sar(self.sin_table[angle] as i32 * y_scale, 15) as i16),
-                sar(self.sin_table[angle] as i32 * x_scale, 15) as i16,
-                sar(self.cos_table[angle] as i32 * y_scale, 15) as i16,
-            ),
-        };
-
-        let w = (self.ram[0x1F89] & !7) as usize;
-        let h = (self.ram[0x1F8C] & !7) as usize;
-        if w == 0 || h == 0 { return; }
-
-        let clear_size = ((w + row_padding / 4) * h / 2).min(0x2000);
-        for i in 0..clear_size { self.ram[i] = 0; }
-
-        let cx = self.read16(0x1F83) as i16 as i32;
-        let cy = self.read16(0x1F86) as i16 as i32;
-
-        let mut line_x = (cx << 12) - cx * a as i32 - cx * b as i32;
-        let mut line_y = (cy << 12) - cy * c as i32 - cy * d as i32;
-
-        let mut outidx: usize = 0;
-        let mut bit: u8 = 0x80;
-
-        for _row in 0..h {
-            let mut px = line_x;
-            let mut py = line_y;
-
-            for _col in 0..w {
-                let sx = (px >> 12) as usize;
-                let sy = (py >> 12) as usize;
-                let byte = if sx >= w || sy >= h { 0 } else {
-                    let addr = sy * w + sx;
-                    let v = self.ram[0x600 + (addr >> 1)];
-                    if addr & 1 != 0 { v >> 4 } else { v & 0x0F }
-                };
-
-                if byte & 1 != 0 && outidx < 0x2000 { self.ram[outidx] |= bit; }
-                if byte & 2 != 0 && outidx + 1 < 0x2000 { self.ram[outidx + 1] |= bit; }
-                if byte & 4 != 0 && outidx + 16 < 0x2000 { self.ram[outidx + 16] |= bit; }
-                if byte & 8 != 0 && outidx + 17 < 0x2000 { self.ram[outidx + 17] |= bit; }
-
-                bit >>= 1;
-                if bit == 0 { bit = 0x80; outidx += 32; }
-
-                px += a as i32;
-                py += c as i32;
+            0x18 | 0x19 => {
+                let value = operand(self, run);
+                match variant {
+                    0 => run.a = value,
+                    1 => run.bus_data = value,
+                    2 => run.bus_addr = value,
+                    _ => run.next_page = value & 0x7FFF,
+                }
+            }
+            0x1A | 0x1B if variant < 3 => {
+                let at = if kind == 0x1A { run.a } else { run.ram_addr + small };
+                run.ram_data = run.ram_data & !(0xFF << (variant * 8)) | (self.ram[ram_index(at)] as u32) << (variant * 8);
+            }
+            0x3A | 0x3B if variant < 3 => {
+                let at = if kind == 0x3A { run.a } else { run.ram_addr + small };
+                self.ram[ram_index(at)] = (run.ram_data >> (variant * 8)) as u8;
+            }
+            0x1C => run.table_data = self.table[run.a as usize & 0x3FF],
+            0x1D => run.table_data = self.table[op as usize & 0x3FF],
+            0x1E | 0x1F => {
+                let value = operand(self, run);
+                run.next_page = if variant & 1 == 0 { run.next_page & 0x7F00 | value & 0xFF } else { run.next_page & 0xFF | (value & 0x7F) << 8 };
             }
 
-            outidx += 2 + row_padding;
-            if outidx & 0x10 != 0 {
-                outidx &= !0x10;
-            } else {
-                outidx = outidx.wrapping_sub(w * 4 + row_padding);
+            0x20 | 0x21 => {
+                let sum = shifted_a + operand(self, run);
+                let b = sum.wrapping_sub(shifted_a);
+                run.carry = sum > BITS_24;
+                run.overflow = !(shifted_a ^ b) & (shifted_a ^ sum) & 0x80_0000 != 0;
+                run.a = run.flags(sum);
+            }
+            0x22 | 0x23 => { let b = operand(self, run); run.a = run.subtract(b, shifted_a); }
+            0x24 | 0x25 => { let b = operand(self, run); run.a = run.subtract(shifted_a, b); }
+            0x26 | 0x27 => {
+                let b = operand(self, run);
+                run.product = (signed(run.a) as i64 * signed(b) as i64) as u64 & 0xFFFF_FFFF_FFFF;
+            }
+            0x28 | 0x29 => { let b = operand(self, run); run.a = run.flags(!shifted_a ^ b); }
+            0x2A | 0x2B => { let b = operand(self, run); run.a = run.flags(shifted_a ^ b); }
+            0x2C | 0x2D => { let b = operand(self, run); run.a = run.flags(shifted_a & b); }
+            0x2E | 0x2F => { let b = operand(self, run); run.a = run.flags(shifted_a | b); }
+            0x30..=0x37 => {
+                // 移超過 24 位元等於沒有移
+                let by = match operand(self, run) & 31 { by @ 0..=24 => by, _ => 0 };
+                run.a = run.flags(match kind >> 1 & 3 {
+                    0 => run.a >> by,
+                    1 => (signed(run.a) >> by) as u32,
+                    2 => run.a >> by | run.a << (24 - by),
+                    _ => run.a << by,
+                });
             }
 
-            line_x += b as i32;
-            line_y += d as i32;
+            0x38 => { let value = if variant & 1 == 0 { run.a } else { run.bus_data }; self.set_register(run, small, value); }
+            0x3C => {
+                let value = self.register(run, small, rom);
+                self.set_register(run, small, run.a);
+                run.a = value;
+            }
+            0x3E => (run.a, run.next_page, run.ram_data, run.ram_addr) = (0, 0, 0, 0),
+            _ => {}
         }
     }
 
-    // ================================================================
-    // Draw Wireframe
-    // ================================================================
-
-    fn cmd_draw_wireframe(&mut self, _rom: &[u8]) {
-        // 線框渲染 - 用於特定場景的 3D 效果 (Zero 的入場等)
-        // 完整實作需要 projection + line drawing
-        // 暫時保留為 stub，不會導致崩潰
-    }
-
-    // ================================================================
-    // 數學命令
-    // ================================================================
-
-    fn cmd_propulsion(&mut self) {
-        let mut tmp: i32 = 0x10000;
-        let divisor = self.read16(0x1F83) as i32;
-        if divisor != 0 {
-            tmp = sar((tmp / divisor) * self.read16(0x1F81) as i32, 8);
-        }
-        self.write16(0x1F80, tmp as u16);
-    }
-
-    fn cmd_set_vector_length(&mut self) {
-        let x = self.read16(REG_BASE) as i16 as f64;
-        let y = self.read16(REG_BASE + 3) as i16 as f64;
-        let target = self.read16(REG_BASE + 6) as i16 as i32;
-
-        let dist = (x * x + y * y).sqrt();
-        if dist > 0.5 {
-            let nx = ((x * target as f64) / dist).round() as i16;
-            let ny = ((y * target as f64) / dist).round() as i16;
-            self.write16(REG_BASE + 9, nx as u16);
-            self.write16(REG_BASE + 12, ny as u16);
+    fn register(&self, run: &mut Run, number: u32, rom: &[u8]) -> u32 {
+        match number & 0x7F {
+            0x00 => run.a,
+            0x01 => (run.product >> 24) as u32,
+            0x02 => run.product as u32 & BITS_24,
+            0x03 => run.bus_data,
+            0x08 => run.table_data,
+            0x0C => run.ram_data,
+            0x13 => run.bus_addr,
+            0x1C => run.ram_addr,
+            0x20 => run.pc,
+            0x28 => run.next_page,
+            // 從卡帶讀一個位元組
+            0x2E | 0x2F => {
+                run.bus_data = cartridge(rom, run.bus_addr) as u32;
+                run.bus_data
+            }
+            n @ 0x50..=0x5F => CONSTANTS[n as usize - 0x50],
+            n @ 0x60..=0x7F => self.long(R0 + (n as usize & 15) * 3),
+            _ => 0,
         }
     }
 
-    fn cmd_polar_to_rect1(&mut self) {
-        let angle = self.read16(0x1F80) as usize & 0x1FF;
-        let mut r1 = self.read16(0x1F83) as i16 as i32;
-        if r1 & 0x8000 != 0 { r1 |= !0x7FFF; } else { r1 &= 0x7FFF; }
-        let tmp_x = sar(r1 * self.cos_table[angle] as i32 * 2, 16);
-        self.write24(0x1F86, tmp_x as u32);
-        let tmp_y = sar(r1 * self.sin_table[angle] as i32 * 2, 16);
-        self.write24(0x1F89, (tmp_y - sar(tmp_y, 6)) as u32);
+    fn set_register(&mut self, run: &mut Run, number: u32, value: u32) {
+        match number & 0x7F {
+            0x00 => run.a = value,
+            0x01 => run.product = run.product & 0xFF_FFFF | (value as u64) << 24,
+            0x02 => run.product = run.product & !0xFF_FFFF | value as u64,
+            0x03 => run.bus_data = value,
+            0x08 => run.table_data = value,
+            0x0C => run.ram_data = value,
+            0x13 => run.bus_addr = value,
+            0x1C => run.ram_addr = value,
+            0x20 => run.pc = value & 0xFF,
+            0x28 => run.next_page = value & 0x7FFF,
+            n @ 0x60..=0x7F => self.set_long(R0 + (n as usize & 15) * 3, value),
+            _ => {}
+        }
     }
+}
 
-    fn cmd_polar_to_rect2(&mut self) {
-        let angle = self.read16(0x1F80) as usize & 0x1FF;
-        let r = self.read16(0x1F83) as i16 as i32;
-        let tmp_x = sar(r * self.cos_table[angle] as i32 * 2, 8);
-        self.write24(0x1F86, tmp_x as u32);
-        let tmp_y = sar(r * self.sin_table[angle] as i32 * 2, 8);
-        self.write24(0x1F89, tmp_y as u32);
-    }
-
-    fn cmd_pythagorean(&mut self) {
-        let x = self.read16(REG_BASE) as i16 as f64;
-        let y = self.read16(REG_BASE + 3) as i16 as f64;
-        let dist = (x * x + y * y).sqrt() as i16;
-        self.write16(REG_BASE, dist as u16);
-    }
-
-    fn cmd_atan(&mut self) {
-        let x = self.read16(REG_BASE) as i16 as f64;
-        let y = self.read16(REG_BASE + 3) as i16 as f64;
-        if x == 0.0 && y == 0.0 { self.write16(REG_BASE + 6, 0); return; }
-        let angle = y.atan2(x);
-        let cx4_angle = (angle / (2.0 * PI) * 512.0).round() as i32;
-        let cx4_angle = ((cx4_angle % 512) + 512) % 512;
-        self.write16(REG_BASE + 6, cx4_angle as u16);
-    }
-
-    fn cmd_trapezoid(&mut self) {
-        let angle1 = self.read16(0x1F8C) as usize & 0x1FF;
-        let angle2 = self.read16(0x1F8F) as usize & 0x1FF;
-
-        let tan1 = if self.cos_table[angle1] != 0 {
-            ((self.sin_table[angle1] as i32) << 16) / self.cos_table[angle1] as i32
-        } else { i32::MIN };
-        let tan2 = if self.cos_table[angle2] != 0 {
-            ((self.sin_table[angle2] as i32) << 16) / self.cos_table[angle2] as i32
-        } else { i32::MIN };
-
-        let mut y = (self.read16(0x1F83) as i16 as i32) - (self.read16(0x1F89) as i16 as i32);
-
-        for j in 0..225usize {
-            let (left, right) = if y >= 0 {
-                let mut l = sar(tan1.wrapping_mul(y), 16)
-                    - (self.read16(0x1F80) as i16 as i32)
-                    + (self.read16(0x1F86) as i16 as i32);
-                let mut r = sar(tan2.wrapping_mul(y), 16)
-                    - (self.read16(0x1F80) as i16 as i32)
-                    + (self.read16(0x1F86) as i16 as i32)
-                    + (self.read16(0x1F93) as i16 as i32);
-
-                if l < 0 && r < 0 { l = 1; r = 0; }
-                else { if l < 0 { l = 0; } if r < 0 { r = 0; } }
-                if l > 255 && r > 255 { l = 255; r = 254; }
-                else { if l > 255 { l = 255; } if r > 255 { r = 255; } }
-                (l as u8, r as u8)
-            } else {
-                (1u8, 0u8)
-            };
-
-            self.ram[j + 0x800] = left;
-            self.ram[j + 0x900] = right;
-            y += 1;
+impl Run {
+    /// 下一個指令；一頁 256 個，跑完接到下一頁
+    fn next(&mut self) {
+        self.pc += 1;
+        if self.pc == 256 {
+            (self.page, self.pc) = (self.next_page, 0);
         }
     }
 
-    fn cmd_multiply(&mut self) {
-        let a = self.read24(0x1F80) as i32;
-        let b = self.read24(0x1F83) as i32;
-        self.write24(0x1F80, a.wrapping_mul(b) as u32);
+    fn flags(&mut self, value: u32) -> u32 {
+        self.zero = value & BITS_24 == 0;
+        self.negative = value & 0x80_0000 != 0;
+        value & BITS_24
     }
 
-    fn cmd_transform_coords(&mut self) {
-        // TransformCoords — 用於 wireframe 3D 投影
-        // 簡化 stub: 不影響一般遊戲畫面
+    /// 不夠減的時候進位是 0
+    fn subtract(&mut self, a: u32, b: u32) -> u32 {
+        let result = a.wrapping_sub(b);
+        self.carry = a >= b;
+        self.overflow = (a ^ b) & (a ^ result) & 0x80_0000 != 0;
+        self.flags(result)
+    }
+}
+
+fn signed(value: u32) -> i32 {
+    (value << 8) as i32 >> 8
+}
+
+/// 3 KB，再往上重複最後 1 KB
+fn ram_index(at: u32) -> usize {
+    let at = at as usize & 0xFFF;
+    if at < 0xC00 { at } else { at - 0x400 }
+}
+
+/// 卡帶每個區只有上半是 ROM，接起來是連續的
+fn cartridge(rom: &[u8], address: u32) -> u8 {
+    let at = (address >> 16 & 0x7F) << 15 | address & 0x7FFF;
+    if rom.is_empty() { 0 } else { rom[at as usize % rom.len()] }
+}
+
+/// 用公式算出來的 1024 個數字和真的晶片一個不差（tests 裡有核對）
+fn math_table() -> Vec<u32> {
+    // 角度的一格是 90° 的 128 分之 1；都是無條件捨去，加一點點避免 1.0 被算成 0.999…
+    let cut = |value: f64| ((value + 1e-6) as u32).min(BITS_24);
+    let angle = |i: u32| FRAC_PI_2 * i as f64 / 128.0;
+    let sizes = [256, 256, 128, 128, 128, 128];
+    let mut table = Vec::with_capacity(1024);
+    for (which, size) in sizes.into_iter().enumerate() {
+        table.extend((0..size).map(|i| cut(match which {
+            0 => 8388608.0 / i as f64,
+            1 => 1048576.0 * (i as f64).sqrt(),
+            2 => 16777216.0 * angle(i).sin(),
+            3 => 8388608.0 / FRAC_PI_2 * (i as f64 / 128.0).asin(),
+            4 => 65536.0 * angle(i).tan(),
+            _ => 16777216.0 * angle(i).cos(),
+        })));
+    }
+    table
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn math_table_is_the_same_as_the_real_chip() {
+        let table = math_table();
+        // 真晶片內容的 SHA-256 是 ae8d4d19…7ef18；這裡用 FNV-1a 記同一份內容
+        let sum = table.iter().flat_map(|v| v.to_le_bytes().into_iter().take(3)).fold(0x811C_9DC5u32, |sum, byte| (sum ^ byte as u32).wrapping_mul(0x0100_0193));
+        assert_eq!((table.len(), sum), (1024, 0xF602_10A3));
     }
 
-    // ================================================================
-    // 測試命令
-    // ================================================================
+    // 測試用到的指令
+    const JUMP: u16 = 0x02;
+    const SKIP_IF: u16 = 0x09;
+    const CALL: u16 = 0x0A;
+    const RETURN: u16 = 0x0F;
+    const COMPARE_WITH: u16 = 0x15;
+    const LOAD: u16 = 0x18;
+    const LOAD_NUMBER: u16 = 0x19;
+    const READ_RAM: u16 = 0x1A;
+    const ADD: u16 = 0x20;
+    const ADD_NUMBER: u16 = 0x21;
+    const MULTIPLY: u16 = 0x26;
+    const STORE: u16 = 0x38;
+    const STOP: u16 = 0x3F;
+    // 暫存器
+    const PRODUCT_HIGH: u16 = 0x01;
+    const PRODUCT_LOW: u16 = 0x02;
+    const RAM_DATA: u16 = 0x0C;
+    const R: [u16; 4] = [0x60, 0x61, 0x62, 0x63];
 
-    fn cmd_test_sum(&mut self) {
-        let mut sum: u16 = 0;
-        for i in 0..0x800 { sum = sum.wrapping_add(self.ram[i] as u16); }
-        self.write16(REG_BASE, sum);
+    /// 把一小段程式放進卡帶，從頭開始跑
+    fn run(program: &[(u16, u16)], prepare: impl Fn(&mut Cx4)) -> Cx4 {
+        let rom: Vec<u8> = program.iter().flat_map(|(kind, operand)| (kind << 10 | operand).to_le_bytes()).chain([0; 512]).collect();
+        let mut chip = Cx4::new();
+        prepare(&mut chip);
+        chip.write(PROGRAM_START as u16, 0, &rom);
+        chip
     }
 
-    fn cmd_test_square(&mut self) {
-        let mut a = self.read24(REG_BASE) as i64;
-        if a & 0x800000 != 0 { a |= !0xFFFFFF_i64; }
-        let result = a * a;
-        self.write24(REG_BASE + 3, result as u32);
-        self.write24(REG_BASE + 6, (result >> 24) as u32);
-    }
-
-    fn cmd_test_immediate_reg(&mut self) {
-        const P: [u8; 48] = [
-            0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0xFF,
-            0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0x00,
-            0xFF, 0xFF, 0x00, 0x00, 0x80, 0xFF, 0xFF, 0x7F,
-            0x00, 0x80, 0x00, 0xFF, 0x7F, 0x00, 0xFF, 0x7F,
-            0xFF, 0x7F, 0xFF, 0xFF, 0x00, 0x00, 0x01, 0xFF,
-            0xFF, 0xFE, 0x00, 0x01, 0x00, 0xFF, 0xFE, 0x00,
+    #[test]
+    fn multiplies_signed_numbers_and_keeps_48_bits() {
+        let program = [
+            (LOAD, R[0]), (MULTIPLY, R[1]), (0, 0),
+            (LOAD, PRODUCT_HIGH), (STORE, R[2]), (LOAD, PRODUCT_LOW), (STORE, R[3]), (STOP, 0),
         ];
-        for i in 0..48 { self.ram[i] = P[i]; }
+        let chip = run(&program, |chip| {
+            chip.set_long(R0, 0xFF_FFFE); // -2
+            chip.set_long(R0 + 3, 0x40_0001);
+        });
+        assert_eq!((chip.long(R0 + 6), chip.long(R0 + 9)), (0xFF_FFFF, 0x7F_FFFE));
     }
 
-    fn cmd_test_immediate_rom(&mut self) {
-        self.ram[0x1F80] = 0x36;
-        self.ram[0x1F81] = 0x43;
-        self.ram[0x1F82] = 0x05;
+    #[test]
+    fn loops_calls_and_reads_its_own_memory() {
+        // 把記憶體開頭 4 個位元組加起來：R0 是總和，R1 是第幾個
+        let zero_is_set = 2 << 8 | 1;
+        let program = [
+            (LOAD_NUMBER, 0), (STORE, R[0]), (STORE, R[1]),
+            (CALL, 9), (LOAD, R[1]), (COMPARE_WITH, 4), (SKIP_IF, zero_is_set), (JUMP, 3), (STOP, 0),
+            (LOAD, R[1]), (READ_RAM, 0), (LOAD, RAM_DATA), (ADD, R[0]), (STORE, R[0]),
+            (LOAD, R[1]), (ADD_NUMBER, 1), (STORE, R[1]), (RETURN, 0),
+        ];
+        let chip = run(&program, |chip| chip.ram[..4].copy_from_slice(&[10, 20, 30, 40]));
+        assert_eq!((chip.long(R0), chip.long(R0 + 3)), (100, 4));
+    }
+
+    #[test]
+    fn a_program_that_never_stops_does_not_hang_the_page() {
+        run(&[(JUMP, 0)], |_| {});
     }
 }

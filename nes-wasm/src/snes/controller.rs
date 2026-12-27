@@ -68,16 +68,25 @@ impl Controller {
         }
     }
 
+    /// 遊戲看到的按鈕。真的方向鍵是一整塊，不可能左右或上下同時按到，有些遊戲遇到會出錯；
+    /// 鍵盤按得出來，所以同時按的時候算右、算下（和 Snes9x 一樣）。
+    fn pressed(&self) -> u16 {
+        let mut on = self.state;
+        if on & buttons::RIGHT != 0 { on &= !buttons::LEFT; }
+        if on & buttons::DOWN != 0 { on &= !buttons::UP; }
+        on
+    }
+
     /// 執行自動讀取（VBlank 期間由硬體觸發）
     pub fn auto_read(&mut self) {
-        self.auto_read_result = self.state;
+        self.auto_read_result = self.pressed();
         self.shift = 0xFFFF;
     }
 
     /// 寫 $4016 位元 0：放開的那一刻鎖定目前的按鈕，接著就能一顆一顆讀。
     pub fn write_strobe(&mut self, on: bool) {
         if on || self.strobe {
-            self.shift = self.state;
+            self.shift = self.pressed();
         }
         self.strobe = on;
     }
@@ -86,7 +95,7 @@ impl Controller {
     /// 勇者鬥惡龍 3、6 就是看自動讀取之後是不是 1，來判斷有沒有接手把。
     pub fn read_serial(&mut self) -> u8 {
         if self.strobe {
-            return (self.state >> 15) as u8;
+            return (self.pressed() >> 15) as u8;
         }
         let bit = (self.shift >> 15) as u8;
         self.shift = (self.shift << 1) | 1;
@@ -103,6 +112,17 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opposite_directions_never_reach_the_game_together() {
+        let mut pad = Controller::new();
+        (4..=7).for_each(|direction| pad.set_button(direction, true));
+        pad.auto_read();
+        assert_eq!(pad.auto_read_result, buttons::DOWN | buttons::RIGHT);
+        pad.set_button(7, false);
+        pad.auto_read();
+        assert_eq!(pad.auto_read_result, buttons::DOWN | buttons::LEFT, "放開右邊，還按著的左邊就回來");
+    }
 
     #[test]
     fn serial_reads_go_button_by_button_then_stay_one() {

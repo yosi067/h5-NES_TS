@@ -63,6 +63,37 @@ function hashPresentationRegion(frame: ImageData, region: GamePresentationRegion
 }
 
 
+/** 把一張圖的每個點橫的、直的各重複幾次，填滿比較大的那張。 */
+export function enlarge(from: Uint32Array, width: number, height: number, to: Uint32Array, toWidth: number, toHeight: number): void {
+  const across = toWidth / width, down = toHeight / height;
+  for (let y = 0; y < height; y++) {
+    const line = y * width, start = y * down * toWidth;
+    if (across === 1) to.set(from.subarray(line, line + width), start);
+    else for (let x = 0; x < width; x++) to.fill(from[line + x], start + x * across, start + (x + 1) * across);
+    for (let copy = 1; copy < down; copy++) to.copyWithin(start + copy * toWidth, start, start + toWidth);
+  }
+}
+
+
+/**
+ * 超任平常是 256×224；有些畫面的點細一倍（512 點寬，交錯顯示時 448 條線），例如很細的文字。
+ * 用到的時候把畫布換成 512×448，之後整場都用這個大小：比例不變，也不會一直換來換去。
+ */
+function drawSnesPicture(frame: Uint8Array, width: number, height: number): void {
+  const { canvas, ctx } = runtime;
+  if (!canvas || !ctx || !runtime.imageData) return;
+  if ((width > 256 || height > 224) && canvas.width !== 512) {
+    canvas.width = 512;
+    canvas.height = 448;
+    ctx.imageSmoothingEnabled = false;
+    runtime.imageData = ctx.createImageData(512, 448);
+  }
+  const { data } = runtime.imageData;
+  if (data.length === frame.length) data.set(frame);
+  else enlarge(new Uint32Array(frame.buffer, frame.byteOffset, width * height), width, height, new Uint32Array(data.buffer), canvas.width, canvas.height);
+}
+
+
 /**
  * 把自製核心的畫面緩衝畫到畫布（FC 會裁掉上方 overscan），再疊上畫面提示與中文化圖層。
  */
@@ -78,10 +109,13 @@ export function renderNativeFrame(): void {
   const len = runtime.nes.getFrameBufferLen();
   const frameBuffer = new Uint8Array(memory.buffer, ptr, len);
 
-  if (runtime.nes.getCoreType() === 'nes') {
+  const coreType = runtime.nes.getCoreType();
+  if (coreType === 'nes') {
     const rowStride = runtime.nes.getScreenWidth() * 4;
     const visibleStart = NES_OVERSCAN_TOP * rowStride;
     runtime.imageData.data.set(frameBuffer.subarray(visibleStart, visibleStart + runtime.imageData.data.length));
+  } else if (coreType === 'snes') {
+    drawSnesPicture(frameBuffer, runtime.nes.getScreenWidth(), runtime.nes.getScreenHeight());
   } else {
     runtime.imageData.data.set(frameBuffer);
   }

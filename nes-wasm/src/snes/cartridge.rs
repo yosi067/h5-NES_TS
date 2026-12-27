@@ -28,11 +28,12 @@ pub struct Cartridge {
     /// SRAM 大小 (bytes)
     pub sram_size: usize,
     /// 位址超過多少就從頭重複 (bytes)，見 parse_header
-    sram_wrap: usize,
     /// 遊戲名稱 (ASCII)
     pub title: String,
-    /// 是否使用 FastROM
+    /// 標頭說可以用快的速度讀。真正的開關是遊戲寫的 $420D，這裡只給沒記錄開關的舊存檔參考。
     pub fast_rom: bool,
+    /// ROM 和 SRAM 都小的 LoROM 卡帶，$70–$7D 區整個都是 SRAM；大一點的只有下半
+    pub(super) save_ram_fills_bank: bool,
     /// 是否包含 DSP-1 協處理器
     pub has_dsp1: bool,
     /// 是否包含 CX4 協處理器 (Mega Man X2/X3)
@@ -49,9 +50,9 @@ impl Cartridge {
             map_mode: MapMode::HiROM,
             rom_size: 0,
             sram_size: 0x8000,
-            sram_wrap: 0x8000,
             title: String::new(),
             fast_rom: false,
+            save_ram_fills_bank: false,
             has_dsp1: false,
             has_cx4: false,
             loaded: false,
@@ -74,6 +75,8 @@ impl Cartridge {
 
         self.rom = rom_data.to_vec();
         self.rom_size = self.rom.len();
+        // 記憶體是一次接 4 KB，不滿的補齊
+        self.rom.resize(self.rom_size.next_multiple_of(0x1000), 0xFF);
 
         // 嘗試偵測映射模式
         self.detect_map_mode();
@@ -235,38 +238,28 @@ impl Cartridge {
             }
         }
 
-        // ROM 大小 ($FFD7): 2^N KB
+        // ROM 大小 ($FFD7): 2^N KB。不改變 rom_size，保留實際大小
         let rom_size_byte = self.rom[header_base + 0x17];
-        if rom_size_byte > 0 && rom_size_byte <= 13 {
-            // 不改變 rom_size，保留實際大小
-        }
 
         // SRAM 大小 ($FFD8): 2^N KB (0 = 無)
         let sram_size_byte = self.rom[header_base + 0x18];
+        self.save_ram_fills_bank = rom_size_byte <= 11 && sram_size_byte <= 5;
         if sram_size_byte > 0 && sram_size_byte <= 8 {
             self.sram_size = 1024 << sram_size_byte;
         } else {
             self.sram_size = 0;
         }
-        self.sram = vec![0; self.sram_size.max(0x8000)]; // 最少 32KB
-
-        // 真的卡帶會照 SRAM 的大小重複。這兩款用它檢查是不是盜版卡，不重複就擋著不給玩。
-        // 其他遊戲不跟著改：大盜五右衛門 3 會寫到超過大小的地方，改了可能讀不到以前的存檔。
-        let checks_sram_size = matches!(self.title.as_str(), "DONKEY KONG COUNTRY" | "SFX DBZ TOTSUGEKIHEN");
-        self.sram_wrap = if checks_sram_size && self.sram_size > 0 { self.sram_size } else { self.sram.len() };
+        // 存檔的格式一直是最少 32 KB，用不到的後面留著 0
+        self.sram = vec![0; self.sram_size.max(0x8000)];
     }
 
-    /// 讀取 ROM 資料（使用 HiROM/LoROM 映射）
-    pub fn read_rom(&self, bank: u8, addr: u16) -> u8 {
+    /// 這個位址是 ROM 的第幾個位元組；超過大小的地方會照接線重複
+    pub(super) fn rom_index(&self, bank: u8, addr: u16) -> Option<usize> {
         let offset = self.map_rom_offset(bank, addr);
-        if offset < self.rom.len() {
-            self.rom[offset]
-        } else {
-            if self.rom.is_empty() {
-                0
-            } else {
-                self.rom[Self::mirror_rom_offset(offset, self.rom.len())]
-            }
+        match self.rom.len() {
+            0 => None,
+            size if offset < size => Some(offset),
+            size => Some(Self::mirror_rom_offset(offset, size)),
         }
     }
 
@@ -318,14 +311,9 @@ impl Cartridge {
         }
     }
 
-    /// 讀取 SRAM
-    pub fn read_sram(&self, addr: usize) -> u8 {
-        self.sram[addr % self.sram_wrap]
-    }
-
-    /// 寫入 SRAM
-    pub fn write_sram(&mut self, addr: usize, val: u8) {
-        self.sram[addr % self.sram_wrap] = val;
+    /// SRAM 照自己的大小重複。有些遊戲靠這點檢查是不是盜版卡；沒有 SRAM 的卡帶那裡什麼都沒有（sram_size 是 0）。
+    pub(super) fn sram_index(&self, addr: u32) -> usize {
+        addr as usize & (self.sram_size - 1)
     }
 
     /// 重置
@@ -381,15 +369,10 @@ mod tests {
     }
 
     #[test]
-    fn save_memory_repeats_only_for_games_that_check_its_size() {
-        let mut dkc = cartridge_with("DONKEY KONG COUNTRY", 1); // 2KB
-        dkc.write_sram(0x0800, 7);
-        assert_eq!(dkc.read_sram(0), 7);
-
-        // 其他遊戲照舊：寫到超過大小的地方也各自留著，以前的存檔才讀得到
-        let mut other = cartridge_with("GOEMON 3", 1);
-        other.write_sram(0x0800, 7);
-        assert_eq!((other.read_sram(0), other.read_sram(0x0800)), (0, 7));
-        assert_eq!((dkc.sram.len(), other.sram.len()), (0x8000, 0x8000));
+    fn save_memory_repeats_by_its_own_size() {
+        let cartridge = cartridge_with("DONKEY KONG COUNTRY", 1); // 2 KB
+        assert_eq!((cartridge.sram_index(0x0800), cartridge.sram_index(0x07FF)), (0, 0x07FF));
+        assert_eq!(cartridge.sram.len(), 0x8000, "存檔的格式一直是最少 32 KB");
+        assert_eq!(cartridge_with("ROCKMAN X", 0).sram_size, 0);
     }
 }

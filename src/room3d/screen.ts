@@ -31,6 +31,7 @@ uniform sampler2D tGame;
 uniform sampler2D tOsd;
 uniform sampler2D tMask;
 uniform vec2 uSource;
+uniform float uLines;
 uniform vec2 uFit;
 uniform vec2 uResolution;
 uniform float uPower;
@@ -112,7 +113,7 @@ void main() {
   float inside = step( abs( uv.x - 0.5 ), 0.5 ) * step( abs( uv.y - 0.5 ), 0.5 );
   if ( uSignal > 0.0 ) {
     vec3 game = sampleGame( uv ) + textureLod( tGame, uv, 3.2 ).rgb * 0.07;
-    float lines = uv.y * uSource.y;
+    float lines = uv.y * uLines;
     float density = 1.0 / max( fwidth( lines ), 1e-4 );
     float beam = 0.5 + 0.5 * cos( ( fract( lines ) - 0.5 ) * 6.28318 );
     game *= mix( 1.0, 0.78 + 0.34 * beam, smoothstep( 2.4, 4.5, density ) );
@@ -195,7 +196,7 @@ export class CrtScreen {
       vertexShader, fragmentShader, blending: THREE.NoBlending,
       uniforms: {
         tGame: { value: this.blank }, tOsd: { value: this.osdTexture }, tMask: { value: null },
-        uSource: { value: new THREE.Vector2(256, 224) }, uFit: { value: new THREE.Vector2(1, 1) },
+        uSource: { value: new THREE.Vector2(256, 224) }, uLines: { value: 224 }, uFit: { value: new THREE.Vector2(1, 1) },
         uResolution: { value: new THREE.Vector2(1, 1) },
         uPower: { value: 0 }, uSignal: { value: 0 }, uOsd: { value: 0 }, uTime: { value: 0 }, uGain: { value: 1.25 }, uMode: { value: 0 },
         uLcd: { value: lcd ? 1 : 0 }, uAmbient: { value: 0.5 },
@@ -232,9 +233,16 @@ export class CrtScreen {
       uniforms.tGame.value = this.texture ?? this.blank;
     }
     if (!canvas) return;
-    uniforms.uSource.value.set(canvas.width, canvas.height);
+    this.measure(canvas);
     const opening = this.width / this.height;
     uniforms.uFit.value.set(Math.min(1, aspect / opening), Math.min(1, opening / aspect));
+  }
+
+  private measure({ width, height }: HTMLCanvasElement): void {
+    const { uSource, uLines } = this.mesh.material.uniforms;
+    uSource.value.set(width, height);
+    // 自製超任核心遇到很細的畫面會把畫布放大一倍，電視的掃描線還是 224 條。
+    uLines.value = width === 512 && height === 448 ? 224 : height;
   }
 
   get canvas(): HTMLCanvasElement | null { return this.source; }
@@ -249,7 +257,7 @@ export class CrtScreen {
     if (this.uploaded.x !== width || this.uploaded.y !== height) {
       this.texture.dispose();
       this.uploaded.set(width, height);
-      this.mesh.material.uniforms.uSource.value.set(width, height);
+      this.measure(this.source);
     }
     this.texture.needsUpdate = true;
   }

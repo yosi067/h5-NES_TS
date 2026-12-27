@@ -1,19 +1,30 @@
 // ============================================================
 // 超級任天堂 (SNES/SFC) 模擬器核心
 // ============================================================
-// Ricoh 5A22 (65C816) CPU @ 3.58/2.68 MHz
-// PPU: 256×224 (Mode 1/7), 32768 色域, HDMA
-// APU: SPC700 @ 1.024 MHz + S-DSP 8 聲道 BRR
-// 支援 HiROM/LoROM 映射
-// 目標遊戲：超時空之鑰 (Chrono Trigger, 32Mbit HiROM)
+// cpu        主處理器 65C816 的指令
+// board      記憶體怎麼排、時間怎麼走、中斷
+// dma        資料傳輸 DMA／HDMA
+// ppu        畫面晶片的暫存器和記憶體；picture 把一條掃描線畫出來
+// apu        聲音這一側：spc700 是音效處理器，sdsp 是音效晶片
+// cartridge  卡帶；dsp1、cx4 是部分卡帶裡的輔助晶片
+// save       即時存檔；old_sound 是舊存檔裡聲音那一段的格式
+//
+// 處理器、畫面、聲音都和 Snes9x 逐個指令、逐個點、逐個取樣比對過，做法記在 docs/TROUBLESHOOTING.md。
 // ============================================================
 
-pub mod cpu;
-pub mod ppu;
 pub mod apu;
+pub mod board;
 pub mod cartridge;
 pub mod controller;
+pub mod cpu;
+pub mod cx4;
+mod debug;
 pub mod dma;
 pub mod dsp1;
-pub mod cx4;
 pub mod emulator;
+mod old_sound;
+mod picture;
+pub mod ppu;
+mod save;
+pub mod sdsp;
+mod spc700;
