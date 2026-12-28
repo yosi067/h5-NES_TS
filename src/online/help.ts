@@ -11,6 +11,9 @@ import { showToast } from '../ui/dialogs';
 import { api, type Moment } from './api';
 import { currentGame, loadBorrowed, loadOwn } from './play';
 
+/** 求救的時候用的核心，現在這顆讀不讀得懂；有幾款超任遊戲以前用 Snes9x，自製核心也讀得懂。 */
+const canRead = (core: string, now = getActiveBackend().saveKeyTag()): boolean => core === now || (core === 'snes9x' && now === 'snes');
+
 export class Help {
   moments: Moment[] = [];
   /** 正在幫誰過關。 */
@@ -59,7 +62,7 @@ export class Help {
     hideResumeBanner();
     try {
       const state = await api.momentData(moment.id);
-      if (runtime.currentCatalogFile !== moment.file || getActiveBackend().saveKeyTag() !== moment.core || !getActiveBackend().restoreSnapshot(state)) throw new Error('遊戲讀不了這個狀態');
+      if (runtime.currentCatalogFile !== moment.file || !canRead(moment.core) || !getActiveBackend().restoreSnapshot(state)) throw new Error('遊戲讀不了這個狀態');
       if (!back) this.helping = moment;
       showToast(back ? `${moment.name} 幫你過了，接著玩吧` : `過了之後打開選單，交給 ${moment.name}`, true);
       this.changed();

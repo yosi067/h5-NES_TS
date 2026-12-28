@@ -48,7 +48,7 @@ export const nativeAdapter: EmulatorBackend = {
   restoreSnapshot(data) {
     if (!isNativeCoreActive()) return false;
     clearAudioQueue();
-    if (!importNativeSnapshot(new TextDecoder().decode(data))) return false;
+    if (!importNativeSnapshot(data)) return false;
     renderNativeFrame();
     return true;
   },

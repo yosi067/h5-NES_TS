@@ -8,6 +8,7 @@ import { perfNow, recordEmulation, recordRender } from '../../features/perf-moni
 import { captureNativeRewind, rewindHeld, runFastForwardNativeFrames, stepNativeRewind } from '../../features/speed';
 import { applyNativePads, heldNativePads } from '../../input/native-input';
 import { renderFrame } from '../lifecycle';
+import { tellClock } from './cartridge-clock';
 import { createSnesFrameDiagnostics } from './snes-diagnostics';
 
 /** 各主機的實機幀率：FC NTSC 60.0988、GB 59.7275、GG 59.92 (3579545 / 228 / 262)。 */
@@ -23,6 +24,7 @@ export function startNativeLoop(): void {
 
   runtime.isRunning = true;
   syncAudioWorkletState();
+  tellClock();
 
   const coreType = runtime.nes?.getCoreType() || 'nes';
   const TARGET_FRAME_TIME = 1000 / targetFpsFor(coreType);
@@ -35,6 +37,9 @@ export function startNativeLoop(): void {
 
     const deltaTime = currentTime - lastFrameTime;
     lastFrameTime = currentTime;
+
+    // 分頁在背景、手機鎖住的時候，這裡整段時間都不會被叫到。
+    if (deltaTime > 1000) tellClock();
 
     accumulator += deltaTime;
 

@@ -21,6 +21,7 @@ import { NES_SLOT_FORMAT, TEXT_SLOT_FORMAT } from '../../saves/slot-formats';
 import { getSramKey } from '../../saves/sram';
 import { showToast } from '../../ui/dialogs';
 import { renderFrame } from '../lifecycle';
+import { tellClock } from './cartridge-clock';
 import { logSnesLoadStateDiagnostics } from './snes-diagnostics';
 
 // Native NES snapshots own complete hardware inside the current Rust instance.
@@ -200,7 +201,7 @@ export async function loadNativeState(slot: number): Promise<boolean> {
         return false;
       }
       if (nativeNes) settleNesAfterLoad(core);
-      else logSnesLoadStateDiagnostics();
+      else { tellClock(); logSnesLoadStateDiagnostics(); }
       console.log(`[SaveState] 讀取成功 ROM="${runtime.currentRomFilename}" key="${key}" slot=${slot}`);
       return true;
     } catch (error) {
@@ -238,18 +239,24 @@ export function persistNativeSram(): void {
   } catch (e) {
     console.error('SRAM 儲存失敗:', e);
   }
-  if (!data || writeSram(key, data)) return;
+  if (data) void keepSram(key, data);
+}
 
+
+/** @returns 有沒有寫進 localStorage；沒有的話，這次開著網頁的期間還讀得到 */
+export async function keepSram(key: string, data: string): Promise<boolean> {
+  if (writeSram(key, data)) return true;
   unsavedSram.set(key, data);
-  void makeLocalRoom(true).then(() => {
-    // 等待期間可能又存了更新的一份，補寫的一律是最新的。
-    const latest = unsavedSram.get(key);
-    if (latest === undefined || writeSram(key, latest)) return;
-    console.error(`SRAM 儲存失敗：localStorage 空間不足 key="${key}"`);
-    if (warnedSramKey === key) return;
+  await makeLocalRoom(true);
+  // 等待期間可能又存了更新的一份，補寫的一律是最新的。
+  const latest = unsavedSram.get(key);
+  if (latest === undefined || writeSram(key, latest)) return true;
+  console.error(`SRAM 儲存失敗：localStorage 空間不足 key="${key}"`);
+  if (warnedSramKey !== key) {
     warnedSramKey = key;
     showToast('⚠️ 遊戲裡的存檔寫不進瀏覽器，請改用選單的「存」', true);
-  });
+  }
+  return false;
 }
 
 

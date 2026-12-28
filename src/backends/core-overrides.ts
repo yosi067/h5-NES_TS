@@ -3,7 +3,8 @@
  *
  * 認的是檔案內容（大小加 CRC-32），不是檔名：玩家自己開同一份檔案也會走對的核心，
  * 名稱相近的其他版本（例如超任的勇者鬥惡龍 3）不受影響。
- * 自製核心修好某一款之後，把那一行刪掉就會換回來。兩種核心的存檔 key 不同（見 saves/save-keys.ts），不會互相覆蓋。
+ * 自製核心修好某一款之後，把那一行刪掉就會換回來。兩種核心的存檔放在不同位置（見 saves/save-keys.ts），不會互相覆蓋；
+ * 超任的會在開遊戲時換成自製核心的（saves/snes9x-saves.ts），FC 的還沒有做，換回來之前要先補上。
  */
 import { crc32 } from '../app/crc32';
 import type { EmulatorJsCore } from '../snes/snes9x-backend';
@@ -23,7 +24,6 @@ export const CORE_OVERRIDES: readonly CoreOverride[] = [
   { game: '半熟英雄', size: 655_392, crc: 0x216FE6AF, core: 'nes', symptom: '選完劇本後全黑' },
   { game: '瘋狂賽車', size: 24_592, crc: 0x868F5B95, core: 'nes', symptom: '標題畫面按開始沒有反應' },
   { game: '幽遊白書 爆鬥暗黑武術會', size: 262_160, crc: 0x44070CFA, core: 'nes', symptom: '畫面圖案錯亂' },
-  { game: '皇家騎士團 2（繁體中文 Beta 2）', size: 4_194_304, crc: 0x5FDC2849, core: 'snes', symptom: '全黑' },
 ];
 
 

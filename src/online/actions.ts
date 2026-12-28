@@ -10,6 +10,7 @@ import { mobileTools } from '../features/player-features';
 import { formatSaveTime } from '../features/save-meta';
 import { getSaveKey } from '../saves/save-keys';
 import { loadStateForUser } from '../saves/save-states';
+import { convertOldSave, oldSaveKey } from '../saves/snes9x-saves';
 import { getSramKey } from '../saves/sram';
 import { showRomSelector } from '../session/game-loader';
 import { desktopStage } from '../ui/desktop-controls';
@@ -178,11 +179,18 @@ export class Actions {
       ...(backend.supportsSaveStates ? [[getSaveKey('auto'), '離開時自動存的', 'auto'], ...[0, 1, 2, 3, 4].map((slot) => [getSaveKey(slot), `第 ${slot + 1} 格`, slot])] as Array<[string, string, number | 'auto']> : []),
       [getSramKey(), '遊戲裡存的', null],
     ];
+    const historyOf = async (key: string): Promise<Array<{ id: number; key: string; at: number }>> => {
+      const saves = await api.history(key), oldKey = backend.id === 'wasm' ? oldSaveKey(key) : null;
+      if (!oldKey) return saves;
+      // 以前用 Snes9x 存的也找得回來；換成現在這一組之後的就不用再列一次。
+      const first = Math.min(...saves.map(({ at }) => at));
+      return [...saves, ...(await api.history(oldKey)).filter(({ at }) => at < first)];
+    };
     closeMenus();
     let versions;
     try {
       await this.parts.sync();
-      versions = (await Promise.all(keys.map(async ([key, label, slot]) => (await api.history(key)).map((save) => ({ ...save, label, slot }))))).flat().sort((a, b) => b.at - a.at);
+      versions = (await Promise.all(keys.map(async ([key, label, slot]) => (await historyOf(key)).map((save) => ({ ...save, label, slot, to: key }))))).flat().sort((a, b) => b.at - a.at);
     } catch { showToast('現在連不上，等一下再試'); return; }
     if (!versions.length) { showToast('這款遊戲在雲端還沒有存檔'); return; }
     const list = document.createElement('div');
@@ -198,13 +206,14 @@ export class Actions {
   }
 
   /** 放回原來那一格再照平常的方式讀；被換掉的那一份也還在雲端。 */
-  private async goBack(file: string, { id, key, slot }: { id: number; key: string; slot: number | 'auto' | null }): Promise<void> {
+  private async goBack(file: string, { id, key, slot, to }: { id: number; key: string; slot: number | 'auto' | null; to: string }): Promise<void> {
     try {
-      const bytes = await api.save(id);
+      const saved = await api.save(id), bytes = key === to ? saved : convertOldSave(key, saved);
+      if (!bytes) throw new Error('讀不懂');
       // 遊戲裡存的要重新開機才會讀，而且要等現在這一局收好才能換。
       if (slot === null) await showRomSelector();
-      if (!await deviceSaves.write(key, bytes, Date.now())) throw new Error('放不下');
-      await this.parts.cloud.restored([key]);
+      if (!await deviceSaves.write(to, bytes, Date.now())) throw new Error('放不下');
+      await this.parts.cloud.restored([to]);
       void this.parts.sync();
       if (slot === null) { await loadOwn(file); return; }
       const ok = slot === 'auto' ? getActiveBackend().restoreSnapshot(bytes) : await loadStateForUser(slot);

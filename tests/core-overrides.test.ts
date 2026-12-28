@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { crc32 } from '../src/app/crc32';
 import { CORE_OVERRIDES, findCoreOverride } from '../src/backends/core-overrides';
+import { shouldUseSnes9x } from '../src/snes/snes9x-backend';
 
 const catalog = JSON.parse(readFileSync('public/roms.json', 'utf8').replace(/^\uFEFF/, '')) as {
   roms: Array<{ name: string; file: string; system: string }>;
@@ -26,10 +27,10 @@ describe('備用核心對照表', () => {
     for (const item of CORE_OVERRIDES) expect(findCoreOverride(new Uint8Array(item.size))).toBeNull();
   });
 
-  it('遊戲庫裡剛好是這幾款改用備用核心，其他 FC 與超任都留在原本的核心', async () => {
+  it('遊戲庫裡剛好是這幾款改用備用核心；其他 FC 和所有超任遊戲都用自製核心', async () => {
     const routed: Record<string, string> = {};
     for (const rom of catalog.roms.filter((item) => item.system === 'nes' || item.system === 'snes')) {
-      const core = findCoreOverride(await romBytes(rom.file));
+      const bytes = await romBytes(rom.file), core = findCoreOverride(bytes) ?? (rom.system === 'snes' && shouldUseSnes9x(bytes) ? 'snes' : null);
       if (core) routed[rom.file] = core;
     }
     expect(routed).toEqual({
@@ -38,7 +39,6 @@ describe('備用核心對照表', () => {
       '半熟英雄.zip': 'nes',
       '瘋狂賽車.zip': 'nes',
       '幽游白書-爆斗暗黑武術會.zip': 'nes',
-      '0027 - 皇家騎士團2 (繁)(Beta2)(Lula).zip': 'snes',
     });
   }, 60_000);
 });

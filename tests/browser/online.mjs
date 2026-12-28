@@ -6,17 +6,18 @@
  *
  * 每一項都有自己的伺服器和玩家，互不影響，所以可以同時跑。
  */
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { openBrowser, pause, PHONES, waitUntil } from './kit.mjs';
+import { brotliDecompressSync } from 'node:zlib';
+import { difference, gamePicture, openBrowser, pause, PHONES, waitUntil } from './kit.mjs';
 import { inLobby, nextVersion, openDevice, openMenu, openServer, party, play, press, signIn } from './online-kit.mjs';
 
 const { values: options } = parseArgs({ options: { only: { type: 'string' }, shots: { type: 'string' }, software: { type: 'boolean' } } });
 if (options.shots) mkdirSync(options.shots, { recursive: true });
 
-const BATTLE = '坦克大戰(打坦克，Battle City).zip', KUNIO = '热血格斗中文.nes', GOKU = 'Dragon Ball Z - Super Butouden 2 (Japan) (Rev 1).zip';
+const BATTLE = '坦克大戰(打坦克，Battle City).zip', KUNIO = '热血格斗中文.nes', GOKU = 'Dragon Ball Z - Super Butouden 2 (Japan) (Rev 1).zip', TENGAI = '天外魔境_零.smc';
 const shot = (page, name) => options.shots && page.screenshot({ path: join(options.shots, `${name}.png`) });
 
 /** 記下房主那一邊真的送進遊戲的按鍵：[玩家, 按鍵]。 */
@@ -54,6 +55,17 @@ async function healthy(pages, problems) {
     problems.push(...page.errors.map((error) => `${name}：網頁出錯 ${error}`));
     problems.push(...page.warnings.filter((text) => /不一樣|沒有做完|打不開/.test(text)).map((text) => `${name}：${text}`));
   }
+}
+
+/** 兩個人一起玩超任：順順地跑，不用中途重新對齊。 */
+async function smooth({ server, browser, problems }, file) {
+  const { host, friend } = await together(server, browser, { system: 'snes', file });
+  await pause(8000);
+  const [one, two] = await Promise.all([party(host), party(friend)]);
+  if (one.epoch !== 1 || one.frame < 400) problems.push(`沒有順順地跑：第 ${one.epoch} 輪、${one.frame} 格`);
+  if (Math.abs(one.frame - two.frame) > 20) problems.push(`兩邊差太多格：${one.frame}、${two.frame}`);
+  await shot(friend, `snes-friend-${file.slice(0, 4)}`);
+  return healthy({ 房主: host, 朋友: friend }, problems);
 }
 
 const CHECKS = {
@@ -108,15 +120,9 @@ const CHECKS = {
     return healthy({ 房主: host, 朋友: friend }, problems);
   }],
 
-  snes: ['超任', async ({ server, browser, problems }) => {
-    const { host, friend } = await together(server, browser, { system: 'snes', file: GOKU });
-    await pause(8000);
-    const [one, two] = await Promise.all([party(host), party(friend)]);
-    if (one.epoch !== 1 || one.frame < 400) problems.push(`沒有順順地跑：第 ${one.epoch} 輪、${one.frame} 格`);
-    if (Math.abs(one.frame - two.frame) > 20) problems.push(`兩邊差太多格：${one.frame}、${two.frame}`);
-    await shot(friend, 'snes-friend');
-    return healthy({ 房主: host, 朋友: friend }, problems);
-  }],
+  snes: ['超任', (site) => smooth(site, GOKU)],
+  // 卡帶裡有時鐘：不能一邊照自己的電腦對時，另一邊沒有。
+  clock: ['超任，卡帶裡有特殊晶片和時鐘', (site) => smooth(site, TENGAI)],
 
   arcade: ['街機，換遊戲、觀戰', async ({ server, browser, problems }) => {
     const { host, friend, code } = await together(server, browser, { system: 'arcade', file: 'dino.zip' });
@@ -213,6 +219,40 @@ const CHECKS = {
     if ((await helper.evaluate(() => Object.keys(localStorage))).some((key) => key.startsWith('emu_'))) problems.push('幫忙的人自己的存檔被動到了');
     if ((await party(helper)).cloud.count) problems.push('朋友的進度被當成自己的存到雲端了');
     return healthy({ 卡關: stuck, 幫忙: helper }, problems);
+  }],
+
+  /** 有六款超任遊戲以前是用 Snes9x 跑的；那時候放上雲端的存檔、丟給朋友的求救，換核心以後都還能用。 */
+  snes9x: ['以前用 Snes9x 存的', async ({ server, browser, problems }) => {
+    const me = await openDevice(browser), friend = await openDevice(browser, { phone: true, size: PHONES.直拿 });
+    await Promise.all([signIn(me, await server.invite(true), '小明'), signIn(friend, await server.invite(), '小華')]);
+    const samples = JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/old-snes9x-saves.json.br', import.meta.url))).toString('utf8'));
+    const { file, states, pictures } = samples['瑪利歐 RPG'], [first, second] = [['0', 0], ['auto', 1]].map(([slot]) => ({ state: Object.entries(states).find(([key]) => key.endsWith(`_${slot}`))[1], picture: Buffer.from(pictures[slot], 'base64') }));
+    const slot = Object.keys(states).find((key) => key.endsWith('_0'));
+    const looksLike = (page, { picture }) => waitUntil(async () => difference(await gamePicture(page, 1 / 14), picture) < 9, 8000);
+    // 同一格存過兩次，都在雲端。
+    for (const [i, { state }] of [first, second].entries()) {
+      await me.evaluate(async ([key, base64, at]) => { const { cloud, sync } = window.h5online; await cloud.store.write(key, Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)), at); await sync(); }, [slot, state, Date.now() - (2 - i) * 3600_000]);
+    }
+    await play(me, 'snes', file); await me.keyboard.press('F7');
+    if (!await looksLike(me, second)) problems.push('最近存的那一次讀不出來');
+    await openMenu(me); await press(me, '以前的進度');
+    await me.locator('.online-history button').first().waitFor();
+    const history = await me.locator('.online-history button', { hasText: '第 1 格' }).count();
+    if (history !== 2) problems.push(`存過兩次，卻列出 ${history} 份`);
+    await shot(me, 'snes9x-history');
+    await me.locator('.online-history button', { hasText: '第 1 格' }).last().click();
+    if (!await looksLike(me, first)) problems.push(`更早的那一次拿不回來：${await me.evaluate(() => window.toasts)}`);
+    // 換核心以前丟出來的求救。
+    await friend.evaluate(async ([file, base64]) => {
+      const about = new TextEncoder().encode(JSON.stringify({ file, core: 'snes9x', picture: 'data:image/webp;base64,AAAA', parent: null })), length = new Uint8Array(4), state = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      new DataView(length.buffer).setUint32(0, about.length);
+      const answer = await fetch('/api/moment', { method: 'POST', body: new Blob([length, about, await new Response(new Blob([state]).stream().pipeThrough(new CompressionStream('gzip'))).blob()]) });
+      if (!answer.ok) throw new Error(`求救沒有送出去：${answer.status}`);
+    }, [file, second.state]);
+    await me.evaluate(() => window.showRomSelector());
+    await me.locator('.online-chip', { hasText: '小華 卡關了' }).click(); await press(me, '幫他過');
+    if (!await me.waitForFunction(() => window.h5online.help.helping, null, { timeout: 15_000 }).catch(() => null) || !await looksLike(me, second)) problems.push(`朋友以前的求救打不開：${await me.evaluate(() => window.toasts)}`);
+    return healthy({ 自己: me, 朋友: friend }, problems);
   }],
 
   others: ['其他主機：GB 觀戰、MD 求救、N64', async ({ server, browser, problems }) => {
