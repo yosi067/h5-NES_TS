@@ -55,7 +55,7 @@
 | 目錄 | 職責 | 重要檔案 |
 |---|---|---|
 | `app/` | 共用狀態、偏好設定、儲存小工具、除錯入口 | `runtime.ts`、`preferences.ts`、`storage.ts`、`debug-globals.ts` |
-| `backends/` | 後端介面、登錄表、四種後端的啟動與 adapter、哪些遊戲改用備援核心 | `types.ts`、`registry.ts`、`lifecycle.ts`、`active.ts`、`core-overrides.ts` |
+| `backends/` | 後端介面、登錄表、四種後端的啟動與 adapter | `types.ts`、`registry.ts`、`lifecycle.ts`、`active.ts` |
 | `backends/native/` | 自製核心：挑選並載入核心、載入 ROM、幀迴圈、繪製、存檔、SFC 開發診斷 | `load-core.ts`、`native-core.ts`、`native-loop.ts`、`native-saves.ts` |
 | `backends/fbneo/` | 街機：ROM set、幀迴圈、畫面旋轉 | `fbneo-backend.ts`、`fbneo-adapter.ts` |
 | `backends/emulatorjs/` | EmulatorJS iframe 的啟停與存檔佇列 | `emulatorjs-backend.ts`、`emulatorjs-saves.ts` |
@@ -72,7 +72,7 @@
 | `game-profiles/` | 中文化圖層、選單覆蓋、數值調整 | `text-overlay.ts` |
 | `wasm/` | wasm-pack 產物，不要手改 | |
 
-Rust 核心在 `nes-wasm/src/`：根目錄是 FC，`gb/`、`gg/`、`snes/` 各是一台主機，`lib.rs` 提供統一的 `EmuWasm` API。
+Rust 核心在 `nes-wasm/src/`：`nes/`、`gb/`、`gg/`、`snes/` 各是一台主機，`lib.rs` 提供統一的 `EmuWasm` API。
 
 ---
 
@@ -126,12 +126,9 @@ getActiveBackend().saveState(slot);
 路由分兩個地方：
 
 - `session/game-loader.ts` 先判斷街機 ROM set：檔名要對得上（`isFbNeoArcadeRomName`），而且目錄上寫的主機也是街機。有些 FC 遊戲的檔名和街機版相同。
-- 其餘交給 `backends/native/native-core.ts` 的 `startGame()`。它依副檔名送去 N64 或 Mega Drive；SFC 用 `shouldUseSnes9x()` 看檔頭，卡帶裡有自製核心還沒做或沒比對過的晶片（例如 SuperFX）才改用 Snes9x。FC 遇到自製核心不支援的 Mapper 或已知黑畫面時，改用 EmulatorJS FCEUmm。
+- 其餘交給 `backends/native/native-core.ts` 的 `startGame()`。它依副檔名送去 N64 或 Mega Drive；SFC 用 `shouldUseSnes9x()` 看檔頭，卡帶裡有自製核心還沒做或沒比對過的晶片（例如 SuperFX）才改用 Snes9x。FC 只有自製核心沒做的卡帶晶片才改用 EmulatorJS FCEUmm。遊戲庫裡的 FC 和超任全部由自製核心跑（`tests/library-cores.test.ts` 會檢查），備用核心只留給玩家自己打開的遊戲。
 
-有兩份名單處理「開得起來，但玩不了」的遊戲：
-
-- `backends/core-overrides.ts`：自製核心目前跑不對的遊戲，改交給 EmulatorJS。認的是檔案內容（大小加 CRC-32），不是檔名。自製核心修好某一款之後，刪掉那一行就會換回來。
-- `n64/stable-mode.ts`：動態重新編譯會讓它停住的 N64 遊戲，改用直譯模式執行。名單以外的遊戲萬一停住，會自動用直譯模式重開一次，並記在這台裝置上。
+「開得起來，但玩不了」的 N64 遊戲列在 `n64/stable-mode.ts`：動態重新編譯會讓它停住，改用直譯模式執行。名單以外的遊戲萬一停住，會自動用直譯模式重開一次，並記在這台裝置上。
 
 每個後端啟動前都會先停掉其他後端，再設定 `runtime.activeBackend`，所以同一時間只會有一個 adapter 生效。
 
@@ -198,8 +195,8 @@ EmulatorJS 在 iframe 裡用自己的迴圈。Mupen64Plus 直接畫在 WebGL2 �
 
 ### FC 的兩種存檔
 
-- **同核心暫存 token**（`#NES-TEMP-2:`）：存在記憶體的 `WeakMap`，綁定目前的核心實例，速度最快、狀態最完整。永遠不寫進 localStorage。
-- **持久存檔**（`NES-SAVE-1:`）：可跨重新整理，存放順序同下。
+- **同核心暫存 token**（`#NES-TEMP-2:`）：存在記憶體的 `WeakMap`，綁定目前的核心實例，速度最快。永遠不寫進 localStorage。
+- **持久存檔**（`NES-SAVE-1:`）：可跨重新整理，存放順序同下。2026-12-29 起內容換成精簡的格式，一份 20～31 KB（以前約 540 KB）；以前的照樣讀得到，但舊版網站讀不了新的。
 
 讀檔時，同一次遊玩中存過的欄位優先用 token，否則讀持久存檔。
 
@@ -215,12 +212,12 @@ EmulatorJS 在 iframe 裡用自己的迴圈。Mupen64Plus 直接畫在 WebGL2 �
 
 EmulatorJS 另有自己的流程（`backends/emulatorjs/emulatorjs-saves.ts`），同樣是 IndexedDB 優先。
 
-以前用 Snes9x 跑、現在用自製核心的六款超任遊戲，`saves/snes9x-saves.ts` 在載入遊戲前把 Snes9x 那一組存檔換過來，見 [SNES-37](TROUBLESHOOTING.md#snes-37讀-snes9x-的存檔--六款改用自製核心)。
+以前用備用核心跑、現在用自製核心的遊戲（超任六款、FC 十六款），`saves/old-core-saves.ts` 在載入遊戲前把備用核心那一組存檔換過來，見 [SNES-37](TROUBLESHOOTING.md#snes-37讀-snes9x-的存檔--六款改用自製核心) 和 [NES-12](TROUBLESHOOTING.md#nes-12讀-fceumm-的存檔--最後-16-款改用自製核心)。
 
 ### 相容性守則
 
 - 不要改任何 key 的格式，也不要改 `saveKeyTag()` 的回傳值。
-- Rust 端被序列化進存檔的結構（例如 `FceummFirResampler`）不能增減欄位，否則舊存檔會讀不進來。
+- Rust 端被序列化進存檔的結構不能增減欄位，否則舊存檔會讀不進來。FC 的在 `nes/state.rs`（以前的格式在 `old_state.rs`），`nes-wasm/fixtures/` 裡的樣本會抓到不小心的改動。
 - 改動核心後，用舊版 WASM 存一份檔、在新版讀入，確認接下來的畫面與聲音逐位元相同。驗證腳本的做法見[第 12 節](#12-測試驗證與部署)。
 
 ---
@@ -282,11 +279,9 @@ N64 用 Mupen64Plus 自己的 SDL 音訊。EmulatorJS 在 iframe 內出聲。
 
 ### 已完成的最佳化
 
-- **FC 音訊重取樣**：具名剖析顯示，FC 每幀約三成時間花在 FCEUmm 品質的 1,024 階 FIR 重取樣。內迴圈改成正向切片；乘積確定在 32 位元範圍內時用 32 位元乘法。輸出與原演算法逐位元相同，並有測試保證。
+- **FC 整顆核心**：處理器以外的晶片等到有人要看才補上進度，沒人打擾的掃描線一次畫完，聲音只在音量改變時才計算。在 Node 裡量，每格 1.9 ms → 0.2 ms，做法見 [NES-11](TROUBLESHOOTING.md#nes-11照真機的時間重寫和-mesen-逐點比對)。
 - **wasm-opt**：重新啟用 `-O3`，只允許 Rust 本來就會輸出的 WASM 功能，不提高瀏覽器需求。
-- 合計 FC 每幀約 3.6 ms → 2.9 ms，GB 約快 13%，WASM 檔小 5%。
-- **兩份核心**：`npm run wasm:build` 把同一份程式編成一般版（`nes_wasm_bg.wasm`）和用向量指令算聲音濾波的快速版（`nes_wasm_simd_bg.wasm`），`load-core.ts` 在開啟時依裝置挑一份，舊裝置照樣能用一般版。兩份的畫面、聲音與存檔逐位元相同，由 `tests/core-builds.test.ts` 保證。
-- **FC 畫面**：一個畫面將近九萬個點，先分出只要計時或只要輸出像素的點，不必每一點都把所有時機檢查一遍。連同快速版，FC 每幀再少約四成（多款遊戲平均 5.1 ms → 3.1 ms），結果與原本的做法逐點比對過。
+- **兩份核心**：`npm run wasm:build` 把同一份程式編成一般版（`nes_wasm_bg.wasm`）和整顆都用向量指令的快速版（`nes_wasm_simd_bg.wasm`，超任每格約快 7%），`load-core.ts` 在開啟時依裝置挑一份，舊裝置照樣能用一般版。兩份的畫面、聲音與存檔逐位元相同，由 `tests/core-builds.test.ts` 保證。
 
 ### Worker 的評估
 
@@ -353,6 +348,6 @@ N64 用 Mupen64Plus 自己的 SDL 音訊。EmulatorJS 在 iframe 內出聲。
 
 - **N64**：沒有即時存檔與自動存檔，不支援快轉。iPhone 在複雜場景仍會卡頓。
 - **EmulatorJS 遊戲**：不支援倒帶。
-- **GB、GG 的讀檔**：讀檔後的聲音和「不讀檔一路玩下去」會有極小差異，不影響遊戲進度。這是既有行為，新舊版本相同。
+- **GB 的讀檔**：讀檔後的聲音和「不讀檔一路玩下去」會有極小差異，不影響遊戲進度。這是既有行為，新舊版本相同。
 - **`npm run lint`**：專案目前沒有 ESLint 設定檔，所以無法執行。
 - **wasm-opt 功能清單**：若日後 Rust 預設輸出新的 WASM 功能，建置會在 wasm-opt 步驟明確失敗。屆時把該功能加入 `nes-wasm/Cargo.toml` 的清單即可。

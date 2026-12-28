@@ -60,7 +60,7 @@ src/
 ├── storage/               # IndexedDB 存檔儲存
 ├── data/rom-metadata/     # 遊戲資料
 └── wasm/                  # wasm-pack 產物（勿手改）
-nes-wasm/src/              # Rust 核心：NES（根目錄）、gb/、gg/、snes/
+nes-wasm/src/              # Rust 核心：nes/（FC）、gb/、gg/、snes/
 game-profiles/             # 遊戲 profile 原始檔、翻譯與 schema
 public/                    # 靜態資源、樣式、roms.json、遊戲資料、AudioWorklet、編譯後 profile
 roms/                      # 本機 ROM（不隨文件說明散布）
@@ -78,7 +78,7 @@ artifacts/                 # 可重現的研究輸出與 N64 runtime 資產
 - **自動暫停**：要讓遊戲先停著，一律用 `src/session/auto-pause.ts` 的 `gameHold.hold()`，做完再呼叫它回傳的函式；同時有好幾個地方要它停著時，全部放手才會繼續。規則在 `src/features/game-hold.ts`。N64 核心自己的 `pause()` 會讓核心當掉，改用 `n64-backend.ts` 的 `setN64Frozen()` 停住主迴圈。
 - **存檔縮圖**：`src/features/save-pictures.ts`，放在自己的 IndexedDB `h5emu-save-pictures`，不動存檔、不進備份檔。每張圖都記著是哪一次存的，時間對不上就不顯示。
 - **返回鍵**：會蓋住畫面的面板要在 `src/main.ts` 的 `setupBackButton([...])` 登錄成一層，開關時呼叫 `syncBackButton()`；沒有登錄的話，手機按返回會跳過它直接退到下一層。
-- **改用備援核心的遊戲**：`src/backends/core-overrides.ts`（認檔案內容）與 `src/n64/stable-mode.ts`（認卡帶代碼）。每一筆都寫著在原本核心上的症狀，修好之後刪掉那一筆即可。
+- **要用穩定模式的 N64 遊戲**：`src/n64/stable-mode.ts`（認卡帶代碼）。每一筆都寫著症狀，修好之後刪掉那一筆即可。
 - **樣式**：`index.html` 的 `<link>` 依序載入 `public/styles/`（基礎到最後覆寫）與 `public/*.css`，順序就是疊加優先序。大廳的緊湊版面看 `body.lobby-compact`，遊戲中的橫向掌機看 `body.mobile-landscape-mode`，兩者的條件不同（`src/ui/responsive.ts`）。
 - **效能面板**：網址加 `?perf=1` 或遊戲中按 `F9`。顯示畫面／模擬 fps、每幀模擬與繪製耗時、長幀與音訊斷音；`window.h5Perf.snapshot()` 可供自動化量測。自製 SFC 核心的開發診斷記錄需加 `?snesDiag=1`。
 
@@ -110,7 +110,7 @@ artifacts/                 # 可重現的研究輸出與 N64 runtime 資產
 
 | 系統 | 主要後端 | 備援／例外 |
 |---|---|---|
-| NES / FC | Rust WASM | 原生核心拒絕的 Mapper 或已知黑畫面 ROM 改走 EmulatorJS FCEUmm |
+| NES / FC | Rust WASM | 遊戲庫的都用這顆；自己打開的遊戲，沒做的卡帶晶片改走 EmulatorJS FCEUmm |
 | Game Boy、Game Gear、Master System | Rust WASM | — |
 | SFC / SNES | Rust WASM | SuperFX 和沒比對過的 SA-1、S-DD1、SPC7110 遊戲改走 EmulatorJS Snes9x iframe |
 | Mega Drive / Genesis | EmulatorJS Genesis Plus GX（`EJS_core` 為 `segaMD`） | — |
@@ -172,7 +172,7 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 
 `layout` 的標準是在 Windows 上量的。同樣是 Windows 時，每個位置最多只能差 1 像素；GitHub 的機器是 Linux，沒有中文字型，所以容許差 8 像素，寬度跟著文字走的按鈕（`layout.mjs` 的 `FOLLOWS_TEXT`）容許差 24 像素。
 
-`tests/browser/fixtures/` 的 `old-saves.json.br` 和 `old-snes9x-saves.json.br` 是舊版網站產生的存檔樣本，用來證明改版後還讀得到。**不要用新版重新產生**，否則這項檢查就沒有意義。
+`tests/browser/fixtures/` 的 `old-saves.json.br`、`old-snes9x-saves.json.br`、`old-fceumm-saves.json.br` 是舊版網站產生的存檔樣本，用來證明改版後還讀得到。**不要用新版重新產生**，否則這項檢查就沒有意義。
 
 ## 新增或修正核心功能
 
@@ -181,7 +181,7 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 3. 在 `nes-wasm/src/` 修改，`npm run wasm:build` 後回到瀏覽器驗證。
 4. 補上可重現的測試，並把根因與修正寫進 [問題與修復紀錄](TROUBLESHOOTING.md)。
 
-新增 NES Mapper 時，修改 `nes-wasm/src/mappers.rs`（早期的 TypeScript 核心已移除）。
+新增 FC 的卡帶晶片時，看 `nes-wasm/src/nes/mappers.rs`（常見的）和 `boards.rs`（少見的，以及檔頭寫錯的遊戲）。
 
 ## 部署
 

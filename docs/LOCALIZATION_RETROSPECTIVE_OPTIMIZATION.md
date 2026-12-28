@@ -29,7 +29,7 @@
 
 ## P0：操作正確性與信任
 
-- **暫存語意**：原生 NES 目前是最近 16 次完整記憶體快照，不是永久 16 個槽（也不是每 16 幀過期）。反覆覆寫同一槽會淘汰其他舊快照，前端可能到讀取失敗才知過期。所有入口共用訊息。證據：[核心](../nes-wasm/src/emulator.rs)、[前端](../src/main.ts)。
+- **暫存語意**：原生 NES 目前是最近 16 次完整記憶體快照，不是永久 16 個槽（也不是每 16 幀過期）。反覆覆寫同一槽會淘汰其他舊快照，前端可能到讀取失敗才知過期。所有入口共用訊息。證據：[核心](../nes-wasm/src/nes/game.rs)、[前端](../src/main.ts)。
 - **讀檔中文**：硬體已完整恢復，但文字觀察證據重設，既有對話可能變回日文。不用截圖猜字；加換 ROM／重設／重複讀檔回歸。
 - **可攜式存檔**：目前刻意拒絕舊不完整資料。需版本、ROM／核心識別、全部 mapper／APU／DMA 狀態、長度限制、原子驗證、升級策略與跨重啟測試；不能只把 in-memory token 下載成檔。
 
@@ -46,7 +46,7 @@
 | dirty cache | 字未變時減少重算 | palette、CHR、世代、sprite、捲動都會改變安全位置；key 必須含來源證據，**不能跳過驗證** |
 | `measureText()` | 量測／快取重複 shaping | 不能斷定造成 DOM layout thrashing；也不是每幀處理全部 2,199 筆譯文 |
 | WASM view | — | memory 增長會使 view 失效；重取 buffer 是正確性保護，共用只能在所有可能配置的呼叫之後建立 |
-| [卡帶](../nes-wasm/src/cartridge.rs) | 深複製含 ROM vector，16 次快照增加記憶體；先量 peak，再考慮共用不可變 ROM／只複製可變狀態 | 不得共享 mutable mapper／RAM |
+| [卡帶](../nes-wasm/src/nes/cartridge.rs) | 深複製含 ROM vector，16 次快照增加記憶體；先量 peak，再考慮共用不可變 ROM／只複製可變狀態 | 不得共享 mutable mapper／RAM |
 
 **驗收**：同輸入的硬體／原 framebuffer 與既有安全遮罩測試不退步，再比 p95、配置量與音訊；不以「感覺順」過關。
 
