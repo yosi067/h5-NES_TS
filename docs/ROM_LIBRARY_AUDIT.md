@@ -212,7 +212,7 @@
 | 半熟英雄 | 選完劇本後全黑 | 改用 EmulatorJS FCEUmm |
 | 瘋狂賽車 | 標題畫面按開始沒有反應 | 改用 EmulatorJS FCEUmm |
 | 幽遊白書 爆鬥暗黑武術會 | 畫面圖案錯亂 | 改用 EmulatorJS FCEUmm |
-| 皇家騎士團 2（繁體中文 Beta 2） | 全黑 | 改用 EmulatorJS Snes9x |
+| 皇家騎士團 2（繁體中文 Beta 2） | 全黑 | 先改用 EmulatorJS Snes9x；2026-12-28 換回修好的自製核心 |
 | 瑪利歐網球 64 | 開頭商標就停住 | N64 改用穩定模式（直譯） |
 | 神龍之謎 36 計 | 兩種核心都跑不好 | 從清單隱藏，ROM 檔案保留 |
 
