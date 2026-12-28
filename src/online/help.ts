@@ -11,8 +11,8 @@ import { showToast } from '../ui/dialogs';
 import { api, type Moment } from './api';
 import { currentGame, loadBorrowed, loadOwn } from './play';
 
-/** 求救的時候用的核心，現在這顆讀不讀得懂；有幾款超任遊戲以前用 Snes9x，自製核心也讀得懂。 */
-const canRead = (core: string, now = getActiveBackend().saveKeyTag()): boolean => core === now || (core === 'snes9x' && now === 'snes');
+/** 求救的時候用的核心，現在這顆讀不讀得懂；有些超任、FC 遊戲以前用備用核心（都標成 snes9x），自製核心也讀得懂。 */
+const canRead = (core: string, now = getActiveBackend().saveKeyTag()): boolean => core === now || (core === 'snes9x' && ['snes', 'nes'].includes(now));
 
 export class Help {
   moments: Moment[] = [];

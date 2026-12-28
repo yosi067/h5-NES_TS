@@ -21,7 +21,8 @@ async function openCore(wasm: string): Promise<Core> {
 
 function play(core: Core, rom: string, frames: number) {
   core.setAudioSampleRate(44_100);
-  expect(core.loadRom(new Uint8Array(file(`roms/${rom}`)))).toBe(true);
+  const data = new Uint8Array(file(`roms/${rom}`));
+  expect(rom.endsWith('.sfc') ? core.loadSnesRom(data) : rom.endsWith('.gg') ? core.loadGgRom(data) : core.loadRom(data)).toBe(true);
   const memory = core.getWasmMemory() as WebAssembly.Memory;
   const sound: Buffer[] = [];
   for (let frame = 0; frame < frames; frame++) {
@@ -34,7 +35,7 @@ function play(core: Core, rom: string, frames: number) {
   return {
     sound: Buffer.concat(sound),
     picture: copy(memory, core.getFrameBufferPtr(), core.getFrameBufferLen()),
-    state: core.exportPersistentSaveState(),
+    state: core.exportPersistentSaveState() || core.exportSaveState(),
   };
 }
 
@@ -47,7 +48,12 @@ describe('兩份核心', () => {
     fast = await openCore('nes_wasm_simd_bg.wasm');
   });
 
-  it.each(['SuperMarioBros3.nes', '超级玛丽.nes'])('%s 的結果完全相同', (rom) => {
+  it.each([
+    'SuperMarioBros3.nes',
+    'Super Mario World (USA).sfc',
+    'Sonic Drift 2 (World).gg',
+    'Super Mario Land 2 - 6 Golden Coins (USA, Europe) (Rev 2).gb',
+  ])('%s 的結果完全相同', (rom) => {
     const a = play(normal, rom, 420);
     const b = play(fast, rom, 420);
     expect(a.sound.length).toBeGreaterThan(300_000 * 4);

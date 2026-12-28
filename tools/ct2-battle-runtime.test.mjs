@@ -62,7 +62,7 @@ test('original match writer source and completed-frame evidence', () => {
     assert.ok(seen.size > 0);
     assert.ok(visible.size > 0);
     assert.ok(translated.has('聖保羅'));
-    assert.ok(translated.has('巴賓頓'));
+    assert.ok(translated.has('塔哈馬塔'));
     assert.ok([...translated.keys()].some(text => text.includes('射門')));
     assert.deepEqual(rom,original);
   } finally { core.free(); vanilla.free(); }

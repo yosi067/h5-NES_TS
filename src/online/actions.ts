@@ -10,7 +10,7 @@ import { mobileTools } from '../features/player-features';
 import { formatSaveTime } from '../features/save-meta';
 import { getSaveKey } from '../saves/save-keys';
 import { loadStateForUser } from '../saves/save-states';
-import { convertOldSave, oldSaveKey } from '../saves/snes9x-saves';
+import { convertOldSave, oldSaveKey } from '../saves/old-core-saves';
 import { getSramKey } from '../saves/sram';
 import { showRomSelector } from '../session/game-loader';
 import { desktopStage } from '../ui/desktop-controls';
@@ -182,7 +182,7 @@ export class Actions {
     const historyOf = async (key: string): Promise<Array<{ id: number; key: string; at: number }>> => {
       const saves = await api.history(key), oldKey = backend.id === 'wasm' ? oldSaveKey(key) : null;
       if (!oldKey) return saves;
-      // 以前用 Snes9x 存的也找得回來；換成現在這一組之後的就不用再列一次。
+      // 以前用備用核心存的也找得回來；換成現在這一組之後的就不用再列一次。
       const first = Math.min(...saves.map(({ at }) => at));
       return [...saves, ...(await api.history(oldKey)).filter(({ at }) => at < first)];
     };

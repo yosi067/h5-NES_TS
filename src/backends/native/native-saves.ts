@@ -40,6 +40,12 @@ function isNativeNes(core: EmuWasm | null): boolean {
 }
 
 
+/** 收得起來、換一台裝置也讀得到的存檔。FC 的 exportSaveState 只在同一個核心裡有用。 */
+export function exportState(core: EmuWasm): string {
+  return isNativeNes(core) ? core.exportPersistentSaveState() : core.exportSaveState();
+}
+
+
 /** FC 存讀前的共同檢查：載入中或欄位超出範圍時一律拒絕。 */
 function canUseNesSlot(slot: number): boolean {
   return Boolean(runtime.currentRomFilename) && !runtime.gameLoadAbortController

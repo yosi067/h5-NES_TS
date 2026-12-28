@@ -45,8 +45,6 @@ export function currentMachine(): Machine | null {
     save: () => nes.exportRewindState(),
     load(state) {
       if (!nes.importRewindState(state)) return false;
-      // FC 靜音時會連聲音的中斷一起停掉，遊戲就跑得不一樣了；連線時一律開著，要不要出聲在播放那一端決定。
-      if (core === 'nes') nes.setAudioEnabled(true);
       nes.consumeAudioSamples();
       clearAudioQueue();
       return true;

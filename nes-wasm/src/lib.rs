@@ -4,15 +4,14 @@
 // 本模組提供 NES 與 Game Boy 的完整硬體模擬，
 // 透過統一的 WASM 介面暴露給 JavaScript 使用。
 //
-// NES 模組：
-// - cpu: 6502 CPU 模擬（含所有合法指令與定址模式）
-// - ppu: 圖形處理器模擬（背景、精靈、捲軸）
-// - apu: 音效處理器模擬（脈衝、三角、雜訊、DMC、混音）
-// - bus: 記憶體匯流排（CPU/PPU 位址空間映射）
-// - cartridge: 卡帶與 iNES 格式解析
-// - mappers: 各種記憶體映射器（Mapper 0~4 等）
-// - controller: 控制器輸入處理
-// - emulator: 整合所有元件的模擬器主體
+// NES 模組（`nes/mod.rs` 是主體，負責時間、中斷和 DMA）：
+// - nes::cpu: 6502 CPU（含沒公開的指令）
+// - nes::ppu: 2C02 圖形處理器
+// - nes::apu、nes::sound: 五個聲道，和把音量變化變成取樣
+// - nes::cartridge、nes::boards、nes::mappers: 卡帶、特殊接線、切換記憶體的晶片
+// - nes::controller: 手把
+// - nes::state、nes::old_state: 存檔，和 2026 年 12 月以前的舊存檔
+// - nes::game: 翻譯修改層、數值調整和快速存讀
 //
 // Game Boy 模組：
 // - gb::cpu: Sharp LR35902 CPU
@@ -35,19 +34,7 @@
 use wasm_bindgen::prelude::*;
 
 // NES 模組
-pub mod cpu;
-pub mod ppu;
-pub mod apu;
-mod fceumm_audio;
-pub mod bus;
-pub mod cartridge;
-pub mod mappers;
-pub mod controller;
-pub mod emulator;
-pub mod game_profile;
-pub mod text_observer;
-
-mod fceumm_coeffs; // New module for FCEUmm coefficient
+pub mod nes;
 
 // Game Boy 模組
 pub mod gb;
@@ -70,7 +57,7 @@ pub mod n64;
 #[wasm_bindgen]
 pub struct NesWasm {
     /// 內部模擬器實例
-    emu: emulator::Emulator,
+    emu: nes::Emulator,
 }
 
 #[wasm_bindgen]
@@ -79,7 +66,7 @@ impl NesWasm {
     #[wasm_bindgen(constructor)]
     pub fn new() -> NesWasm {
         NesWasm {
-            emu: emulator::Emulator::new(),
+            emu: nes::Emulator::new(),
         }
     }
 
@@ -173,7 +160,7 @@ impl NesWasm {
 
     /// 匯出存檔資料為 JSON 字串
     #[wasm_bindgen(js_name = "exportSaveState")]
-    pub fn export_save_state(&self) -> String {
+    pub fn export_save_state(&mut self) -> String {
         self.emu.export_save_state()
     }
 
@@ -206,7 +193,7 @@ impl NesWasm {
 
 enum CoreType {
     None,
-    Nes(emulator::Emulator),
+    Nes(nes::Emulator),
     Gb(gb::emulator::GbEmulator),
     Gg(gg::emulator::GgEmulator),
     Snes(snes::emulator::SnesEmulator),
@@ -233,7 +220,7 @@ impl EmuWasm {
     #[wasm_bindgen(js_name = "takeTextEvents")]
     pub fn take_text_events(&mut self) -> Vec<u32> {
         match &mut self.core {
-            CoreType::Nes(emu) => emu.text_observer.take(),
+            CoreType::Nes(emu) => emu.game.text_observer.take(),
             _ => Vec::new(),
         }
     }
@@ -249,7 +236,7 @@ impl EmuWasm {
     #[wasm_bindgen(js_name = "getTextNametable")]
     pub fn text_nametable(&self) -> Vec<u8> {
         match &self.core {
-            CoreType::Nes(emu) => emu.ppu.nametable.to_vec(),
+            CoreType::Nes(emu) => emu.ppu.nametable()[..2048].to_vec(),
             _ => Vec::new(),
         }
     }
@@ -306,7 +293,7 @@ impl EmuWasm {
 
         // 偵測 NES 格式 (iNES: "NES\x1A")
         if rom_data[0] == b'N' && rom_data[1] == b'E' && rom_data[2] == b'S' && rom_data[3] == 0x1A {
-            let mut emu = emulator::Emulator::new();
+            let mut emu = nes::Emulator::new();
             if emu.load_rom(rom_data) {
                 self.core = CoreType::Nes(emu);
                 return true;
@@ -532,7 +519,7 @@ impl EmuWasm {
         }
     }
 
-    /// 設定音頻啟用/停用（停用時 NES APU IRQ 也會被抑制，用於除錯）
+    /// 不要聲音時省下輸出的時間；遊戲跑起來完全一樣
     #[wasm_bindgen(js_name = "setAudioEnabled")]
     pub fn set_audio_enabled(&mut self, enabled: bool) {
         match &mut self.core {
@@ -578,8 +565,8 @@ impl EmuWasm {
     }
 
     #[wasm_bindgen(js_name = "exportSaveState")]
-    pub fn export_save_state(&self) -> String {
-        match &self.core {
+    pub fn export_save_state(&mut self) -> String {
+        match &mut self.core {
             CoreType::Nes(emu) => emu.export_save_state(),
             CoreType::Gb(emu) => emu.export_save_state(),
             CoreType::Gg(emu) => emu.export_save_state(),
@@ -590,8 +577,8 @@ impl EmuWasm {
     }
 
     #[wasm_bindgen(js_name = "exportSaveStateForSlot")]
-    pub fn export_save_state_for_slot(&self, slot: u32) -> String {
-        match &self.core {
+    pub fn export_save_state_for_slot(&mut self, slot: u32) -> String {
+        match &mut self.core {
             CoreType::Nes(emu) => emu.export_save_state_for_slot(slot),
             _ => String::new(),
         }
@@ -652,9 +639,7 @@ impl EmuWasm {
     #[wasm_bindgen(js_name = "exportSram")]
     pub fn export_sram(&self) -> String {
         match &self.core {
-            CoreType::Nes(emu) if emu.cartridge.header.has_battery => {
-                snes::emulator::SnesEmulator::encode_base64(&emu.cartridge.prg_ram)
-            }
+            CoreType::Nes(emu) => emu.cartridge.battery().map_or_else(String::new, snes::emulator::SnesEmulator::encode_base64),
             CoreType::Gb(emu) if emu.cartridge.has_battery && !emu.cartridge.ram.is_empty() => {
                 snes::emulator::SnesEmulator::encode_base64(&emu.cartridge.ram)
             }
@@ -674,13 +659,7 @@ impl EmuWasm {
         };
 
         match &mut self.core {
-            CoreType::Nes(emu) => {
-                if !emu.cartridge.header.has_battery || bytes.len() != emu.cartridge.prg_ram.len() {
-                    return false;
-                }
-                emu.cartridge.prg_ram.copy_from_slice(&bytes);
-                true
-            }
+            CoreType::Nes(emu) => emu.cartridge.load_battery(&bytes),
             CoreType::Gb(emu) => {
                 if !emu.cartridge.has_battery || bytes.len() != emu.cartridge.ram.len() {
                     return false;
@@ -708,10 +687,12 @@ impl EmuWasm {
         }
     }
 
-    /// 讀 Snes9x 的即時存檔：2026 年 7 月到 12 月，有六款超任遊戲是用它跑的。讀不成的話什麼都不會變。
-    #[wasm_bindgen(js_name = "importSnes9xState")]
-    pub fn import_snes9x_state(&mut self, file: &[u8]) -> bool {
+    /// 讀備用核心（EmulatorJS）的即時存檔：2026 年 7 月到 12 月，有六款超任遊戲用 Snes9x、十六款 FC 遊戲用 FCEUmm 跑。
+    /// 讀不成的話什麼都不會變。
+    #[wasm_bindgen(js_name = "importEmulatorJsState")]
+    pub fn import_emulatorjs_state(&mut self, file: &[u8]) -> bool {
         match &mut self.core {
+            CoreType::Nes(emu) => emu.import_fceumm_state(file),
             CoreType::Snes(emu) => emu.import_snes9x_state(file),
             _ => false,
         }
@@ -817,10 +798,18 @@ impl EmuWasm {
 mod sram_tests {
     use super::*;
 
+    /// 一張有電池的 FC 小卡帶
+    fn nes_with_battery() -> nes::Emulator {
+        let mut rom = vec![0; 16 + 0x4000];
+        rom[..8].copy_from_slice(b"NES\x1A\x01\0\x02\0");
+        let mut nes = nes::Emulator::new();
+        assert!(nes.load_rom(&rom));
+        nes
+    }
+
     #[test]
     fn native_sram_round_trips_for_supported_cores() {
-        let mut nes = emulator::Emulator::new();
-        nes.cartridge.header.has_battery = true;
+        let mut nes = nes_with_battery();
         nes.cartridge.prg_ram[123] = 0x5a;
         let mut wrapper = EmuWasm { core: CoreType::Nes(nes) };
         let saved = wrapper.export_sram();
@@ -864,7 +853,7 @@ mod sram_tests {
 
     #[test]
     fn native_sram_rejects_non_battery_and_wrong_size_data() {
-        let wrapper = EmuWasm { core: CoreType::Nes(emulator::Emulator::new()) };
+        let wrapper = EmuWasm { core: CoreType::Nes(nes::Emulator::new()) };
         assert!(wrapper.export_sram().is_empty());
 
         let mut gb = gb::emulator::GbEmulator::new();
@@ -904,7 +893,7 @@ mod sram_tests {
 
     #[test]
     fn emulator_save_state_round_trips_for_supported_cores() {
-        let mut nes = emulator::Emulator::new();
+        let mut nes = nes_with_battery();
         nes.cartridge.prg_ram[123] = 0x5a;
         let mut wrapper = EmuWasm { core: CoreType::Nes(nes) };
         let saved = wrapper.export_save_state();
