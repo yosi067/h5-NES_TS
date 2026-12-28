@@ -76,7 +76,7 @@ pub(crate) struct PortWrite {
 #[derive(Serialize, Deserialize)]
 pub(super) struct SoundState {
     dsp: Sdsp,
-    dsp_behind: u32,
+    dsp_behind: i32,
     halted: bool,
     boot_rom: bool,
     spare: [u8; 2],
@@ -89,7 +89,7 @@ pub(super) struct SoundState {
 
 impl SoundState {
     pub fn is_sane(&self) -> bool {
-        self.dsp.is_sane() && self.dsp_behind < 100_000 && self.now.saturating_sub(self.clock) < 100_000
+        self.dsp.is_sane() && (-100..100_000).contains(&self.dsp_behind) && self.now.saturating_sub(self.clock) < 100_000
     }
 }
 
@@ -122,8 +122,8 @@ pub struct Apu {
 
     // === S-DSP ===
     pub dsp: Sdsp,
-    /// S-DSP 落後 SPC700 幾個時脈，要讀寫它的時候才補上
-    dsp_behind: u32,
+    /// S-DSP 落後 SPC700 幾個時脈，要讀寫它的時候才補上。讀了 Snes9x 的存檔之後可能反過來，超前幾個。
+    pub(super) dsp_behind: i32,
     /// 剛算好、還沒換成輸出取樣率的聲音
     pub native: Vec<i16>,
 
@@ -381,7 +381,7 @@ impl Apu {
     #[inline]
     fn sync_dsp(&mut self) {
         if self.dsp_behind > 0 {
-            self.dsp.run(std::mem::take(&mut self.dsp_behind), &mut self.ram, &mut self.native);
+            self.dsp.run(std::mem::take(&mut self.dsp_behind) as u32, &mut self.ram, &mut self.native);
         }
     }
 

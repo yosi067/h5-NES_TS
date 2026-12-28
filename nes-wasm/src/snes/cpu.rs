@@ -23,18 +23,30 @@ pub mod flags {
 }
 use flags::*;
 
+use serde::{Deserialize, Serialize};
+
 /// 處理器對外的唯一出口
 pub trait Bus {
     fn read(&mut self, addr: u32) -> u8;
     fn write(&mut self, addr: u32, value: u8);
     /// 處理器自己在忙，不碰匯流排
     fn idle(&mut self);
+    /// 中斷要跳去哪裡。SA-1 會換成自己的。
+    #[inline]
+    fn vector(&mut self, at: u32) -> u16 {
+        u16::from_le_bytes([self.read(at), self.read(at + 1)])
+    }
+    /// 剛跳去寫死的另一區。SA-1 要多花一個時脈。
+    #[inline]
+    fn jumped_far(&mut self) {}
 }
 
 /// 四種會跳去固定位址的事件：平常模式和 6502 相容模式的向量不同
 #[derive(Clone, Copy, PartialEq)]
 pub enum Interrupt { Cop, Brk, Nmi, Irq }
 
+/// SA-1 的這一顆整個照樣存進存檔，欄位不能改
+#[derive(Serialize, Deserialize)]
 pub struct Cpu65816 {
     pub a: u16,
     pub x: u16,
@@ -113,7 +125,7 @@ impl Cpu65816 {
     }
 
     #[inline(always)]
-    fn load_a(&mut self, value: u16) {
+    pub(super) fn load_a(&mut self, value: u16) {
         self.a = if self.m8() { self.a & 0xFF00 | value & 0xFF } else { value };
         self.set_nz(value, self.m8());
     }
@@ -523,7 +535,7 @@ impl Cpu65816 {
             (Interrupt::Nmi, true) => 0xFFFA,
             (Interrupt::Brk | Interrupt::Irq, true) => 0xFFFE,
         };
-        self.pc = Self::read16::<true, B>(bus, vector);
+        self.pc = bus.vector(vector);
     }
 
     /// 硬體中斷：先照常讀下一個指令，但是不做它
@@ -762,13 +774,14 @@ impl Cpu65816 {
 
             // --- 跳去別的地方 ---
             0x4C => self.pc = self.fetch16(bus),
-            0x5C => { let to = self.fetch24(bus); self.jump_far(to) }
+            0x5C => { let to = self.fetch24(bus); self.jump_far(to); bus.jumped_far() }
             0x6C => { let at = self.fetch16(bus); self.pc = Self::read16::<true, B>(bus, at as u32) }
             0xDC => {
                 let at = self.fetch16(bus) as u32;
                 let low = Self::read16::<true, B>(bus, at) as u32;
                 let bank = bus.read((at + 2) & 0xFFFF) as u32;
                 self.jump_far(bank << 16 | low);
+                bus.jumped_far();
             }
             0x7C => {
                 let at = self.fetch16(bus).wrapping_add(self.x);

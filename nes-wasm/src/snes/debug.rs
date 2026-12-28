@@ -103,7 +103,7 @@ impl SnesEmulator {
                 "{:3}:{:4} {:02X}:{:04X} {} A={:04X} X={:04X} Y={:04X} S={:04X} D={:04X} DB={:02X} P={:02X}\n",
                 board.ppu.line, board.time.clock, cpu.pb, cpu.pc, bytes.join(" "), cpu.a, cpu.x, cpu.y, cpu.sp, cpu.dp, cpu.db, cpu.p,
             );
-            self.cpu.instruction(&mut self.board);
+            self.step();
         }
         out
     }
@@ -121,7 +121,7 @@ impl SnesEmulator {
                 if self.cpu.pb == bank && (low..=high).contains(&self.cpu.pc) {
                     return self.debug_step_trace(trace_count);
                 }
-                self.cpu.instruction(&mut self.board);
+                self.step();
             }
         }
         format!("{max_frames} 格之內沒有跑到 {bank:02X}:{low:04X}–{high:04X}")

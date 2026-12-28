@@ -266,7 +266,7 @@ fn dot(a: [i16; 3], b: [i16; 3]) -> i32 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-enum Phase {
+pub(super) enum Phase {
     Idle,
     Params,
     Output,
@@ -277,54 +277,54 @@ enum Phase {
 pub struct Dsp1 {
     pub present: bool,
 
-    phase: Phase,
+    pub(super) phase: Phase,
     pub cmd: u8,
 
     // I/O 緩衝區
-    params: [i16; 16],
-    output: [i16; 16],
-    n_params: usize,
-    n_output: usize,
-    p_idx: usize,
-    o_idx: usize,
+    pub(super) params: [i16; 16],
+    pub(super) output: [i16; 16],
+    pub(super) n_params: usize,
+    pub(super) n_output: usize,
+    pub(super) p_idx: usize,
+    pub(super) o_idx: usize,
 
     // 位元組層級 I/O
-    wr_lo: u8,
-    wr_half: bool,
-    rd_half: bool,
+    pub(super) wr_lo: u8,
+    pub(super) wr_half: bool,
+    pub(super) rd_half: bool,
 
     // $0A Raster 自動遞增計數器
-    raster_vs: i16,
+    pub(super) raster_vs: i16,
 
     // === 內部數學狀態 (matching snes9x) ===
 
     // 3 組方位矩陣 (group 0=A, 1=B, 2=C)
-    matrices: [[[i16; 3]; 3]; 3],
+    pub(super) matrices: [[[i16; 3]; 3]; 3],
 
     // $02 Parameter 命令設定的投影內部狀態
-    sin_aas: i16,
-    cos_aas: i16,
-    sin_azs: i16,
-    cos_azs: i16,
-    cos_azs_clipped: i16,
-    nx: i16,
-    ny: i16,
-    nz: i16,
-    centre_x: i16,
-    centre_y: i16,
-    gx: i16,
-    gy: i16,
-    gz: i16,
-    c_les: i16,
-    e_les: i16,
-    g_les: i16,
-    vplane_c: i16,
-    vplane_e: i16,
-    voffset: i16,
-    sec_azs_c1: i16,
-    sec_azs_e1: i16,
-    sec_azs_c2: i16,
-    sec_azs_e2: i16,
+    pub(super) sin_aas: i16,
+    pub(super) cos_aas: i16,
+    pub(super) sin_azs: i16,
+    pub(super) cos_azs: i16,
+    pub(super) cos_azs_clipped: i16,
+    pub(super) nx: i16,
+    pub(super) ny: i16,
+    pub(super) nz: i16,
+    pub(super) centre_x: i16,
+    pub(super) centre_y: i16,
+    pub(super) gx: i16,
+    pub(super) gy: i16,
+    pub(super) gz: i16,
+    pub(super) c_les: i16,
+    pub(super) e_les: i16,
+    pub(super) g_les: i16,
+    pub(super) vplane_c: i16,
+    pub(super) vplane_e: i16,
+    pub(super) voffset: i16,
+    pub(super) sec_azs_c1: i16,
+    pub(super) sec_azs_e1: i16,
+    pub(super) sec_azs_c2: i16,
+    pub(super) sec_azs_e2: i16,
 }
 
 impl Dsp1 {
@@ -503,7 +503,7 @@ impl Dsp1 {
     // 每個命令要幾個參數、有幾個結果
     // ================================================================
 
-    fn cmd_io(cmd: u8) -> (usize, usize) {
+    pub(super) fn cmd_io(cmd: u8) -> (usize, usize) {
         match cmd {
             0x00 => (2, 1),         // Multiply
             0x20 => (2, 1),         // Multiply (variant)
