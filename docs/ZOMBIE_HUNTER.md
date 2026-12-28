@@ -73,7 +73,7 @@
 
 ### 正式行為
 
-- [核心](../nes-wasm/src/zombie_tuning.rs)在成功載入上述原 ROM 時自動開啟，不依賴 DEV、翻譯 catalog 或中文開關。
+- [核心](../nes-wasm/src/nes/zombie_tuning.rs)在成功載入上述原 ROM 時自動開啟，不依賴 DEV、翻譯 catalog 或中文開關。
 - 滿級：只於已核對 PC、physical PRG offset、opcode、operand 的新遊戲 LDA operand 讀取回傳 31，接續原版初始化。
 - 金錢：只在初始化返回後 CPU `$9469`／physical PRG `$1469`／檔案 `$1479`、原 `A9 00` 指令邊界設定 `[C8,C9,CA,CB]=[99,99,99,0]`；獨立於滿級 hook，無週期增減。
 - 無 ROM／PRG/CHR 修改、無每幀 RAM 凍結或補錢、無 EXP 偽造、無新增收入封頂。

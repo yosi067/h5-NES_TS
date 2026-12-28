@@ -36,7 +36,7 @@
 
 ## 實作與 guard
 
-[ct2_tuning.rs](../nes-wasm/src/ct2_tuning.rs) 由 [game_profile.rs](../nes-wasm/src/game_profile.rs) 管理，[emulator.rs](../nes-wasm/src/emulator.rs) 的讀取路徑需同時滿足：
+[ct2_tuning.rs](../nes-wasm/src/nes/ct2_tuning.rs) 由 [game_profile.rs](../nes-wasm/src/nes/game_profile.rs) 管理，[mod.rs](../nes-wasm/src/nes/mod.rs) 的讀取路徑需同時滿足：
 
 1. ROM SHA-256 為 `bf5038afe4c9df1c1c7eff0bc74a12f3cd8ed994b9aab92617d066d9d10ad746` 或標頭別名 `ee08f9134ef0e9e3a5f77e4f08244d24739c68d781cb58e2be737916bb3ab5ae`，且 mapper 4。別名在 16-byte header 之後的完整 PRG/CHR 全等。其他 ROM、修改版、舊 BPS target 不啟用。
 2. CPU PC／實體 PRG 為能力讀取 `$8101 / $38101`、最大體力讀取 `$8118 / $38118` 或資料頁顯示 `$ABB6 / $02BB6`；`Y=3` 且指令仍為 `LDA ($34),Y`。同 CPU 位址的其他 MMC3 bank 不套用。
@@ -120,8 +120,8 @@
 
 ## 相關檔案
 
-- 研究：[ct2-stats-research.mjs](../tools/ct2-stats-research.mjs)、[ct2_stats_diagnostic.rs](../nes-wasm/src/ct2_stats_diagnostic.rs)、[ct2-stats-research.test.mjs](../tools/ct2-stats-research.test.mjs)。
-- 核心：[ct2_tuning.rs](../nes-wasm/src/ct2_tuning.rs)、[game_profile.rs](../nes-wasm/src/game_profile.rs)、[emulator.rs](../nes-wasm/src/emulator.rs)、[lib.rs](../nes-wasm/src/lib.rs)。
+- 研究：[ct2-stats-research.mjs](../tools/ct2-stats-research.mjs)、[ct2_stats_diagnostic.rs](../nes-wasm/src/nes/ct2_stats_diagnostic.rs)、[ct2-stats-research.test.mjs](../tools/ct2-stats-research.test.mjs)。
+- 核心：[ct2_tuning.rs](../nes-wasm/src/nes/ct2_tuning.rs)、[game_profile.rs](../nes-wasm/src/nes/game_profile.rs)、[mod.rs](../nes-wasm/src/nes/mod.rs)、[lib.rs](../nes-wasm/src/lib.rs)。
 - 遊戲 UI：[ct2-runtime-tuning.ts](../src/game-profiles/ct2-runtime-tuning.ts)、[main.ts](../src/main.ts)、[ct2-runtime-tuning.test.ts](../tests/ct2-runtime-tuning.test.ts)、[ct2-runtime-tuning.test.mjs](../tools/ct2-runtime-tuning.test.mjs)。
 - 工作室：[ct2-stats-evidence.json](../src/game-profiles/ct2-stats-evidence.json)、[ct2-stats-preview.ts](../src/game-profiles/ct2-stats-preview.ts)、[translation-editor.ts](../src/game-profiles/translation-editor.ts)、[translation-editor.css](../src/game-profiles/translation-editor.css)、[translation-studio.html](../translation-studio.html)、[ct2-stats-preview.test.ts](../tests/ct2-stats-preview.test.ts)。
 - 翻譯與中文化現況：[CT2_LOCALIZATION_STUDIO.md](CT2_LOCALIZATION_STUDIO.md)。

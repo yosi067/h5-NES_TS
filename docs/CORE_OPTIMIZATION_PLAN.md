@@ -48,11 +48,12 @@
 
 ### FC / NES
 
-正式路徑是 Rust/Wasm，支援 mapper 0、1、2、3、4、7、11、15、16、23、66、71、113、202、225、227、245、253。目前的風險是 NES 2.0 擴充 mapper、submapper 與容量尚未實作，且正式 CPU/PPU/APU 的自動測試覆蓋偏低。
+2026-12-29 照真機的時間重寫了整顆核心，遊戲庫的 142 款全部由它跑，做法、驗證和少數例外見 [NES-11](TROUBLESHOOTING.md#nes-11照真機的時間重寫和-mesen-逐點比對)。支援的 mapper：0、1、2、3、4、7、11、15、16、19、22、23、24、26、66、70、71、73、87、113、115、118、149、152、155、157、202、206、225、227、235、245、253、255。
 
-- **P0**：建立 Rust/Wasm conformance runner，加入 nestest、blargg CPU/PPU/APU、MMC3 A12 edge timing 與 sprite hit 測試。
-- **P1**：依實際 ROM 清單統計缺少哪些 mapper，再按遊戲覆蓋率實作，不依 mapper 編號順序增加。
-- **P1**：補 APU golden audio/hash 測試，涵蓋 frame counter、DMC DMA/IRQ、sweep 與 region timing。
+公開的硬體測試程式沒有放進專案。要重跑時，照 `nes/tests.rs` 的 `public_test_programs` 上的說明下載，用環境變數 `NES_TEST_ROMS` 指到資料夾。
+
+- **P1**：玩家在實機上回報的問題，先用同一份 ROM 和 Mesen 比，再改。
+- **P2**：依玩家自己載入的遊戲補 mapper（沒做的會改走 FCEUmm）。NES 2.0 的擴充欄位、PAL、磁碟機、光線槍和其他特殊控制器還沒做；《打磚塊 2》的旋鈕目前用十字鍵代替。
 
 ### SFC / SNES
 
@@ -72,10 +73,13 @@
 
 ### Game Gear / Master System
 
-兩者共用 Z80/VDP/PSG 與 Sega mapper。
+兩者共用 Z80、VDP、PSG 與換頁電路。2026-12-29 照真機的時間重寫了整顆核心，四款的畫面和聲音與 Genesis Plus GX 相同，做法、驗證和少數例外見 [GG-6](TROUBLESHOOTING.md#gg-6照真機的時間重寫和-genesis-plus-gx-逐點比對)。
 
-- **P1**：加入 ZEXALL/ZEXDOC、VDP scanline/IRQ、sprite overflow/collision 與 PSG waveform 測試。
-- **P2**：依 ROM 需求補 Codemasters/Korean mapper、YM2413 FM、PAL timing 與 3D glasses；未支援的硬體要在載入時提示。
+處理器的公開題庫太大，沒有放進專案。要重跑時，照 `cpu.rs` 測試上的說明下載，用環境變數指到資料夾。
+
+- **P1**：玩家在實機上回報的問題，先用同一份 ROM 和 Genesis Plus GX 比，再改。
+- **P2**：核心已經有、網站還沒接上的：Game Gear 的立體聲（現在混成單聲道）、Master System 的第二支手把。
+- **P2**：依 ROM 需求補 YM2413 FM 音源、93C46 電池記憶體（幾款棒球遊戲）、PAL 50 Hz、第一代 Master System 的差異、3D 眼鏡和其他韓國製換頁電路。有些 `.gg` 其實要用 Master System 模式跑，從檔案本身看不出來，也還沒有做。未支援的硬體要在載入時提示。
 
 ### FBNeo Arcade
 

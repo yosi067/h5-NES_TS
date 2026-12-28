@@ -48,7 +48,7 @@
 | [ct2-menu-extract.mjs](../tools/ct2-menu-extract.mjs)、[menu-localization.ts](../src/game-profiles/menu-localization.ts)、[menus.json](../public/game-profiles/captain-tsubasa-2-jp/menus.json) | 原 ROM 選單萃取、匹配與部署定義 |
 | [text-overlay.ts](../src/game-profiles/text-overlay.ts) | 顯示圖層 |
 | [localization.ts](../src/game-profiles/localization.ts) | 事件、驗證與完整字詞組合器 |
-| [emulator.rs](../nes-wasm/src/emulator.rs) | 原核心文字觀察器 |
+| [text_observer.rs](../nes-wasm/src/nes/text_observer.rs) | 原核心文字觀察器 |
 | [ct2-match-probe.mjs](../tools/ct2-match-probe.mjs) | 比賽／必殺射門實際路線診斷 |
 
 不使用 OCR、外部 AI/API、遠端字型或上傳 ROM。ROM 檔、ROM 位元組、CPU/RAM 行為與原始 framebuffer 均不被中文圖層修改。

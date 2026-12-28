@@ -54,8 +54,7 @@ N64 跨越到 3D 圖形、R4300 動態重編譯、RSP/RDP 微碼與更高記憶�
 
 - **Genesis Plus GX**：Mega Drive / Genesis 的主要後端；內部系統鍵為 `genesis`，僅在 iframe 邊界轉成 `EJS_core=segaMD`。
 - **Snes9x**：遊戲目錄裡的超任遊戲都用自製核心。玩家自己打開的 SuperFX 遊戲，以及還沒比對過的 SA-1、S-DD1、SPC7110 遊戲，自動改走此路徑（[SNES-36](TROUBLESHOOTING.md#snes-36卡帶裡的-sa-1s-dd1spc7110--三款只能用-snes9x-跑)）。
-- **FCEUmm**：原生 NES 核心拒絕的 Mapper，以及少數已知黑畫面 ROM 的相容性備援。
-- **改用名單**：開得起來但玩不了的 FC／SFC 遊戲列在 `src/backends/core-overrides.ts`，依檔案內容改走 FCEUmm 或 Snes9x。
+- **FCEUmm**：遊戲目錄裡的 FC 遊戲都用自製核心（[NES-12](TROUBLESHOOTING.md#nes-12讀-fceumm-的存檔--最後-16-款改用自製核心)）。玩家自己打開的遊戲，卡帶晶片自製核心沒做的才走此路徑。
 
 ### 遊戲中文化圖層
 
@@ -83,6 +82,7 @@ src/
 └── wasm/                   # wasm-pack 產物
 nes-wasm/src/
 ├── lib.rs                  # 統一 WASM API
+├── nes/                    # FC / NES
 ├── gb/                     # Game Boy
 ├── gg/                     # Game Gear / Master System
 └── snes/                   # SFC / SNES
