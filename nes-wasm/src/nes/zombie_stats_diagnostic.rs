@@ -1,32 +1,32 @@
 //! Opt-in original-ROM evidence. Laboratory trials are separate from boot evidence.
+use super::game_profile::sha256_hex;
 use super::*;
 
-fn clear(core: &mut Emulator) {
-    core.ppu.a12_trace.clear(); core.apu.test_register_writes.clear();
-    core.cpu_ram_write_trace.clear(); core.ppu_nametable_write_trace.clear();
-    core.mapper_cpu_writes.clear(); core.mapper_scanline_events.clear();
-    core.zombie_input_trace.clear(); core.zombie_text_trace.clear();
-    core.zombie_generation_trace.clear(); core.zombie_mode_trace.clear();
-    core.zombie_candidate_read_trace.clear(); core.resolver_calls.clear();
-}
+/// 手把的編號
+const START: u8 = 3;
+
 fn boot(core: &mut Emulator) {
     for frame in 0..701 {
-        core.set_button(0, crate::controller::BTN_START,
+        core.set_button(0, START,
             (120..122).contains(&frame) || (240..242).contains(&frame));
-        clear(core); core.frame(); core.consume_audio_samples();
+        core.frame(); core.consume_audio_samples();
     }
-    clear(core);
 }
 fn bank(core: &mut Emulator, value: u8) {
-    core.cartridge.cpu_write(0x8000, 0x80);
-    for bit in 0..5 { core.cartridge.cpu_write(0x8000, (0x12 >> bit) & 1); }
-    for bit in 0..5 { core.cartridge.cpu_write(0xe000, (value >> bit) & 1); }
+    let writes = [(0x8000, 0x80)].into_iter()
+        .chain((0..5).map(|bit| (0x8000, 0x12 >> bit & 1)))
+        .chain((0..5).map(|bit| (0xe000, value >> bit & 1)));
+    for (address, value) in writes {
+        // The chip ignores writes in back-to-back cycles.
+        core.cycle += 2;
+        core.write_mapper(address, value);
+    }
 }
 fn run_to(core: &mut Emulator, start: u16, end: u16) {
-    core.cpu.pc = start; core.cpu.cycles = 0;
-    core.cpu.nmi_pending = false; core.cpu.irq_pending = false;
+    core.cpu.pc = start;
     for _ in 0..20000 {
-        core.cpu_clock();
+        // Without letting interrupts in.
+        if !core.watch() { core.step(); }
         if core.cpu.pc == end { return; }
     }
     panic!("routine {start:04x} did not reach {end:04x}");
@@ -56,7 +56,7 @@ fn zombie_original_stats_research() {
     for enabled in [false, true] {
         let mut core = Emulator::new();
         assert!(core.load_rom(&rom));
-        assert!(core.zombie_tuning.enabled);
+        assert!(core.game.zombie.enabled);
         preference(&mut core, enabled);
         boot(&mut core);
         let level = if enabled { 31 } else { 0 };
@@ -68,14 +68,14 @@ fn zombie_original_stats_research() {
         assert_eq!(&core.bus.ram[0xcd..0xd2], if enabled { &[89,11,85,89,11] } else { &[14,1,34,14,8] });
         assert_eq!(&core.bus.ram[0xd2..0xd6], &[0, 0, 0, 0]);
         // Completed-frame original digit tiles, not an overlay.
-        assert_eq!(&core.ppu.nametable[0x23c..0x23e], if enabled { &[3, 1] } else { &[0x15, 0] });
-        assert_eq!(&core.ppu.nametable[0x226..0x229], if enabled { &[2, 2, 3] } else { &[0x24, 3, 7] });
+        assert_eq!(&core.ppu.nametable()[0x23c..0x23e], if enabled { &[3, 1] } else { &[0x15, 0] });
+        assert_eq!(&core.ppu.nametable()[0x226..0x229], if enabled { &[2, 2, 3] } else { &[0x24, 3, 7] });
         println!("original boot: enabled={enabled}, displayed L{level}, POW={power}, defense={:?}, coefficients={:?}",
             &core.bus.ram[0xb9..0xbc], &core.bus.ram[0xcd..0xd2]);
         samples.push(serde_json::json!({"enabled":enabled, "levelRam00C0":level,
             "currentPower00C2":hp(&core,0xc2), "maxPower00C4":hp(&core,0xc4),
             "ram00B9to00BB":&core.bus.ram[0xb9..0xbc], "ram00CDto00D1":&core.bus.ram[0xcd..0xd2],
-            "levelTiles":&core.ppu.nametable[0x23c..0x23e], "powerTiles":&core.ppu.nametable[0x226..0x229]}));
+            "levelTiles":&core.ppu.nametable()[0x23c..0x23e], "powerTiles":&core.ppu.nametable()[0x226..0x229]}));
         let persistent = core.export_persistent_save_state();
         let temporary = core.export_save_state();
         let saved_ram = core.bus.ram;
@@ -83,15 +83,15 @@ fn zombie_original_stats_research() {
         assert_eq!(core.bus.ram, saved_ram, "toggle is not a RAM editor");
         assert!(core.import_persistent_save_state(&persistent));
         assert_eq!(core.bus.ram, saved_ram);
-        assert_eq!(core.zombie_tuning.enabled, !enabled);
+        assert_eq!(core.game.zombie.enabled, !enabled);
         assert!(core.import_save_state(&temporary));
         assert_eq!(core.bus.ram, saved_ram);
-        assert_eq!(core.zombie_tuning.enabled, !enabled);
+        assert_eq!(core.game.zombie.enabled, !enabled);
 
         // Native damage, base-100 borrow and death floor.
         preference(&mut core, true);
         bank(&mut core, 2);
-        assert_eq!(core.cartridge.mapper.cpu_read(0xdd2f), Some(0xdd2f));
+        assert_eq!(core.cartridge.program_offset(0xdd2f), 0xdd2f);
         core.cpu.x = 0; call(&mut core, 0xdd2f);
         assert_eq!(hp(&core, 0xc2), power - 1);
         assert_eq!(hp(&core, 0xc4), power);
@@ -103,8 +103,8 @@ fn zombie_original_stats_research() {
 
         // Laboratory trials of original growth for every natural level.
         bank(&mut core, 0);
-        assert_eq!(core.cartridge.mapper.cpu_read(0xb871), Some(0x3871));
-        assert_eq!(core.cartridge.mapper.cpu_read(0xf900), Some(0x7900));
+        assert_eq!(core.cartridge.program_offset(0xb871), 0x3871);
+        assert_eq!(core.cartridge.program_offset(0xf900), 0x7900);
         core.bus.ram[0xc1] = 0;
         for trial in 0..=31u8 {
             core.bus.ram[0xc0] = trial;
@@ -123,17 +123,17 @@ fn zombie_original_stats_research() {
             assert_eq!(core.bus.ram[0xc0], after);
         }
         preference(&mut core, false);
-        core.reset(); assert!(!core.zombie_tuning.enabled);
+        core.reset(); assert!(!core.game.zombie.enabled);
         boot(&mut core); assert_eq!(core.bus.ram[0xc0], 0);
         preference(&mut core, true);
-        core.reset(); assert!(core.zombie_tuning.enabled);
+        core.reset(); assert!(core.game.zombie.enabled);
         boot(&mut core); assert_eq!(core.bus.ram[0xc0], 31);
-        core.clear_game_profile(); assert!(core.zombie_tuning.enabled);
+        core.clear_game_profile(); assert!(core.game.zombie.enabled);
         preference(&mut core, false);
-        assert!(core.load_rom(&rom)); assert!(core.zombie_tuning.enabled);
+        assert!(core.load_rom(&rom)); assert!(core.game.zombie.enabled);
         let mut unknown = rom.clone(); unknown[16 + 0x1463] = 1;
-        assert!(core.load_rom(&unknown)); assert!(!core.zombie_tuning.supported);
-        assert!(!core.load_rom(&[])); assert!(!core.zombie_tuning.enabled);
+        assert!(core.load_rom(&unknown)); assert!(!core.game.zombie.supported);
+        assert!(!core.load_rom(&[])); assert!(!core.game.zombie.enabled);
     }
     assert_eq!(sha256_hex(&std::fs::read("../roms/Zombie Hunter (Japan).nes").unwrap()), zombie_tuning::ORIGINAL_SHA);
     if std::env::var("ZOMBIE_STATS_EVIDENCE").as_deref() == Ok("1") {
@@ -165,15 +165,15 @@ fn zombie_original_stats_research_money() {
     let mut samples = Vec::new();
     for level in [false, true] { for money in [false, true] {
         let mut core = Emulator::new(); assert!(core.load_rom(&rom));
-        assert!(core.zombie_tuning.money_enabled);
+        assert!(core.game.zombie.money_enabled);
         set(&mut core, level, money); core.reset(); boot(&mut core);
         let expected = if money { [99,99,99,0] } else { [30,0,0,0] };
         assert_eq!(&core.bus.ram[0xc8..0xcc], &expected);
         assert_eq!(core.bus.ram[0xc0], if level {31} else {0});
-        assert_eq!(&core.ppu.nametable[0x2a7..0x2ad],
+        assert_eq!(&core.ppu.nametable()[0x2a7..0x2ad],
             if money { &[9,9,9,9,9,9] } else { &[0x24,0x24,0x24,0x24,3,0] });
         samples.push(serde_json::json!({"levelEnabled":level,"moneyEnabled":money,
-            "ramC8toCB":expected,"moneyTiles":&core.ppu.nametable[0x2a7..0x2ad]}));
+            "ramC8toCB":expected,"moneyTiles":&core.ppu.nametable()[0x2a7..0x2ad]}));
         // A spent balance survives both save formats and subsequent frames.
         core.bus.ram[0xc8..0xcc].copy_from_slice(&[45,23,1,0]);
         let temp = core.export_save_state(); let persistent = core.export_persistent_save_state();
@@ -181,23 +181,23 @@ fn zombie_original_stats_research_money() {
         for saved_persistent in [false,true] {
             if saved_persistent { assert!(core.import_persistent_save_state(&persistent)); }
             else { assert!(core.import_save_state(&temp)); }
-            for _ in 0..10 { clear(&mut core); core.frame(); core.consume_audio_samples(); }
+            for _ in 0..10 { core.frame(); core.consume_audio_samples(); }
             assert_eq!(&core.bus.ram[0xc8..0xcc], &[45,23,1,0]);
-            assert_eq!(core.zombie_tuning.money_enabled, !money);
+            assert_eq!(core.game.zombie.money_enabled, !money);
         }
-        core.clear_game_profile(); assert_eq!(core.zombie_tuning.money_enabled, !money);
+        core.clear_game_profile(); assert_eq!(core.game.zombie.money_enabled, !money);
         core.reset(); boot(&mut core);
         assert_eq!(&core.bus.ram[0xc8..0xcc], if money { &[30,0,0,0] } else { &[99,99,99,0] });
-        assert!(core.load_rom(&rom)); assert!(core.zombie_tuning.money_enabled);
+        assert!(core.load_rom(&rom)); assert!(core.game.zombie.money_enabled);
         let mut unknown = rom.clone(); unknown[16+0x1463] = 1;
-        assert!(core.load_rom(&unknown)); assert!(!core.zombie_tuning.money_enabled);
+        assert!(core.load_rom(&unknown)); assert!(!core.game.zombie.money_enabled);
         boot(&mut core); assert_eq!(&core.bus.ram[0xc8..0xcc], &[30,0,0,0]);
-        assert!(!core.load_rom(&[])); assert!(!core.zombie_tuning.money_enabled);
+        assert!(!core.load_rom(&[])); assert!(!core.game.zombie.money_enabled);
     }}
     // Actual 6502 arithmetic, not host-side simulations. Native earning has NO
     // saturation: the fourth byte records millions but the HUD shows six digits.
     let mut core = Emulator::new(); assert!(core.load_rom(&rom)); boot(&mut core); bank(&mut core,0);
-    assert_eq!(core.cartridge.mapper.cpu_read(0xa3a0), Some(0x23a0));
+    assert_eq!(core.cartridge.program_offset(0xa3a0), 0x23a0);
     for (before, amount, after) in [
         ([98,99,99,0],[1,0,0],[99,99,99,0]),
         ([99,99,99,0],[1,0,0],[0,0,0,1]),

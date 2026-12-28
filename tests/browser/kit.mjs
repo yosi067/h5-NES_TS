@@ -171,11 +171,17 @@ export async function gamePicture(page, bars = 0) {
   return sharp(smaller).resize(32, 24, { fit: 'fill' }).greyscale().raw().toBuffer();
 }
 
-/** 兩張小圖平均差多少（0-255）。 */
-export const difference = (a, b) => a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / a.length;
+/** 每一點比整張的平均亮多少。 */
+function relief(picture) {
+  const mean = picture.reduce((sum, value) => sum + value, 0) / picture.length;
+  return Array.from(picture, (value) => value - mean);
+}
 
 /** 畫面有沒有東西：整片同色就接近 0。 */
-export function contrast(picture) {
-  const mean = picture.reduce((sum, value) => sum + value, 0) / picture.length;
-  return Math.sqrt(picture.reduce((sum, value) => sum + (value - mean) ** 2, 0) / picture.length);
+export const contrast = (picture) => Math.sqrt(relief(picture).reduce((sum, value) => sum + value ** 2, 0) / picture.length);
+
+/** 兩張小圖是不是同一個畫面：一模一樣是 1，毫無關係是 0。看的是哪裡亮、哪裡暗，核心的顏色調得深一點、淺一點不影響。 */
+export function likeness(a, b) {
+  const [first, second] = [relief(a), relief(b)];
+  return first.reduce((sum, value, i) => sum + value * second[i], 0) / (contrast(a) * contrast(b) * a.length || 1);
 }

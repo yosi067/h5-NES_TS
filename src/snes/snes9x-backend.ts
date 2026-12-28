@@ -233,13 +233,19 @@ function escapeInlineScript(value: string): string {
  */
 const VERIFIED_CHIP_GAMES = ['SUPER MARIO RPG', 'Star Ocean', 'HU TENGAI MAKYO ZERO'];
 
-/** 卡帶開頭的資料：遊戲名稱、記憶體怎麼排、什麼晶片、哪一區賣的。 */
-export function shouldUseSnes9x(rom: Uint8Array): boolean {
+/** 卡帶開頭的資料：遊戲名稱、記憶體怎麼排、什麼晶片、哪一區賣的。放在哪裡要看卡帶怎麼接線，三個地方都看。 */
+function readHeaders(rom: Uint8Array): Array<{ title: string; mapMode: number | undefined; cartridgeType: number; region: number }> {
   const copierHeaderSize = rom.length % 0x8000 === 512 ? 512 : 0;
-  for (const headerOffset of [0x7FC0, 0xFFC0, 0x40FFC0]) {
-    const header = rom.subarray(copierHeaderSize + headerOffset, copierHeaderSize + headerOffset + 0x20);
-    const title = String.fromCharCode(...header.subarray(0, 21)).trim();
-    const [mapMode, cartridgeType, , , region] = header.subarray(21);
+  return [0x7FC0, 0xFFC0, 0x40FFC0].map((offset) => {
+    const header = rom.subarray(copierHeaderSize + offset, copierHeaderSize + offset + 0x20), [mapMode, cartridgeType, , , region] = header.subarray(21);
+    return { title: String.fromCharCode(...header.subarray(0, 21)).trim(), mapMode, cartridgeType, region };
+  });
+}
+
+export const snesTitles = (rom: Uint8Array): string[] => readHeaders(rom).map(({ title }) => title);
+
+export function shouldUseSnes9x(rom: Uint8Array): boolean {
+  for (const { title, mapMode, cartridgeType, region } of readHeaders(rom)) {
     if (VERIFIED_CHIP_GAMES.includes(title)) return false;
     if (mapMode !== undefined && (mapMode & 0x3F) === 0x23) return true;
     if ([0x43, 0x45, 0x13, 0x14, 0x15, 0x1A, 0xF5, 0xF9].includes(cartridgeType)) return true;

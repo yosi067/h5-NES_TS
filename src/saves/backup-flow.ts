@@ -13,7 +13,7 @@ import { showRomSelector } from '../session/game-loader';
 import { autosaveNow } from './autosave';
 import { makeLocalRoom } from './local-space';
 import { isNesPersistentState } from './slot-formats';
-import { noteRestoredSaves } from './snes9x-saves';
+import { noteRestoredSaves } from './old-core-saves';
 import { saveSram } from './sram';
 import { showAppAlert, showAppConfirm, showToast } from '../ui/dialogs';
 

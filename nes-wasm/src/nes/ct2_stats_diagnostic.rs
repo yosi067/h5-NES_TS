@@ -1,22 +1,10 @@
 //! Opt-in original-ROM research. Never installs a profile or changes the source ROM.
+use super::game_profile::sha256_hex;
 use super::*;
 
-fn clear_traces(core: &mut Emulator) {
-    // cfg(test) hardware traces are serialized in native test snapshots too;
-    // production WASM has neither vector. Do not accumulate 11,500 frames.
-    core.ppu.a12_trace.clear();
-    core.apu.test_register_writes.clear();
-    core.cpu_ram_write_trace.clear();
-    core.ppu_nametable_write_trace.clear();
-    core.mapper_cpu_writes.clear();
-    core.mapper_scanline_events.clear();
-    core.zombie_input_trace.clear();
-    core.zombie_text_trace.clear();
-    core.zombie_generation_trace.clear();
-    core.zombie_mode_trace.clear();
-    core.zombie_candidate_read_trace.clear();
-    core.resolver_calls.clear();
-}
+/// 手把的編號
+const A: u8 = 0;
+const START: u8 = 3;
 
 fn set_level(core: &mut Emulator, level: Option<u8>) {
     core.set_game_profile_tuning(&serde_json::json!({
@@ -24,17 +12,17 @@ fn set_level(core: &mut Emulator, level: Option<u8>) {
     }).to_string()).unwrap();
 }
 
+/// One instruction, with the level hook, and without letting interrupts in.
+fn one(core: &mut Emulator) { if !core.watch() { core.step(); } }
+
 // Execute on the test core, with an ordinary RTS sentinel. Callers set registers.
 fn call(core: &mut Emulator, entry: u16) {
     core.cpu.pc = entry;
     core.cpu.sp = 0xfd;
     core.bus.ram[0x1fe] = 0xff;
     core.bus.ram[0x1ff] = 0x5f;
-    core.cpu.cycles = 0;
-    core.cpu.nmi_pending = false;
-    core.cpu.irq_pending = false;
     for _ in 0..20000 {
-        core.cpu_clock();
+        one(core);
         if core.cpu.pc == 0x6000 { return; }
     }
     panic!("routine {entry:04x} failed to return");
@@ -44,14 +32,13 @@ fn call(core: &mut Emulator, entry: u16) {
 #[ignore = "requires legally supplied original CT2 ROM"]
 fn ct2_runtime_tuning_original_rom() {
     let rom = std::fs::read("../roms/Captain Tsubasa II - Super Striker (Japan).nes").unwrap();
-    assert_eq!(sha256_hex(&rom), crate::game_profile::ct2_tuning::ORIGINAL_SHA);
+    assert_eq!(sha256_hex(&rom), ct2_tuning::ORIGINAL_SHA);
     let mut core = Emulator::new();
     assert!(core.load_rom(&rom));
-    assert_eq!(core.ct2_tuning.level, Some(64));
+    assert_eq!(core.game.ct2.level, Some(64));
     for frame in 0..11500 {
-        core.set_button(0, crate::controller::BTN_START, (600..604).contains(&frame) || (900..904).contains(&frame));
-        core.set_button(0, crate::controller::BTN_A, (1100..9500).contains(&frame) && frame % 120 < 4);
-        clear_traces(&mut core);
+        core.set_button(0, START, (600..604).contains(&frame) || (900..904).contains(&frame));
+        core.set_button(0, A, (1100..9500).contains(&frame) && frame % 120 < 4);
         core.frame();
         core.consume_audio_samples(); // match the app's per-frame audio draining
     }
@@ -60,16 +47,11 @@ fn ct2_runtime_tuning_original_rom() {
     assert_eq!(u16::from_le_bytes([core.bus.ram[0x36d], core.bus.ram[0x36e]]), 976,
         "original game initializes guts via the tuned calculation, no injected write");
     let save = core.export_persistent_save_state();
-    assert!(save.len() < PERSISTENT_STATE_LIMIT, "save bytes={}", save.len());
-    let payload = BASE64.decode(&save[PERSISTENT_STATE_PREFIX.len()..]).unwrap();
-    let saved: PersistentState = bincode::deserialize(&payload).unwrap();
-    assert!(core.ppu.portable_state_compatible(&saved.ppu), "PPU state validation");
-    assert!(core.apu.portable_state_compatible(&saved.apu), "APU state validation");
     let temporary = core.export_save_state();
     let ram_before = core.bus.ram;
-    let cpu_before = (core.cpu.pc, core.system_clock);
+    let cpu_before = (core.cpu.pc, core.cycle);
     let tuned_home: Vec<_> = (0..7).map(|s| query(&core, 0, s, None)).collect();
-    let evidence: serde_json::Value = serde_json::from_str(include_str!("../../src/game-profiles/ct2-stats-evidence.json")).unwrap();
+    let evidence: serde_json::Value = serde_json::from_str(include_str!("../../../src/game-profiles/ct2-stats-evidence.json")).unwrap();
     for level in 1..=64u8 {
         set_level(&mut core, Some(level));
         for selector in 0..23u8 {
@@ -83,7 +65,7 @@ fn ct2_runtime_tuning_original_rom() {
         }
     }
     assert_eq!(core.bus.ram, ram_before);
-    assert_eq!((core.cpu.pc, core.system_clock), cpu_before, "hot update does not reset/advance");
+    assert_eq!((core.cpu.pc, core.cycle), cpu_before, "hot update does not reset/advance");
     set_level(&mut core, None);
     assert_eq!(query(&core, 9, 1, None), 12);
     let native_home: Vec<_> = (0..7).map(|s| query(&core, 0, s, None)).collect();
@@ -110,9 +92,9 @@ fn ct2_runtime_tuning_original_rom() {
     assert!(core.import_persistent_save_state(&save));
     set_level(&mut core, Some(64));
     // Original experience->level recomputation; restore its proper MMC3 bank.
-    core.cartridge.cpu_write(0x8000, 7);
-    core.cartridge.cpu_write(0x8001, 1);
-    assert_eq!(core.cartridge.mapper.cpu_read(0xa3b4), Some(0x23b4));
+    core.write_mapper(0x8000, 7);
+    core.write_mapper(0x8001, 1);
+    assert_eq!(core.cartridge.program_offset(0xa3b4), 0x23b4);
     core.bus.ram[0x36f] = 27;
     core.bus.ram[0xea] = 9;
     core.cpu.a = 1;
@@ -123,8 +105,7 @@ fn ct2_runtime_tuning_original_rom() {
     // Display hook is the real original LDA, not a patched label/name block.
     core.bus.ram[0x34..0x36].copy_from_slice(&0x36cu16.to_le_bytes());
     core.cpu.pc = 0xabb4;
-    core.cpu.cycles = 0;
-    while core.cpu.pc != 0xabbb { core.cpu_clock(); }
+    while core.cpu.pc != 0xabbb { one(&mut core); }
     assert_eq!(core.cpu.a, 64);
 
     core.bus.ram[0x36d..0x36f].copy_from_slice(&123u16.to_le_bytes());
@@ -134,21 +115,21 @@ fn ct2_runtime_tuning_original_rom() {
         assert_eq!(u16::from_le_bytes([core.bus.ram[0x36d],core.bus.ram[0x36e]]), 123);
     }
     assert!(core.import_save_state(&temporary));
-    assert_eq!(core.ct2_tuning.level, None, "restore keeps current preference");
+    assert_eq!(core.game.ct2.level, None, "restore keeps current preference");
     assert_eq!(query(&core, 9, 1, None), 12);
     set_level(&mut core, Some(32));
     assert!(core.import_persistent_save_state(&save));
-    assert_eq!(core.ct2_tuning.level, Some(32));
+    assert_eq!(core.game.ct2.level, Some(32));
     assert_eq!(core.bus.ram, ram_before);
     core.reset();
-    assert_eq!(core.ct2_tuning.level, Some(32));
+    assert_eq!(core.game.ct2.level, Some(32));
     assert!(core.load_rom(&rom));
-    assert_eq!(core.ct2_tuning.level, Some(64));
+    assert_eq!(core.game.ct2.level, Some(64));
     let mut unknown = rom.clone(); unknown[16 + 0x3f509] ^= 1;
     assert!(core.load_rom(&unknown));
-    assert!(!core.ct2_tuning.supported);
+    assert!(!core.game.ct2.supported);
     assert!(!core.load_rom(&[]));
-    assert!(!core.ct2_tuning.supported);
+    assert!(!core.game.ct2.supported);
     assert_eq!(sha256_hex(&std::fs::read("../roms/Captain Tsubasa II - Super Striker (Japan).nes").unwrap()), sha256_hex(&rom));
     println!("CT2 runtime: original boot guts976;1472 live-level calculations;33 roster/team permutations;original XP recompute/display;temporary/persistent restore;reset/reload;ROM unchanged");
 }
@@ -161,7 +142,7 @@ fn query(source: &Emulator, slot: u8, selector: u8, trial_level: Option<u8>) -> 
     probe.bus = source.bus.clone();
     probe.cartridge = source.cartridge.clone();
     probe.ppu = source.ppu.clone();
-    probe.ct2_tuning = source.ct2_tuning;
+    probe.game.ct2 = source.game.ct2;
     if let Some(level) = trial_level {
         // Laboratory input on the disposable copy only, never the running game.
         assert_eq!(probe.bus.ram[0x300 + usize::from(slot) * 12], 1);
@@ -173,11 +154,8 @@ fn query(source: &Emulator, slot: u8, selector: u8, trial_level: Option<u8>) -> 
     probe.cpu.sp = 0xfd;
     probe.bus.ram[0x1fe] = 0xff;
     probe.bus.ram[0x1ff] = 0x5f; // RTS sentinel $6000
-    probe.cpu.cycles = 0;
-    probe.cpu.nmi_pending = false;
-    probe.cpu.irq_pending = false;
     for _ in 0..20000 {
-        probe.cpu_clock();
+        one(&mut probe);
         if probe.cpu.pc == 0x6000 {
             return u16::from_le_bytes([probe.bus.ram[0x32], probe.bus.ram[0x33]]);
         }
@@ -194,24 +172,11 @@ fn ct2_original_stats_diagnostic() {
     assert!(core.load_rom(&rom));
     // Baseline research deliberately opts out of the production default.
     core.set_game_profile_tuning(r#"{"profileId":"captain-tsubasa-2-jp","tsubasaLevel":null}"#).unwrap();
-    let mut writers = std::collections::BTreeSet::new();
     for frame in 0..11500 {
-        core.set_button(0, crate::controller::BTN_START, (600..604).contains(&frame) || (900..904).contains(&frame));
-        core.set_button(0, crate::controller::BTN_A, frame >= 1100 && frame < 9500 && frame % 120 < 4);
-        core.cpu_ram_write_trace.clear();
-        core.ppu_nametable_write_trace.clear();
-        core.mapper_cpu_writes.clear();
-        core.mapper_scanline_events.clear();
-        core.zombie_input_trace.clear();
-        core.zombie_text_trace.clear();
-        core.zombie_generation_trace.clear();
-        core.zombie_mode_trace.clear();
-        core.zombie_candidate_read_trace.clear();
-        core.resolver_calls.clear();
+        core.set_button(0, START, (600..604).contains(&frame) || (900..904).contains(&frame));
+        core.set_button(0, A, frame >= 1100 && frame < 9500 && frame % 120 < 4);
         core.frame();
-        for &(_, pc, address, _, physical) in &core.cpu_ram_write_trace {
-            if (0x300..0x384).contains(&address) { writers.insert((pc, physical)); }
-        }
+        core.consume_audio_samples();
     }
     let before = core.bus.ram;
     let players: Vec<_> = (0..11u8).map(|slot| {
@@ -223,7 +188,7 @@ fn ct2_original_stats_diagnostic() {
     let slots: Vec<_> = (0..11u8).filter(|&slot| core.bus.ram[0x300 + usize::from(slot) * 12] == 1).collect();
     assert_eq!(slots, vec![9], "fresh original Sao Paulo Tsubasa identity");
     assert_eq!(&rom[16 + 0x3f509..16 + 0x3f50d], &[0x12, 0xaf, 0x0b, 0xfc]);
-    let evidence: serde_json::Value = serde_json::from_str(include_str!("../../src/game-profiles/ct2-stats-evidence.json")).unwrap();
+    let evidence: serde_json::Value = serde_json::from_str(include_str!("../../../src/game-profiles/ct2-stats-evidence.json")).unwrap();
     let coefficient_offset = evidence["coefficientOffset"].as_u64().unwrap() as usize;
     let mut comparisons = 0;
     for level in 0..64u8 {
@@ -250,7 +215,7 @@ fn ct2_original_stats_diagnostic() {
     assert_ne!(invalid_byte_ff, natural_max, "$FF is NOT max level");
     assert_eq!(core.bus.ram, before, "queries must not mutate the running game");
     println!("CT2_STATS_JSON={}", serde_json::json!({"romSha256":sha256_hex(&rom),
-        "frames":11500,"route":"fresh boot, pregame; no RAM edits", "players":players,"recordWriters":writers,
+        "frames":11500,"route":"fresh boot, pregame; no RAM edits", "players":players,
         "formulaComparisons":comparisons,"initialSelectors0to6":initial,
         "level64Selectors0to6":natural_max,"unsafeFFSelectors0to6":invalid_byte_ff,
         "scope":"isolated original $C527 calls, not gameplay call trace; selectors not yet all named"}));

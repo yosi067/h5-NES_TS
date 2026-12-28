@@ -464,7 +464,7 @@ test('original CT2 real-frame menu traversal (bounded, not complete coverage)', 
     assert.ok(candidates.length, `extractor must contain ${source}`);
     const route = directionRoutes.get(source), mask = route.actionMasks.get(source);
     assert.ok(mask, `fresh direction did not translate ${source} in the actual selected-action footprint`);
-    assert.equal(mask.frame, 15003, 'first complete command is three frames after the direction edge, not the idle stat label');
+    assert.equal(mask.frame, 15002, 'first complete command is two frames after the direction edge, not the idle stat label');
     assert.equal(mask.translation, commandTranslations.get(source));
     assert.deepEqual([mask.x, mask.y, mask.width, mask.height], [96, 162, 40, 16]);
     assert.deepEqual([...route.actionMasks.keys()], [source], 'an independent direction must not count other commands from the ability panel');

@@ -13,7 +13,6 @@ import { runtime } from '../../app/runtime';
 import { isAbortError, throwIfSignalAborted } from '../../app/async';
 import { sha256Hex } from '../../app/storage';
 import { audioContext, audioMuted, clearAudioQueue, resumeAudio } from '../../audio/audio-output';
-import { findCoreOverride } from '../core-overrides';
 import { startSnes9xGame, stopSnes9xBackend } from '../emulatorjs/emulatorjs-backend';
 import { stopFbNeoBackend } from '../fbneo/fbneo-backend';
 import { startEmulation } from '../lifecycle';
@@ -23,9 +22,10 @@ import { activatePreparedGameProfile, prepareGameProfileForRom } from './game-pr
 import type { PreparedGameProfile } from './game-profiles';
 import { loadCore } from './load-core';
 import { NES_OVERSCAN_BOTTOM, NES_OVERSCAN_TOP } from './native-render';
+import { exportState } from './native-saves';
 import { isN64RomName } from '../../catalog/machines';
 import { resyncNativeButtons } from '../../input/native-input';
-import { isSnes9xState, takeSnes9xSaves } from '../../saves/snes9x-saves';
+import { isEmulatorJsState, takeOldSaves } from '../../saves/old-core-saves';
 import { loadSram } from '../../saves/sram';
 import { hideRomSelector } from '../../session/game-loader';
 import { onGameStarted } from '../../session/game-session';
@@ -107,12 +107,6 @@ export async function startGame(
   }
 
   const isSnesRom = lower.endsWith('.smc') || lower.endsWith('.sfc') || lower.endsWith('.fig');
-  const override = isSnesRom || lower.endsWith('.nes') ? findCoreOverride(romBytes) : null;
-  if (override) {
-    console.log(`[${override === 'nes' ? 'NES' : 'SNES'}] ${runtime.currentRomFilename} 改用備用核心`);
-    await startSnes9xGame(romData, override, signal);
-    return;
-  }
   if (isSnesRom && shouldUseSnes9x(romBytes)) {
     await startSnes9xGame(romData, 'snes', signal);
     return;
@@ -127,10 +121,8 @@ export async function startGame(
   await stopSnes9xBackend();
   stopFbNeoBackend();
   runtime.activeBackend = 'wasm';
-  if (isSnesRom) {
-    await takeSnes9xSaves(romBytes);
-    throwIfSignalAborted(signal);
-  }
+  await takeOldSaves(romBytes);
+  throwIfSignalAborted(signal);
   let preparedProfile: PreparedGameProfile | null = null;
   let preparedRomBytes: Uint8Array = romBytes;
   let localizationAssets: LocalizationAssets | null = null;
@@ -278,8 +270,7 @@ export async function startGame(
 
 
 export function exportNativeSnapshot(): string {
-  if (!runtime.nes) return '';
-  return runtime.nes.getCoreType() === 'nes' ? runtime.nes.exportPersistentSaveState() : runtime.nes.exportSaveState();
+  return runtime.nes ? exportState(runtime.nes) : '';
 }
 
 
@@ -293,12 +284,12 @@ export function restoreRewindSnapshot(snapshot: Uint8Array): void {
 }
 
 
-/** 朋友求救的那一刻可能是換核心以前存的，所以 Snes9x 的也要讀得懂。 */
+/** 朋友求救的那一刻可能是換核心以前存的，所以備用核心的也要讀得懂。 */
 export function importNativeSnapshot(snapshot: Uint8Array): boolean {
   if (!runtime.nes) return false;
   const nativeNes = runtime.nes.getCoreType() === 'nes';
   const text = (): string => new TextDecoder().decode(snapshot);
-  const ok = isSnes9xState(snapshot) ? runtime.nes.importSnes9xState(snapshot)
+  const ok = isEmulatorJsState(snapshot) ? runtime.nes.importEmulatorJsState(snapshot)
     : nativeNes ? runtime.nes.importPersistentSaveState(text()) : runtime.nes.importSaveState(text());
   if (!ok) return false;
   if (nativeNes) runtime.nes.setAudioEnabled(!audioMuted);

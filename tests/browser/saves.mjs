@@ -6,20 +6,22 @@
  * 這個檔案不可以用新版重做：它代表玩家手機裡已經有的東西。
  *
  * 另外檢查三件容易弄丟進度的事：換手機（備份、還原）、瀏覽器的小空間滿了，
- * 還有以前用 Snes9x 跑的六款超任遊戲（fixtures/old-snes9x-saves.json.br，換核心之前從公開網站存下來的，一樣不可以重做）。
+ * 還有以前用備用核心跑的六款超任、十六款 FC 遊戲（fixtures/old-snes9x-saves.json.br、old-fceumm-saves.json.br，
+ * 換核心之前從公開網站存下來的，一樣不可以重做）。
  */
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
-import { PHONES, contrast, difference, gamePicture, leaveGame, openPage, pause, sawToast, startGame, waitUntil } from './kit.mjs';
+import { PHONES, contrast, gamePicture, leaveGame, likeness, openPage, pause, sawToast, startGame, waitUntil } from './kit.mjs';
 
 const readSamples = (name) => JSON.parse(brotliDecompressSync(readFileSync(new URL(`./fixtures/${name}.json.br`, import.meta.url))).toString('utf8'));
-const OLD_SAVES = readSamples('old-saves'), OLD_SNES9X_SAVES = readSamples('old-snes9x-saves');
+const OLD_SAVES = readSamples('old-saves');
+const OLD_CORE_SAVES = [['snes', 'old-snes9x-saves'], ['nes', 'old-fceumm-saves']].flatMap(([system, file]) => Object.entries(readSamples(file)).map(([name, save]) => ({ name, system, ...save })));
 
-/** 同一個畫面差多少以內（0-255）：小東西會動、分數會跳，不會完全一樣。 */
-const SAME_SCENE = 9;
+/** 多像才算同一個畫面：小東西會動、分數會跳，不會完全一樣。真的同一刻量到的都在 0.79 以上，標題和遊戲中在 0.6 以下。 */
+const SAME_SCENE = 0.7;
 
-/** 備用核心把超任的畫面畫成 4:3，上下各有 1/14 的黑邊；自製核心填滿。 */
-const SNES9X_BARS = 1 / 14;
+/** 備用核心畫的畫面比較扁，上下各有這麼高的黑邊；自製核心填滿。 */
+const OLD_CORE_BARS = { snes: 1 / 14, nes: 1 / 16 };
 
 const BUTTONS = {
   nes: ['#mobile-save-state', '#mobile-load-state'],
@@ -80,15 +82,15 @@ function getBinary(page, key) {
 /** 按一下讀檔鈕，等畫面變成存檔時的樣子。 */
 async function loads(page, button, picture, bars) {
   await page.click(button);
-  return waitUntil(async () => difference(await gamePicture(page, bars), picture) < SAME_SCENE, 10_000);
+  return waitUntil(async () => likeness(await gamePicture(page, bars), picture) > SAME_SCENE, 10_000);
 }
 
 async function checkState(page, save) {
   const [saveButton, loadButton] = BUTTONS[save.system], picture = Buffer.from(save.picture, 'base64');
-  const bars = save.system === 'snes' && save.key.startsWith('emu_savestate_snes9x_') ? SNES9X_BARS : 0;
+  const bars = save.key.startsWith('emu_savestate_snes9x_') ? OLD_CORE_BARS[save.system] : 0;
   await startGame(page, save);
   await waitUntil(async () => contrast(await gamePicture(page)) > 5, 15_000);
-  if (difference(await gamePicture(page, bars), picture) < SAME_SCENE) return '還沒讀檔，畫面就和存檔時一樣，這份樣本驗不出東西';
+  if (likeness(await gamePicture(page, bars), picture) > SAME_SCENE) return '還沒讀檔，畫面就和存檔時一樣，這份樣本驗不出東西';
   if (!await loads(page, loadButton, picture, bars)) return '舊存檔讀不出來';
   if (save.where === 'localStorage' && await page.evaluate((key) => localStorage.getItem(key), save.key) !== save.data) return '只是讀檔，舊存檔卻被改掉了';
   // 用這一版再存一次，重新整理後還要讀得到。
@@ -154,7 +156,7 @@ async function checkMove({ browser, url }, save) {
 
 /** 瀏覽器的小空間滿了：備用核心的電池存檔要讀到最新的進度，不能退回以前那一份。 */
 async function checkFullSpace({ browser, url }) {
-  const page = await openPage(browser, url, { size: PHONES.直拿, phone: true }), game = { system: 'nes', file: '勇者鬥惡龍4.zip' };
+  const page = await openPage(browser, url, { size: PHONES.直拿, phone: true }), game = { system: 'genesis', file: '30d2.zip' };
   const inCore = async (work, value) => {
     const frame = await waitUntil(async () => {
       for (const frame of page.frames()) if (frame !== page.mainFrame() && await frame.evaluate(() => Boolean(window.EJS_emulator?.gameManager?.FS)).catch(() => false)) return frame;
@@ -163,11 +165,11 @@ async function checkFullSpace({ browser, url }) {
     if (!frame) throw new Error('這款遊戲沒有用備用核心開起來');
     return frame.evaluate(work, value);
   };
-  /** 整份電池存檔都寫成同一個數字，等於玩家存了一次檔。 */
+  /** 電池存檔寫成同一個數字，等於玩家存了一次檔。 */
   const save = (value) => inCore((value) => {
     const { gameManager } = window.EJS_emulator, path = gameManager.getSaveFilePath();
     gameManager.saveSaveFiles();
-    gameManager.FS.writeFile(path, new Uint8Array(gameManager.FS.readFile(path).length).fill(value));
+    gameManager.FS.writeFile(path, new Uint8Array(8192).fill(value));
     gameManager.loadSaveFiles();
   }, value);
   await startGame(page, game);
@@ -182,33 +184,44 @@ async function checkFullSpace({ browser, url }) {
   });
   await startGame(page, game);
   // 數字變長，小空間就放不下新的這一份。
-  await save(255);
+  await save(100);
   await leaveGame(page);
   await pause(1000);
   await startGame(page, game);
   const answer = await inCore(() => { const { gameManager } = window.EJS_emulator; gameManager.saveSaveFiles(); return gameManager.FS.readFile(gameManager.getSaveFilePath())[256]; });
   await page.context().close();
-  return answer === 255 ? '' : `小空間滿了之後，遊戲讀到的是舊進度（${answer}）`;
+  return answer === 100 ? '' : `小空間滿了之後，遊戲讀到的是舊進度（${answer}）`;
+}
+
+/** 遊戲裡存的進度：以前的電池存檔，換過來要在自製核心那一份的最前面。FC 只有 512 位元組的，用到的是後面那一半。 */
+function oldBattery(save) {
+  const [, file] = Object.entries(save.files).find(([path]) => path.endsWith('.srm')) ?? [], bytes = Buffer.from(file ?? '', 'base64');
+  return bytes.length === 512 ? bytes.subarray(256) : bytes;
 }
 
 /**
- * 以前用 Snes9x 跑的超任遊戲：玩家什麼都不用做，換核心以後照樣接得上。
+ * 以前用備用核心跑的遊戲：玩家什麼都不用做，換核心以後照樣接得上。
  * 自動存檔、即時存檔、遊戲內的電池存檔都要過來，舊的留在原位；再開一次不會又被舊的蓋掉。
  */
-async function checkSnes9x({ browser, url }, save) {
-  const page = await openPage(browser, url, { storage: save.local }), problems = [], game = { system: 'snes', file: save.file };
+async function checkOldCore({ browser, url }, save) {
+  const page = await openPage(browser, url, { storage: save.local }), problems = [], game = { system: save.system, file: save.file };
   for (const [key, data] of Object.entries(save.states)) await putBinary(page, key, data);
   await putCoreFiles(page, save.files);
-  /** 樣本的電池存檔裡，從第 256 個位元組起寫了這 64 個認得出來的數字。 */
-  const battery = () => page.evaluate(() => { const data = atob(window.nes.exportSram()); return Array.from({ length: 64 }, (_, i) => data.charCodeAt(256 + i) === (i * 37 + 11 & 255)).filter(Boolean).length; });
-  const looksLike = (slot) => waitUntil(async () => difference(await gamePicture(page, SNES9X_BARS), Buffer.from(save.pictures[slot], 'base64')) < SAME_SCENE, 8000);
+  const battery = oldBattery(save);
+  /** 電池存檔裡有內容的位元組，換過來之後不見幾成；遊戲一開就可能改掉一兩個。 */
+  const lost = async () => { const now = Buffer.from(await page.evaluate(() => window.nes.exportSram()), 'base64'); return battery.filter((byte, i) => byte && byte !== now[i]).length / battery.filter(Boolean).length; };
   await startGame(page, game);
-  if (await page.locator('#snes9x-screen').count()) return '還在用 Snes9x';
-  if (Object.keys(save.files).length && await battery() !== 64) problems.push('遊戲內的存檔沒有過來');
-  for (const slot of Object.keys(save.pictures)) {
-    if (slot === 'auto') await page.click('.resume-banner-go', { timeout: 10_000 }).catch(() => undefined);
-    else await page.keyboard.press(slot === '0' ? 'F7' : `Control+${slot}`);
-    if (!await looksLike(slot)) problems.push(slot === 'auto' ? '離開時的進度接不上' : `第 ${Number(slot) + 1} 格讀不出來`);
+  if (await page.locator('#snes9x-screen').count()) return '還在用備用核心';
+  if (battery.length && await lost() > 0.05) problems.push('遊戲內的存檔沒有過來');
+  for (const [slot, picture] of Object.entries(save.pictures)) {
+    const key = slot === 'auto' ? null : slot === '0' ? 'F7' : `Control+${slot}`;
+    if (!key) await page.click('.resume-banner-go', { timeout: 10_000 }).catch(() => undefined);
+    const seen = await waitUntil(async () => {
+      // 敵人滿場飛的遊戲，晚一點看就不像了，所以每看一次就重讀一次
+      if (key) await page.keyboard.press(key);
+      return likeness(await gamePicture(page, OLD_CORE_BARS[save.system]), Buffer.from(picture, 'base64')) > SAME_SCENE;
+    }, 8000);
+    if (!seen) problems.push(key ? `第 ${Number(slot) + 1} 格讀不出來` : '離開時的進度接不上');
   }
   for (const [key, data] of Object.entries(save.states)) if (await getBinary(page, key) !== data) problems.push(`舊存檔被改掉了：${key}`);
   const local = await page.evaluate(() => ({ ...localStorage }));
@@ -245,7 +258,7 @@ export async function checkSaves({ browser, url, each }) {
     ['小空間滿了', () => checkFullSpace(site)],
     ...old.filter(([, save]) => save.kind === 'battery').map(([name, save]) => [`換手機 ${name}`, () => checkMove(site, save)]),
     ...old.map(([name, save]) => [`${name}（${save.file}）`, () => checkOld(site, save)]),
-    ...Object.entries(OLD_SNES9X_SAVES).map(([name, save]) => [`Snes9x 換過來 ${name}`, () => checkSnes9x(site, save)]),
+    ...OLD_CORE_SAVES.map((save) => [`備用核心換過來 ${save.name}`, () => checkOldCore(site, save)]),
   ];
   await each(jobs, async ([name, run]) => {
     const problem = await run().catch((error) => `檢查時出錯 ${error.message}`);
