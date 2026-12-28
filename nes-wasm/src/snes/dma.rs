@@ -147,10 +147,16 @@ impl Board {
         };
         let offsets = OFFSETS[c.mode()];
         let bank = (c.a_bank as u32) << 16;
+        // 有些卡帶的晶片會攔下來，搬到的是解壓縮之後的內容
+        let unpacked = if c.backwards() { None } else { self.unpack_for_dma(i) };
         let mut n = 0;
         loop {
             let from = bank | self.dma.channels[i].a_addr as u32;
-            self.copy(from, c.b_addr.wrapping_add(offsets[n & 3]), c.backwards());
+            let to = c.b_addr.wrapping_add(offsets[n & 3]);
+            match &unpacked {
+                Some(bytes) => self.write_b(to, bytes[n]),
+                None => self.copy(from, to, c.backwards()),
+            }
             n += 1;
             let now = &mut self.dma.channels[i];
             now.a_addr = now.a_addr.wrapping_add(step);

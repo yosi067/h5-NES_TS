@@ -8,8 +8,9 @@
 // 所以外面設定按鍵、跑一格、顯示畫面，按鍵的延遲是最短的。
 // ============================================================
 
-use super::board::Board;
+use super::board::{Board, Chip};
 use super::cpu::{flags, Bus, Cpu65816, Interrupt};
+use super::rtc4513::{self, Rtc4513};
 
 pub struct SnesEmulator {
     pub cpu: Cpu65816,
@@ -42,8 +43,15 @@ impl SnesEmulator {
     pub fn frame(&mut self) {
         self.frame_count = self.frame_count.wrapping_add(1);
         while self.begin() {
-            self.cpu.instruction(&mut self.board);
+            self.step();
         }
+    }
+
+    /// 做一個指令。begin() 回傳 true 之後才能叫。
+    #[inline(always)]
+    pub fn step(&mut self) {
+        self.cpu.instruction(&mut self.board);
+        self.board.run_chip();
     }
 
     /// 處理中斷和等待，直到輪到下一個指令。回傳 false 代表這一格跑完了。
@@ -76,6 +84,7 @@ impl SnesEmulator {
                 return true;
             }
             board.idle();
+            board.run_chip();
         }
     }
 
@@ -94,6 +103,51 @@ impl SnesEmulator {
             0 => self.board.ctrl1.set_button(button, pressed),
             1 => self.board.ctrl2.set_button(button, pressed),
             _ => {}
+        }
+    }
+
+    // === 卡帶裡靠電池記住的東西 ===
+
+    fn clock(&mut self) -> Option<&mut Rtc4513> {
+        match &mut self.board.chip {
+            Chip::Spc7110(chip) => chip.clock.as_mut(),
+            _ => None,
+        }
+    }
+
+    /// 遊戲裡的存檔；沒有的卡帶是空的。有時鐘的卡帶，時鐘放在最後 32 個位元組，那裡遊戲用不到。
+    pub fn battery(&self) -> Vec<u8> {
+        if self.board.cart.sram_size == 0 {
+            return Vec::new();
+        }
+        let mut saved = self.board.cart.sram.clone();
+        if let Chip::Spc7110(chip) = &self.board.chip {
+            if let Some(clock) = &chip.clock {
+                let at = saved.len() - rtc4513::BATTERY_SIZE;
+                saved[at..].copy_from_slice(&clock.battery());
+            }
+        }
+        saved
+    }
+
+    pub fn load_battery(&mut self, saved: &[u8]) -> bool {
+        let sram = &mut self.board.cart.sram;
+        if saved.len() != sram.len() {
+            return false;
+        }
+        sram.copy_from_slice(saved);
+        let at = saved.len() - rtc4513::BATTERY_SIZE;
+        if let Some(clock) = self.clock() {
+            clock.load_battery(&saved[at..]);
+            self.board.cart.sram[at..].fill(0);
+        }
+        true
+    }
+
+    /// 告訴卡帶裡的時鐘現在是 1970 年起的第幾秒。沒有時鐘的遊戲什麼都不會發生。
+    pub fn set_time(&mut self, now: i64) {
+        if let Some(clock) = self.clock() {
+            clock.set_time(now);
         }
     }
 

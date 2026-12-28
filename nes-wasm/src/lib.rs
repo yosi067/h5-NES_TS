@@ -661,13 +661,7 @@ impl EmuWasm {
             CoreType::Gg(emu) => {
                 snes::emulator::SnesEmulator::encode_base64(&emu.cartridge.ram)
             }
-            CoreType::Snes(emu) => {
-                if emu.board.cart.sram_size > 0 {
-                    snes::emulator::SnesEmulator::encode_base64(&emu.board.cart.sram)
-                } else {
-                    String::new()
-                }
-            }
+            CoreType::Snes(emu) => snes::emulator::SnesEmulator::encode_base64(&emu.battery()),
             _ => String::new(),
         }
     }
@@ -701,13 +695,24 @@ impl EmuWasm {
                 emu.cartridge.ram.copy_from_slice(&bytes);
                 true
             }
-            CoreType::Snes(emu) => {
-                if bytes.len() != emu.board.cart.sram.len() {
-                    return false;
-                }
-                emu.board.cart.sram.copy_from_slice(&bytes);
-                true
-            }
+            CoreType::Snes(emu) => emu.load_battery(&bytes),
+            _ => false,
+        }
+    }
+
+    /// 告訴卡帶裡的時鐘現在是 1970 年起的第幾秒。只有天外魔境 ZERO 有時鐘，其他遊戲不理會。
+    #[wasm_bindgen(js_name = "setClock")]
+    pub fn set_clock(&mut self, seconds: f64) {
+        if let CoreType::Snes(emu) = &mut self.core {
+            emu.set_time(seconds as i64);
+        }
+    }
+
+    /// 讀 Snes9x 的即時存檔：2026 年 7 月到 12 月，有六款超任遊戲是用它跑的。讀不成的話什麼都不會變。
+    #[wasm_bindgen(js_name = "importSnes9xState")]
+    pub fn import_snes9x_state(&mut self, file: &[u8]) -> bool {
+        match &mut self.core {
+            CoreType::Snes(emu) => emu.import_snes9x_state(file),
             _ => false,
         }
     }

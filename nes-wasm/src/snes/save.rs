@@ -1,10 +1,11 @@
 // ============================================================
 // 超任的即時存檔
 // ============================================================
-// 檔案分三段，一段接一段：
+// 檔案分四段，一段接一段：
 //   1. 固定順序的欄位，從第一版就沒變過。
 //   2. TAIL：2026-12-26 補上的聲音、手把等資料，照舊的結構存（見 old_sound.rs）。
 //   3. EXCT：2026-12-27 核心重寫之後，每個晶片做到哪一個時脈的完整狀態。
+//   4. CHIP：2026-12-28 加的，只有 SA-1、S-DD1、SPC7110 的卡帶才有。沒有這一段，這些遊戲接不下去。
 //
 // 前兩段的格式一個位元組都不能改，以前的存檔才讀得到；舊版核心讀到自己認識的地方就停，所以新存檔
 // 它也打得開。以後要多存東西，請在最後面再接一段。
@@ -14,7 +15,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::apu::SoundState;
-use super::board::{Event, Registers, Timing};
+use super::board::{Chip, Event, Registers, Timing};
 use super::controller::Controller;
 use super::dma::DmaController;
 use super::dsp1::Dsp1;
@@ -23,6 +24,7 @@ use super::old_sound::OldDsp;
 
 const TAIL_MAGIC: &[u8; 4] = b"TAIL";
 const EXACT_MAGIC: &[u8; 4] = b"EXCT";
+const CHIP_MAGIC: &[u8; 4] = b"CHIP";
 
 /// 欄位和順序就是檔案格式，不能改
 #[derive(Serialize, Deserialize)]
@@ -85,6 +87,22 @@ impl<'a> Reader<'a> {
     fn i16(&mut self) -> Option<i16> { self.array().map(i16::from_le_bytes) }
     fn u32(&mut self) -> Option<u32> { self.array().map(u32::from_le_bytes) }
     fn u64(&mut self) -> Option<u64> { self.array().map(u64::from_le_bytes) }
+
+    /// 有名字、長度和檢查碼的一段
+    fn section(&mut self, name: &[u8; 4]) -> Option<&'a [u8]> {
+        let magic = self.bytes(4)?;
+        let (length, sum) = (self.u32()? as usize, self.u32()?);
+        let bytes = self.bytes(length)?;
+        (magic == name && sum == checksum(bytes)).then_some(bytes)
+    }
+}
+
+fn put_section(out: &mut Vec<u8>, name: &[u8; 4], content: &impl Serialize) {
+    let bytes = bincode::serialize(content).unwrap_or_default();
+    out.extend_from_slice(name);
+    out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(&checksum(&bytes).to_le_bytes());
+    out.extend(bytes);
 }
 
 impl SnesEmulator {
@@ -101,15 +119,28 @@ impl SnesEmulator {
         self.write_fields(&mut out);
         out.extend_from_slice(TAIL_MAGIC);
         out.extend(bincode::serialize(&self.tail()).unwrap_or_default());
-        let exact = bincode::serialize(&self.exact()).unwrap_or_default();
-        out.extend_from_slice(EXACT_MAGIC);
-        out.extend_from_slice(&(exact.len() as u32).to_le_bytes());
-        out.extend_from_slice(&checksum(&exact).to_le_bytes());
-        out.extend(exact);
+        put_section(&mut out, EXACT_MAGIC, &self.exact());
+        if self.has_chip() {
+            put_section(&mut out, CHIP_MAGIC, &self.board.chip);
+        }
         out
     }
 
     pub fn import_state_binary(&mut self, bytes: &[u8]) -> bool {
+        // 有輔助晶片的遊戲，存檔少了晶片那一段就接不下去。讀不成要回到原來的樣子，不能弄壞正在玩的。
+        let before = self.has_chip().then(|| self.export_state_binary());
+        let loaded = self.read_state(bytes);
+        if let (false, Some(before)) = (loaded, before) {
+            self.read_state(&before);
+        }
+        loaded
+    }
+
+    fn has_chip(&self) -> bool {
+        !matches!(self.board.chip, Chip::None)
+    }
+
+    fn read_state(&mut self, bytes: &[u8]) -> bool {
         let mut reader = Reader(bytes);
         if self.read_fields(&mut reader).is_none() {
             return false;
@@ -120,17 +151,18 @@ impl SnesEmulator {
         self.board.regs.fast_rom = self.board.cart.fast_rom;
         self.resume_at_first_line();
 
+        let mut chip = None;
         if let Some(rest) = reader.0.strip_prefix(TAIL_MAGIC) {
             // 第二段的長度不固定（CX4 才有記憶體），解開之後才知道第三段從哪裡開始
             let mut rest = std::io::Cursor::new(rest);
             if let Ok(tail) = bincode::deserialize_from::<_, StateTail>(&mut rest) {
                 self.restore_tail(tail);
-                let at = rest.position() as usize;
-                self.restore_exact(&rest.into_inner()[at..]);
+                let mut rest = Reader(&rest.get_ref()[rest.position() as usize..]);
+                chip = self.restore_exact(&mut rest).and_then(|()| self.restore_chip(&mut rest));
             }
         }
         self.board.after_loading();
-        true
+        chip.is_some() || !self.has_chip()
     }
 
     // === 第一段 ===
@@ -360,17 +392,10 @@ impl SnesEmulator {
         }
     }
 
-    fn restore_exact(&mut self, bytes: &[u8]) {
-        let mut r = Reader(bytes);
-        let mut section = || {
-            let magic = r.bytes(4)?;
-            let (length, sum) = (r.u32()? as usize, r.u32()?);
-            let bytes = r.bytes(length)?;
-            (magic == EXACT_MAGIC && sum == checksum(bytes)).then_some(bytes)
-        };
-        let Some(exact) = section().and_then(|bytes| bincode::deserialize::<Exact>(bytes).ok()) else { return };
+    fn restore_exact(&mut self, r: &mut Reader) -> Option<()> {
+        let exact: Exact = bincode::deserialize(r.section(EXACT_MAGIC)?).ok()?;
         if !exact.sound.is_sane() || exact.place.0 >= 263 {
-            return;
+            return None;
         }
         let Self { board, cpu, .. } = self;
         (board.time, board.regs, board.dma) = (exact.time, exact.registers, exact.dma);
@@ -386,6 +411,15 @@ impl SnesEmulator {
         if let (true, Some(chip)) = (board.dsp1.present, exact.dsp1) {
             board.dsp1 = chip;
         }
+        Some(())
+    }
+
+    // === 第四段 ===
+
+    fn restore_chip(&mut self, r: &mut Reader) -> Option<()> {
+        let chip: Chip = bincode::deserialize(r.section(CHIP_MAGIC)?).ok()?;
+        let same = std::mem::discriminant(&chip) == std::mem::discriminant(&self.board.chip);
+        same.then(|| self.board.chip = chip)
     }
 
     // === 文字格式 ===
@@ -434,6 +468,7 @@ impl SnesEmulator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::cpu::Bus;
 
     /// 跑了一陣子的樣子：各部分都不是一開始的值
     fn used() -> SnesEmulator {
@@ -511,6 +546,77 @@ mod tests {
         let state = used().export_state_binary();
         let (tail, exact) = (section(&state, TAIL_MAGIC), section(&state, EXACT_MAGIC));
         assert_eq!((tail, exact - tail, state.len() - exact), (296_305, 865, 1048));
+    }
+
+    /// 有輔助晶片的四種卡帶，各跑了一陣子，晶片裡面也都不是一開始的值
+    fn used_with_chips() -> [SnesEmulator; 4] {
+        [(0x23, 0x35), (0x32, 0x45), (0x3A, 0xF5), (0x3A, 0xF9)].map(|(map, kind)| {
+            let half = if map == 0x3A { 0x8000 } else { 0 };
+            let mut rom: Vec<u8> = (0..0x20_0000u32).map(|at| (at ^ at >> 7) as u8).collect();
+            // 主程式一直跳回原地
+            rom[half..half + 2].copy_from_slice(&[0x80, 0xFE]);
+            rom[half + 0x7FB0..half + 0x8000].fill(0);
+            rom[half + 0x7FC0..half + 0x7FD5].fill(b' ');
+            rom[half + 0x7FD5..half + 0x7FD9].copy_from_slice(&[map, kind, 11, 3]);
+            rom[half + 0x7FDC..half + 0x7FDE].fill(0xFF);
+            rom[half + 0x7FFC..half + 0x7FFE].copy_from_slice(&[0x00, 0x80]);
+            let mut emulator = SnesEmulator::new();
+            assert!(emulator.load_rom(&rom));
+            let writes: &[(u32, u8)] = match kind {
+                // SA-1 自己一直把 I-RAM $0010 加 1；另外選了 ROM 的窗口
+                0x35 => &[(0x3020, 0xE6), (0x3021, 0x10), (0x3022, 0x80), (0x3023, 0xFC), (0x2203, 0x20), (0x2204, 0x30), (0x2221, 0x83), (0x2200, 0x02)],
+                0x45 => &[(0x4800, 3), (0x4801, 1), (0x4805, 0), (0x4807, 1)],
+                // 解壓縮到一半；順便設時鐘
+                _ => &[(0x4801, 0x40), (0x4804, 1), (0x4806, 0), (0x4811, 0x33), (0x4831, 0), (0x4840, 1), (0x4841, 3), (0x4841, 0), (0x4841, 7)],
+            };
+            for (addr, value) in writes { emulator.board.write(*addr, *value); }
+            for _ in 0..3 { emulator.frame(); }
+            if map == 0x3A { for _ in 0..7 { emulator.board.read(0x4800); } }
+            emulator
+        })
+    }
+
+    #[test]
+    fn chips_continue_exactly_like_the_original() {
+        let sizes = used_with_chips().map(|mut one| {
+            let state = one.export_state_binary();
+            let mut other = SnesEmulator::new();
+            assert!(other.load_rom(&one.board.cart.rom.clone()));
+            assert!(other.import_state_binary(&state));
+            assert!(other.export_state_binary() == state, "讀進去再存出來要一模一樣");
+            // 解壓縮、換過的 ROM 窗口也要接得上
+            let look = |emulator: &mut SnesEmulator| {
+                let mut seen: Vec<u8> = (0..50).map(|_| emulator.board.read(0x4800)).collect();
+                seen.extend([0xD0_1234, 0xE0_1234, 0xF0_1234, 0x20_9234, 0x00_3010].map(|at| emulator.board.read(at)));
+                emulator.frame();
+                seen
+            };
+            for _ in 0..5 { assert_eq!(look(&mut other), look(&mut one)); }
+            assert!(other.export_state_binary() == one.export_state_binary(), "接著跑也要一模一樣");
+            state.len() - section(&state, CHIP_MAGIC)
+        });
+        // 和上面的 file_layout_is_frozen 一樣：這些數字變了，存好的檔案就讀不回來
+        assert_eq!(sizes, [2223, 24, 174, 217]);
+    }
+
+    #[test]
+    fn a_state_without_its_chip_is_refused_and_the_game_goes_on() {
+        for mut playing in used_with_chips() {
+            let state = playing.export_state_binary();
+            playing.frame();
+            playing.frame();
+            let before = playing.export_state_binary();
+            let (exact, chip) = (section(&state, EXACT_MAGIC), section(&state, CHIP_MAGIC));
+            let mut damaged = state.clone();
+            damaged[chip + 14] ^= 1;
+            // 別的晶片的、少了晶片那一段的、壞掉的、只有一點點的
+            let other = [used_with_chips()[(playing.board.cart.rom[0x7FD6] == 0x35) as usize].export_state_binary()];
+            for bytes in [&other[0], &state[..chip], &state[..exact], &damaged, &state[..100]] {
+                assert!(!playing.import_state_binary(bytes));
+                assert!(playing.export_state_binary() == before, "讀不成，正在玩的要照舊");
+            }
+            assert!(playing.import_state_binary(&state));
+        }
     }
 
     #[test]

@@ -16,13 +16,16 @@
 use serde::{Deserialize, Serialize};
 
 use super::apu::Apu;
-use super::cartridge::{Cartridge, MapMode};
+use super::cartridge::{Cartridge, ChipKind, MapMode};
 use super::controller::Controller;
 use super::cpu::Bus;
 use super::cx4::Cx4;
 use super::dma::DmaController;
 use super::dsp1::Dsp1;
 use super::ppu::Ppu;
+use super::sa1::{Outside, Sa1};
+use super::sdd1::{self, Sdd1};
+use super::spc7110::Spc7110;
 
 /// 一條掃描線有幾個主時脈，一格畫面有幾條線
 const LINE: i32 = 1364;
@@ -39,7 +42,7 @@ const NEVER: i32 = i32::MAX;
 
 /// 位址每 4 KB 一頁，這一頁接到哪裡
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Place {
+pub(super) enum Place {
     Rom(u32),
     Wram(u32),
     /// $2000–$5FFF
@@ -47,8 +50,19 @@ enum Place {
     SaveRam(u32),
     Dsp1,
     Cx4,
+    /// SPC7110 的 $50 區：每讀一次就給下一個解壓縮好的位元組
+    Unpacked,
     /// 沒有接東西：讀到匯流排上殘留的值
     Nothing,
+}
+
+/// 會自己決定記憶體怎麼排的輔助晶片，一張卡帶最多一顆。整個照樣存進存檔，順序和每顆晶片的欄位都不能改。
+#[derive(Serialize, Deserialize)]
+pub enum Chip {
+    None,
+    Sa1(Box<Sa1>),
+    Sdd1(Sdd1),
+    Spc7110(Box<Spc7110>),
 }
 
 #[derive(Clone, Copy)]
@@ -131,6 +145,7 @@ pub struct Board {
     pub dma: DmaController,
     pub dsp1: Dsp1,
     pub cx4: Cx4,
+    pub chip: Chip,
     /// 128 KB 主記憶體
     pub wram: Box<[u8; 0x20000]>,
     pages: Box<[Page; 0x1000]>,
@@ -156,6 +171,7 @@ impl Board {
             dma: DmaController::new(),
             dsp1: Dsp1::new(),
             cx4: Cx4::new(),
+            chip: Chip::None,
             wram: vec![0x55u8; 0x20000].into_boxed_slice().try_into().unwrap(),
             pages: vec![Page { place: Place::Nothing, clocks: SLOW }; 0x1000].into_boxed_slice().try_into().ok().unwrap(),
             regs: Registers::new(),
@@ -175,6 +191,12 @@ impl Board {
         self.cx4.reset();
         self.dsp1.present = self.cart.has_dsp1;
         self.cx4.present = self.cart.has_cx4;
+        self.chip = match self.cart.chip {
+            ChipKind::None => Chip::None,
+            ChipKind::Sa1 => Chip::Sa1(Box::new(Sa1::new())),
+            ChipKind::Sdd1 => Chip::Sdd1(Sdd1::new()),
+            ChipKind::Spc7110 { clock } => Chip::Spc7110(Box::new(Spc7110::new(clock))),
+        };
         // 真機開機時記憶體的內容不固定，這裡和 Snes9x 一樣填 $55
         self.wram.fill(0x55);
         self.regs = Registers::new();
@@ -184,16 +206,22 @@ impl Board {
         self.lay_out_memory();
     }
 
-    /// 讀了存檔：速度的設定可能不一樣了
+    /// 讀了存檔：速度和記憶體的排法可能不一樣了
     pub(super) fn after_loading(&mut self) {
         self.frame_done = false;
-        self.set_speeds();
+        self.lay_out_memory();
     }
 
     // === 記憶體怎麼排 ===
 
-    fn lay_out_memory(&mut self) {
-        for index in 0..0x1000usize {
+    pub(super) fn lay_out_memory(&mut self) {
+        self.lay_out(0..0x1000);
+        self.set_speeds();
+    }
+
+    /// 晶片的暫存器可以把另一段記憶體接過來，那幾頁要重排
+    fn lay_out(&mut self, pages: impl Iterator<Item = usize>) {
+        for index in pages {
             let (bank, addr) = ((index >> 4) as u8, (index as u16 & 15) << 12);
             let system = bank & 0x40 == 0;
             let place = match addr {
@@ -202,12 +230,17 @@ impl Board {
                 0x2000..=0x5FFF if system => Place::Registers,
                 _ => self.cartridge_page(bank, addr),
             };
-            self.pages[index] = Page { place, clocks: SLOW };
+            self.pages[index].place = place;
         }
-        self.set_speeds();
     }
 
     fn cartridge_page(&self, bank: u8, addr: u16) -> Place {
+        match &self.chip {
+            Chip::Sa1(sa1) => return sa1.chip.place(&self.cart, bank, addr),
+            Chip::Sdd1(chip) => return chip.place(&self.cart, bank, addr),
+            Chip::Spc7110(chip) => return chip.place(&self.cart, bank, addr),
+            Chip::None => {}
+        }
         let low = bank & 0x7F;
         let hirom = matches!(self.cart.map_mode, MapMode::HiROM | MapMode::ExHiROM);
         let has_sram = self.cart.sram_size > 0;
@@ -229,10 +262,7 @@ impl Board {
                 return Place::Dsp1;
             }
         }
-        match self.cart.rom_index(bank, addr) {
-            Some(at) => Place::Rom(at as u32),
-            None => Place::Nothing,
-        }
+        self.cart.rom_page(bank, addr)
     }
 
     /// 每一頁要花多少時間。$80 區以後的卡帶，遊戲寫 $420D 可以切換快慢。
@@ -271,6 +301,7 @@ impl Board {
             Place::SaveRam(at) => self.cart.sram[self.cart.sram_index(at + offset)],
             Place::Dsp1 => if self.is_dsp1_data(addr as u16) { self.dsp1.read_dr() } else { self.dsp1.read_sr() },
             Place::Cx4 => self.cx4.read(addr as u16 & 0x1FFF),
+            Place::Unpacked => self.read_chip(0x4800),
             Place::Nothing => self.open_bus,
         }
     }
@@ -280,13 +311,14 @@ impl Board {
         match place {
             Place::Wram(at) => self.wram[(at + offset) as usize] = value,
             Place::Registers => self.write_register(addr as u16, value),
+            Place::SaveRam(_) if matches!(&self.chip, Chip::Spc7110(chip) if chip.saves_locked()) => {}
             Place::SaveRam(at) => {
                 let at = self.cart.sram_index(at + offset);
                 self.cart.sram[at] = value;
             }
             Place::Dsp1 => if self.is_dsp1_data(addr as u16) { self.dsp1.write_dr(value) },
             Place::Cx4 => self.cx4.write(addr as u16 & 0x1FFF, value, &self.cart.rom),
-            Place::Rom(_) | Place::Nothing => {}
+            Place::Rom(_) | Place::Unpacked | Place::Nothing => {}
         }
     }
 
@@ -406,7 +438,69 @@ impl Board {
             0x421B => (self.ctrl2.auto_read_result >> 8) as u8,
             0x421C..=0x421F => 0,
             0x4300..=0x437F => self.dma.read_register(addr, self.open_bus),
+            0x2200..=0x23FF | 0x3000..=0x37FF | 0x4800..=0x4842 => self.read_chip(addr),
             _ => self.open_bus,
+        }
+    }
+
+    /// 輔助晶片的暫存器
+    fn read_chip(&mut self, addr: u16) -> u8 {
+        match &mut self.chip {
+            Chip::Sa1(sa1) => sa1.chip.read(addr, &Outside::new(&mut self.cart)),
+            Chip::Sdd1(chip) if matches!(addr, 0x4800..=0x4807) => Some(chip.read(addr)),
+            Chip::Spc7110(chip) => chip.read(addr, &self.cart.rom),
+            _ => None,
+        }
+        .unwrap_or(self.open_bus)
+    }
+
+    fn write_chip(&mut self, addr: u16, value: u8) {
+        let moved = match &mut self.chip {
+            Chip::Sa1(sa1) => {
+                sa1.write(addr, value, &mut Outside::new(&mut self.cart));
+                match addr {
+                    0x2220..=0x2223 => self.lay_out(0..0x1000),
+                    // 只換了 $6000–$7FFF
+                    0x2224 => self.lay_out((0..0x1000).filter(|page| page & 0x40E == 6)),
+                    _ => {}
+                }
+                None
+            }
+            Chip::Sdd1(chip) if matches!(addr, 0x4800..=0x4807) => chip.write(addr, value),
+            Chip::Spc7110(chip) => chip.write(addr, value, &self.cart.rom),
+            _ => None,
+        };
+        // 一次換 1 MB，就是 16 區
+        if let Some(bank) = moved.map(usize::from) {
+            self.lay_out(bank << 4..(bank + 16) << 4);
+        }
+    }
+
+    /// SA-1 和主處理器同時在跑：主處理器每做完一個指令，就讓它跟上
+    #[inline(always)]
+    pub(super) fn run_chip(&mut self) {
+        if let Chip::Sa1(sa1) = &mut self.chip {
+            sa1.run(self.time.clock, &mut Outside::new(&mut self.cart));
+        }
+    }
+
+    /// 傳輸搬的如果是壓縮過的資料，回傳解開之後的全部內容
+    pub(super) fn unpack_for_dma(&mut self, channel: usize) -> Option<Vec<u8>> {
+        let c = &self.dma.channels[channel];
+        let count = if c.count == 0 { 0x1_0000 } else { c.count as usize };
+        let from = (c.a_bank as u32) << 16 | c.a_addr as u32;
+        let place = self.place(from);
+        match &mut self.chip {
+            Chip::Sa1(sa1) if matches!(c.a_bank, 0x40..=0x4F) => sa1.chip.convert_for_dma(from, count, &Outside::new(&mut self.cart)),
+            Chip::Sdd1(chip) => match (chip.take_channel(channel), place) {
+                (true, Place::Rom(at)) => {
+                    let mut unpacker = sdd1::Unpacker::new(&self.cart.rom, (at + (from & 0xFFF)) as usize);
+                    Some((0..count).map(|_| unpacker.next()).collect())
+                }
+                _ => None,
+            },
+            Chip::Spc7110(chip) if place == Place::Unpacked || from & 0x40_FFFF == 0x4800 => Some(chip.take(count, &self.cart.rom)),
+            _ => None,
         }
     }
 
@@ -452,6 +546,7 @@ impl Board {
                 }
             }
             0x4300..=0x437F => self.dma.write_register(addr, val),
+            0x2200..=0x22FF | 0x3000..=0x37FF | 0x4800..=0x4842 => self.write_chip(addr, val),
             _ => {}
         }
     }
@@ -532,7 +627,7 @@ impl Board {
 
     pub(super) fn irq_ready(&mut self) -> bool {
         self.check_timer();
-        self.time.irq_line
+        self.time.irq_line || matches!(&self.chip, Chip::Sa1(sa1) if sa1.chip.irq_to_main())
     }
 
     pub(super) fn nmi_ready(&self) -> bool {
@@ -603,6 +698,12 @@ impl Board {
     fn end_line(&mut self) {
         self.sync_sound();
         self.apu.finish();
+
+        match &mut self.chip {
+            Chip::Sa1(sa1) => sa1.chip.clock -= self.time.line_length,
+            Chip::Spc7110(chip) => chip.clock.iter_mut().for_each(|clock| clock.tick(self.time.line_length)),
+            _ => {}
+        }
 
         let time = &mut self.time;
         time.clock -= time.line_length;
@@ -692,6 +793,15 @@ impl Bus for Board {
     #[inline]
     fn idle(&mut self) {
         self.tick(FAST as i32);
+    }
+
+    /// SA-1 可以叫主處理器的中斷改跳去別的地方；要花的時間一樣
+    fn vector(&mut self, at: u32) -> u16 {
+        let usual = u16::from_le_bytes([self.read(at), self.read(at + 1)]);
+        let Chip::Sa1(sa1) = &self.chip else { return usual };
+        let to = sa1.chip.main_vector(at as u16).unwrap_or(usual);
+        self.open_bus = (to >> 8) as u8;
+        to
     }
 }
 
