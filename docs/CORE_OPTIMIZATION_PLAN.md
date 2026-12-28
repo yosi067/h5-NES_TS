@@ -61,7 +61,7 @@
 處理器的公開題庫太大，沒有放進專案。要重跑時，照 `cpu.rs`、`spc700.rs` 測試上的說明下載，用環境變數指到資料夾。
 
 - **P1**：玩家在實機上回報的問題，先用同一份 ROM 和 Snes9x 比，再改。
-- **P2**：特殊晶片依 ROM 需求選擇整合成熟核心或個別實作。SA-1、SuperFX、S-DD1、SPC7110 目前都走 Snes9x。
+- **P2**：SuperFX 還沒做，走 Snes9x。SA-1、S-DD1、SPC7110 已經做好，目錄裡的三款都比對過（[SNES-36](TROUBLESHOOTING.md#snes-36卡帶裡的-sa-1s-dd1spc7110--三款只能用-snes9x-跑)）；別的遊戲要改用自製核心，先和 Snes9x 比對，再加進 `VERIFIED_CHIP_GAMES`。
 
 ### Game Boy / Game Boy Color
 

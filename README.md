@@ -87,7 +87,7 @@ Browser / TypeScript UI
 │       └── SFC / SNES
 ├── EmulatorJS iframe
 │   ├── Genesis Plus GX → Mega Drive
-│   └── Snes9x / FCEUmm → SNES 特殊晶片、NES Mapper 備援
+│   └── Snes9x / FCEUmm → SNES SuperFX 等晶片、NES Mapper 備援
 ├── WebGL2 Canvas
 │   └── Mupen64Plus Web + Rice renderer
 │       └── Nintendo 64
@@ -95,7 +95,7 @@ Browser / TypeScript UI
     └── Arcade ROM sets
 ```
 
-N64 使用獨立 WebGL2 canvas 與 Mupen64Plus runtime，不走自製 Rust 核心；FBNeo Arcade 也有獨立的 Emscripten 檔案系統、音視頻與輸入橋接。EmulatorJS 則負責 Mega Drive、自製核心尚未支援的 SA-1 / S-DD1 超任遊戲與部分 NES Mapper，以及少數在自製核心上跑不對的遊戲。完整邊界、目錄與建置流程請見 [技術概覽](docs/TECHNICAL_OVERVIEW.md)。
+N64 使用獨立 WebGL2 canvas 與 Mupen64Plus runtime，不走自製 Rust 核心；FBNeo Arcade 也有獨立的 Emscripten 檔案系統、音視頻與輸入橋接。EmulatorJS 則負責 Mega Drive、自製核心尚未支援的 SuperFX 等超任遊戲與部分 NES Mapper，以及少數在自製核心上跑不對的遊戲。完整邊界、目錄與建置流程請見 [技術概覽](docs/TECHNICAL_OVERVIEW.md)。
 
 ## 主要功能
 

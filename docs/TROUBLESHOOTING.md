@@ -7,12 +7,12 @@
 ## 目錄
 
 - **Arcade（FBNeo）**：ARC-1 ROM set 載入 · ARC-2 切換遊戲越界 · ARC-3 雷電直向畫面 · ARC-4 街機觸控按鍵 · ARC-5 同名的 FC 遊戲 · ARC-6 瘋狂大射擊讀檔停住
-- **SNES 整顆核心**：SNES-32 照真機的時間重寫
+- **SNES 整顆核心**：SNES-32 照真機的時間重寫 · SNES-37 讀 Snes9x 的存檔
 - **SNES CPU / 匯流排**：SNES-1 RDNMI VBlank 旗標 · SNES-2 LoROM SRAM 寫入 · SNES-3 H-IRQ 觸發 · SNES-4 65816 短分支 cycle · SNES-24 自己讀手把 · SNES-25 存檔記憶體大小
 - **SNES PPU**：SNES-5 Mode 5 hi-res · SNES-6 Mode 7 latch · SNES-7 OAM 優先級旋轉 · SNES-8 圖層優先級 · SNES-9 OBJ palette color math · SNES-10 CGWSEL / direct color · SNES-11 水平捲動 latch · SNES-26 副畫面固定色 · SNES-27 Mode 7 優先級 · SNES-28 VRAM 讀取順序 · SNES-33 重寫畫面
 - **SNES APU**：SNES-12 FIR 精度 · SNES-13 BRR / Gauss 尺度 · SNES-14 SPC700 分支 cycle · SNES-15 `$B8` opcode · SNES-16 IPL ROM · SNES-17 APU cycle 漂移 · SNES-18 Sub screen backdrop · SNES-29 音效設定讀回 · SNES-30 存檔缺音效晶片 · SNES-34 重寫聲音
 - **SNES DMA / HDMA**：SNES-19 HDMA 間接指標 · SNES-20 HDMA 掃描線 0 · SNES-31 HDMA 與 CPU 的順序
-- **SNES 協處理器**：SNES-21 DSP-1 Newton 截斷 · SNES-22 DSP-1 Raster Output 迴圈 · SNES-23 CX4 · SNES-35 DSP-1 資料表
+- **SNES 協處理器**：SNES-21 DSP-1 Newton 截斷 · SNES-22 DSP-1 Raster Output 迴圈 · SNES-23 CX4 · SNES-35 DSP-1 資料表 · SNES-36 SA-1、S-DD1、SPC7110
 - **EmulatorJS（備用核心、Mega Drive）**：EJS-1 只開一半音量
 - **N64（Mupen64Plus Web）**：N64-1 首次啟動畫面尺寸 · N64-2 手機掉幀與爆音 · N64-3 效能基準參數 · N64-4 iPhone 瓶頸量測 · N64-5 rebuilt runtime 啟動失敗 · N64-6 Rice renderer 瓶頸定位 · N64-7 剛開始就離開會卡死 · N64-8 瑪利歐網球停在商標
 - **NES**：NES-1 CPU off-by-one · NES-2 Mapper 225 鏡像 · NES-3 Mapper 253 · NES-4 DMC silence · NES-5 `$4017` 延遲 · NES-6 DMC / frame counter / pulse 對齊 · NES-7 DMC 搶用 OAM DMA · NES-8 MMC1 圖案 RAM · NES-9 伊蘇國 3 的 mapper · NES-10 台灣 16 張麻將的 mapper
@@ -69,11 +69,23 @@
 - **存檔**：前兩段格式不變，另外在最後面接一段 `EXCT`（`save.rs` 的 `Exact`）記錄確切的時間，舊核心讀到之前就停了。新舊核心互讀，38 款都接得起來。這三段的長度有測試固定住，發布後不能改。
 - **驗證**：
   - 處理器：公開題庫 65816 共 412,129 題、SPC700 共 249,535 題，全部正確。
-  - 35 款（SA-1、S-DD1、SPC7110 除外）用四種按法各跑 16,000–20,000 格，每一點、每一個聲音取樣和 Snes9x 比：聲音全部相同；畫面只有《大盜五右衛門》14 格和《超時空之鑰》海浪那一幕不同，另外變暗的畫面會差 1 階亮度，原因都在下面。
+  - 35 款（SA-1、S-DD1、SPC7110 那三款見 SNES-36）用四種按法各跑 16,000–20,000 格，每一點、每一個聲音取樣和 Snes9x 比：聲音全部相同；畫面只有《大盜五右衛門》14 格和《超時空之鑰》海浪那一幕不同，另外變暗的畫面會差 1 階亮度，原因都在下面。
   - 《瑪利歐賽車》單人、雙人、對戰約 3.8 萬格，《超時空之鑰》片頭、大地圖、三組隊伍的招式和魔法約 10.6 萬格，除了海浪那一幕都相同。
   - 狀態傳給另一台後兩邊各跑 2,900 格，38 款都相同（連線遊玩需要）。
   - 瀏覽器裡每格從 2.00 ms 降到 0.79 ms（12 款平均）。
 - **和 Snes9x 不同、照硬體說明做的地方**：馬賽克中途改大小，要先把目前這一塊畫完（[fullsnes](https://problemkaputt.de/fullsnes.htm) 的 `$2106`），《大盜五右衛門》用到；視窗從圖塊中間開始時，那半塊用自己那一欄的捲動值，《超時空之鑰》海浪用到；先混色再調亮度，暗的畫面差 1 階。
+
+### SNES-37：讀 Snes9x 的存檔 — 六款改用自製核心
+
+- **症狀**：《瑪利歐賽車》《超武鬥傳 3》《皇家騎士團 2》《星海遊俠》《天外魔境 ZERO》《瑪利歐 RPG》從 2026 年 7 月到 12 月用 Snes9x 跑。直接換成自製核心，那段時間的存檔都讀不到。
+- **根因**：格式不同，位置也不同：即時存檔在 `emu_savestate_snes9x_`，遊戲內存檔在 `snes9x-save-cache:` 和 EmulatorJS 自己的 IndexedDB。
+- **修正**：
+  - 核心：`snes9x_state.rs` 讀 Snes9x 的即時存檔，從同一個時刻接著跑。
+  - 網站：`src/saves/snes9x-saves.ts` 在載入遊戲前看一次，舊的那份比較新就換過來，時間和縮圖一起帶著。換過的記在 IndexedDB 的 `snes9x-taken:`，不會再換第二次。
+  - 舊的那一組不刪。被換掉的自製核心存檔（7 月以前存的）搬到 `old:` 開頭的位置。
+  - 還原備份檔、雲端的歷史版本、換核心以前丟出來的求救，也都讀得到。
+- **驗證**：換核心之前，先在公開網站上用這六款各存一份自動存檔和兩格即時存檔。18 份換過來，畫面都對得上；存檔時間、遊戲內存檔也一樣。同一個時刻的狀態放進兩顆核心各自往下跑，畫面和聲音相同。
+- **測試**：`tests/snes9x-saves.test.ts`、`test:browser` 的「存檔不會不見」、`test:online` 的「以前用 Snes9x 存的」。`tests/browser/fixtures/old-snes9x-saves.json.br` 就是上面那批真的存檔，**不要用新版重新產生**。
 
 ## SNES — CPU / 匯流排
 
@@ -264,7 +276,7 @@
 - **根因**：取樣少乘了兩次 2，最後只剩四分之一大小；八個聲道擠在同一刻更新；迴音長度是 0 時就停住，真機還是會走；音效處理器一條掃描線才追一次時間。
 - **修正**：`sdsp.rs` 照真機把一個取樣分成 32 步，`spc700.rs` 每個指令照真機的讀寫順序走。
 - **舊存檔**：聲音那段仍用舊格式存一份（`old_sound.rs`），讀進來時把音量補回來。
-- **驗證**：38 款各 160 萬個取樣與 Snes9x 完全相同。真的瀏覽器裡量，《超級大金剛》從 -37.1 dB 變 -24.5 dB，和 FC（-19.9～-22.5 dB）、Game Boy（-25.8 dB）差不多。改用 Snes9x 的 6 款見 EJS-1。
+- **驗證**：38 款各 160 萬個取樣與 Snes9x 完全相同。真的瀏覽器裡量，《超級大金剛》從 -37.1 dB 變 -24.5 dB，和 FC（-19.9～-22.5 dB）、Game Boy（-25.8 dB）差不多。
 
 ## SNES — DMA / HDMA
 
@@ -313,11 +325,24 @@
 
 ### SNES-35：DSP-1 資料表錯了 764 格 — 瑪利歐賽車的立體運算
 
-- **症狀**：用自製核心跑《瑪利歐賽車》，44 種運算裡有 17 種答案不對（網站上這款用 Snes9x，玩家看不到）。
+- **症狀**：用自製核心跑《瑪利歐賽車》，44 種運算裡有 17 種答案不對（當時網站上這款用 Snes9x，玩家看不到）。
 - **根因**：晶片內的 1,024 格資料表少了 16 個 0、有一格數字打錯，後面整段往前錯位。鏡頭往反方向傾斜時的上限也算錯。
 - **修正**：換成真晶片的表（MD5 和 [libretro 文件](https://docs.libretro.com/library/bsnes_mercury_balanced/)列的 `dsp1b.data.rom` 相同）；傾斜的上限跟著角度的正負走；沒事時讀到 `80`，`1F` 會送出整張表。鏡頭設定加進存檔。
 - **驗證**：44 種運算各用亂數比對，全部與 Snes9x 相同；表的內容和 20,000 個亂數運算的結果有測試固定住。
-- **網站**：仍然用 Snes9x 跑，因為換核心會讀不到以前的存檔。
+- **網站**：2026-12-28 起改用自製核心，以前的存檔見 SNES-37。
+
+### SNES-36：卡帶裡的 SA-1、S-DD1、SPC7110 — 三款只能用 Snes9x 跑
+
+- **症狀**：《瑪利歐 RPG》《星海遊俠》《天外魔境 ZERO》不能用自製核心，所以不能連線一起玩，也不能倒帶。
+- **根因**：卡帶裡的輔助晶片沒有做。SA-1 是第二顆 65C816；S-DD1、SPC7110 負責解壓縮；《天外魔境 ZERO》另外有時鐘 RTC-4513。
+- **修正**：`sa1.rs`、`sdd1.rs`、`spc7110.rs`、`rtc4513.rs`，照 [fullsnes](https://problemkaputt.de/fullsnes.htm) 寫，沒有使用 Snes9x 的程式碼。
+- **還是用 Snes9x 的**：只有比對過的三款改用自製核心（`src/snes/snes9x-backend.ts` 的 `VERIFIED_CHIP_GAMES`）。玩家自己打開的其他 SA-1、S-DD1、SPC7110 遊戲、所有 SuperFX 遊戲和歐版《瑪利歐賽車》仍用 Snes9x。
+- **SA-1 的速度**：它有八成的指令是在原地等主處理器。`skip_waiting` 不一圈一圈跑，直接算出等完停在哪裡，每格從 1.76 ms 降到 1.12 ms。處理器放慢 6 倍時，《瑪利歐 RPG》用掉 47%，Snes9x 是 55%。
+- **時鐘**：遊戲進行中照遊戲裡的時間走，不看電腦的時鐘，連線和倒帶才對得齊。打開遊戲、讀檔、離開一秒以上再回來時，由 `src/backends/native/cartridge-clock.ts` 告訴它現在幾點。和遊戲內存檔放在一起的是當天零點的時刻，所以時鐘在走，存檔也不會一直變動。
+- **驗證**：
+  - 38 款各 5,000 格，畫面和聲音與 Snes9x 相同；這三款再各跑 9,000–16,000 格，也相同。
+  - 《瑪利歐 RPG》逐一比對 2,018 萬個指令，兩顆處理器的時間和暫存器都一樣。
+  - SNES-37 的六款用兩台裝置連線，每秒 60 格，沒有對不起來；倒帶正常。
 
 ## EmulatorJS — 備用核心、Mega Drive
 

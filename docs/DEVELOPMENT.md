@@ -112,7 +112,7 @@ artifacts/                 # 可重現的研究輸出與 N64 runtime 資產
 |---|---|---|
 | NES / FC | Rust WASM | 原生核心拒絕的 Mapper 或已知黑畫面 ROM 改走 EmulatorJS FCEUmm |
 | Game Boy、Game Gear、Master System | Rust WASM | — |
-| SFC / SNES | Rust WASM | SA-1、S-DD1 遊戲改走 EmulatorJS Snes9x iframe |
+| SFC / SNES | Rust WASM | SuperFX 和沒比對過的 SA-1、S-DD1、SPC7110 遊戲改走 EmulatorJS Snes9x iframe |
 | Mega Drive / Genesis | EmulatorJS Genesis Plus GX（`EJS_core` 為 `segaMD`） | — |
 | Nintendo 64 | Mupen64Plus Web（獨立 WebGL2 canvas） | 手機預設使用重建 fork；`?n64Runtime=npm` 可回退 npm 版 |
 | Arcade | FBNeo WASM | — |
@@ -172,7 +172,7 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 
 `layout` 的標準是在 Windows 上量的。同樣是 Windows 時，每個位置最多只能差 1 像素；GitHub 的機器是 Linux，沒有中文字型，所以容許差 8 像素，寬度跟著文字走的按鈕（`layout.mjs` 的 `FOLLOWS_TEXT`）容許差 24 像素。
 
-`tests/browser/fixtures/old-saves.json.br` 是舊版網站產生的存檔樣本，用來證明改版後還讀得到。**不要用新版重新產生它**，否則這項檢查就沒有意義。
+`tests/browser/fixtures/` 的 `old-saves.json.br` 和 `old-snes9x-saves.json.br` 是舊版網站產生的存檔樣本，用來證明改版後還讀得到。**不要用新版重新產生**，否則這項檢查就沒有意義。
 
 ## 新增或修正核心功能
 

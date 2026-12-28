@@ -126,7 +126,7 @@ getActiveBackend().saveState(slot);
 路由分兩個地方：
 
 - `session/game-loader.ts` 先判斷街機 ROM set：檔名要對得上（`isFbNeoArcadeRomName`），而且目錄上寫的主機也是街機。有些 FC 遊戲的檔名和街機版相同。
-- 其餘交給 `backends/native/native-core.ts` 的 `startGame()`。它依副檔名送去 N64 或 Mega Drive；SFC 用 `shouldUseSnes9x()` 判斷是否有 SA-1、S-DD1。FC 遇到自製核心不支援的 Mapper 或已知黑畫面時，改用 EmulatorJS FCEUmm。
+- 其餘交給 `backends/native/native-core.ts` 的 `startGame()`。它依副檔名送去 N64 或 Mega Drive；SFC 用 `shouldUseSnes9x()` 看檔頭，卡帶裡有自製核心還沒做或沒比對過的晶片（例如 SuperFX）才改用 Snes9x。FC 遇到自製核心不支援的 Mapper 或已知黑畫面時，改用 EmulatorJS FCEUmm。
 
 有兩份名單處理「開得起來，但玩不了」的遊戲：
 
@@ -215,6 +215,8 @@ EmulatorJS 在 iframe 裡用自己的迴圈。Mupen64Plus 直接畫在 WebGL2 �
 
 EmulatorJS 另有自己的流程（`backends/emulatorjs/emulatorjs-saves.ts`），同樣是 IndexedDB 優先。
 
+以前用 Snes9x 跑、現在用自製核心的六款超任遊戲，`saves/snes9x-saves.ts` 在載入遊戲前把 Snes9x 那一組存檔換過來，見 [SNES-37](TROUBLESHOOTING.md#snes-37讀-snes9x-的存檔--六款改用自製核心)。
+
 ### 相容性守則
 
 - 不要改任何 key 的格式，也不要改 `saveKeyTag()` 的回傳值。
@@ -274,7 +276,8 @@ N64 用 Mupen64Plus 自己的 SDL 音訊。EmulatorJS 在 iframe 內出聲。
 | 超級瑪利歐 3（FC） | 自製 WASM | 60 fps，約 2.3 ms | 60 fps，約 10 ms |
 | 瑪利歐樂園 2（GB） | 自製 WASM | 60 fps，約 0.7 ms | 60 fps，約 3 ms |
 | 超級瑪利歐世界（SFC） | 自製 WASM | 60 fps，約 3 ms | 60 fps，約 12 ms |
-| 瑪利歐賽車、阿拉丁 | EmulatorJS | 60 fps | 60 fps |
+| 瑪利歐賽車、瑪利歐 RPG（SFC） | 自製 WASM | 60 fps | 60 fps |
+| 阿拉丁 | EmulatorJS | 60 fps | 60 fps |
 | KOF 97 | FBNeo | 60 fps，約 1.1 ms | 60 fps，約 5 ms |
 
 ### 已完成的最佳化

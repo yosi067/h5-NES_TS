@@ -22,7 +22,7 @@ npm run dev
 
 - **舊存檔一定要讀得到。**不改存檔的名稱（`emu_savestate_*`、`emu_sram_*`、`NES-SAVE-1:`），不在核心會存檔的結構裡增減欄位。
 - **按鈕不能移位或被蓋住。**手把按鈕、☰，以及手機橫放時的大廳都要檢查。
-- 改完跑 `npm test` 和 `npm run test:browser`。`tests/browser/fixtures/old-saves.json.br` 不可以重新產生。
+- 改完跑 `npm test` 和 `npm run test:browser`。`tests/browser/fixtures/` 裡的舊存檔樣本不可以重新產生。
 - 3D 房間的新物件一律用 Claude 3D Builds 製作，見 [ROOM3D.md](ROOM3D.md)。大廳的搜尋列是刻意拿掉的，不要加回來。
 - 推上 `main` 會直接更新公開網站，先試玩確認再推。
 
