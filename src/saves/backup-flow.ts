@@ -13,6 +13,7 @@ import { showRomSelector } from '../session/game-loader';
 import { autosaveNow } from './autosave';
 import { makeLocalRoom } from './local-space';
 import { isNesPersistentState } from './slot-formats';
+import { noteRestoredSaves } from './snes9x-saves';
 import { saveSram } from './sram';
 import { showAppAlert, showAppConfirm, showToast } from '../ui/dialogs';
 
@@ -148,6 +149,7 @@ export async function importSaveBackup(file: File): Promise<void> {
   } catch {
     failed.push(...n64Entries.map(([key]) => key));
   }
+  await noteRestoredSaves(restored).catch((error) => console.warn('[存檔] 沒有記到哪幾格是剛還原的:', error));
   lobbyTools?.refresh();
   refreshToolsPanels();
   if (failed.length > 0) {

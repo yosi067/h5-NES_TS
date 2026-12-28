@@ -153,15 +153,22 @@ export function sawToast(page, words) {
   return waitUntil(() => page.evaluate((words) => window.toasts.some((text) => text.includes(words)), words), 10_000);
 }
 
-/** 遊戲畫面縮成 32×24 的灰階小圖；拿來比較兩張像不像、有沒有在動。 */
-export async function gamePicture(page) {
+/**
+ * 遊戲畫面縮成 32×24 的灰階小圖；拿來比較兩張像不像、有沒有在動。
+ * @param bars 上下各補多少黑邊（佔全高的幾分之幾），好和有黑邊的舊畫面比
+ */
+export async function gamePicture(page, bars = 0) {
   const clip = await page.evaluate(() => {
     const boxes = [...document.querySelectorAll('#gameboy-shell canvas, #gameboy-shell iframe')].map((node) => node.getBoundingClientRect());
     const { x, y, width, height } = boxes.sort((a, b) => b.width * b.height - a.width * a.height)[0];
     const top = Math.max(0, y);
     return { x: Math.max(0, x), y: top, width, height: Math.min(height, innerHeight - top) };
   });
-  return sharp(await page.screenshot({ clip })).resize(32, 24, { fit: 'fill' }).greyscale().raw().toBuffer();
+  const screen = await page.screenshot({ clip });
+  if (!bars) return sharp(screen).resize(32, 24, { fit: 'fill' }).greyscale().raw().toBuffer();
+  const height = 336, bar = Math.round(height * bars);
+  const smaller = await sharp(screen).resize(448, height - 2 * bar, { fit: 'fill' }).extend({ top: bar, bottom: bar, background: '#000' }).png().toBuffer();
+  return sharp(smaller).resize(32, 24, { fit: 'fill' }).greyscale().raw().toBuffer();
 }
 
 /** 兩張小圖平均差多少（0-255）。 */

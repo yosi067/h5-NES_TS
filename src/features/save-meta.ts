@@ -31,7 +31,8 @@ function read(storage: Storage | null): SaveMetaMap {
   }
 }
 
-export function recordSaveTime(storage: Storage | null, saveKey: string, at = Date.now()): void {
+/** 只記時間，不通知（從別的裝置來的存檔：畫面不是現在這一張）。 */
+export function noteSaveTime(storage: Storage | null, saveKey: string, at: number): void {
   const meta = read(storage);
   meta[saveKey] = at;
   const entries = Object.entries(meta).sort((a, b) => b[1] - a[1]).slice(0, MAX_ENTRIES);
@@ -40,6 +41,10 @@ export function recordSaveTime(storage: Storage | null, saveKey: string, at = Da
   } catch {
     // 時間戳記只是輔助資訊；寫入失敗不影響存檔本身。
   }
+}
+
+export function recordSaveTime(storage: Storage | null, saveKey: string, at = Date.now()): void {
+  noteSaveTime(storage, saveKey, at);
   for (const listener of listeners) {
     try { listener(saveKey, at); } catch (error) { console.warn('[存檔] 附加資訊沒有記到:', error); }
   }

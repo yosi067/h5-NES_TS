@@ -14,7 +14,11 @@ const SAVE_STATE_PREFIX = 'emu_savestate_';
  * 取得帶有核心類型 + ROM 名稱的存檔 key（每個遊戲獨立存檔）
  */
 export function getSaveKey(slot: number | 'auto'): string {
-  const coreType = getActiveBackend().saveKeyTag();
+  return saveKeyFor(getActiveBackend().saveKeyTag(), slot);
+}
+
+
+export function saveKeyFor(coreType: string, slot: number | 'auto'): string {
   // Use ROM filename to isolate saves per game
   const romId = runtime.currentRomFilename
     ? runtime.currentRomFilename.replace(/[^a-zA-Z0-9\u4e00-\u9fff]/g, '_').substring(0, 60)

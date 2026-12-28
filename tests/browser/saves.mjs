@@ -5,16 +5,21 @@
  * 每台主機一份。放回玩家瀏覽器原本的位置，用畫面上的按鈕讀，畫面要和當初存檔時一樣。
  * 這個檔案不可以用新版重做：它代表玩家手機裡已經有的東西。
  *
- * 另外檢查兩件容易弄丟進度的事：換手機（備份、還原），以及瀏覽器的小空間滿了。
+ * 另外檢查三件容易弄丟進度的事：換手機（備份、還原）、瀏覽器的小空間滿了，
+ * 還有以前用 Snes9x 跑的六款超任遊戲（fixtures/old-snes9x-saves.json.br，換核心之前從公開網站存下來的，一樣不可以重做）。
  */
 import { readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
 import { PHONES, contrast, difference, gamePicture, leaveGame, openPage, pause, sawToast, startGame, waitUntil } from './kit.mjs';
 
-const OLD_SAVES = JSON.parse(brotliDecompressSync(readFileSync(new URL('./fixtures/old-saves.json.br', import.meta.url))).toString('utf8'));
+const readSamples = (name) => JSON.parse(brotliDecompressSync(readFileSync(new URL(`./fixtures/${name}.json.br`, import.meta.url))).toString('utf8'));
+const OLD_SAVES = readSamples('old-saves'), OLD_SNES9X_SAVES = readSamples('old-snes9x-saves');
 
 /** 同一個畫面差多少以內（0-255）：小東西會動、分數會跳，不會完全一樣。 */
 const SAME_SCENE = 9;
+
+/** 備用核心把超任的畫面畫成 4:3，上下各有 1/14 的黑邊；自製核心填滿。 */
+const SNES9X_BARS = 1 / 14;
 
 const BUTTONS = {
   nes: ['#mobile-save-state', '#mobile-load-state'],
@@ -40,6 +45,21 @@ function putBinary(page, key, base64) {
   }), [key, base64]);
 }
 
+/** 備用核心自己的檔案（Emscripten 的 IDBFS）。 */
+function putCoreFiles(page, files) {
+  return page.evaluate((files) => new Promise((resolve, reject) => {
+    const open = indexedDB.open('/data/saves', 21);
+    open.onupgradeneeded = () => open.result.createObjectStore('FILE_DATA').createIndex('timestamp', 'timestamp');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const work = open.result.transaction('FILE_DATA', 'readwrite'), store = work.objectStore('FILE_DATA');
+      for (const [path, base64] of Object.entries(files)) store.put({ timestamp: new Date(), mode: 0o100666, contents: Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)) }, path);
+      work.oncomplete = () => { open.result.close(); resolve(); };
+      work.onerror = () => reject(work.error);
+    };
+  }), files);
+}
+
 function getBinary(page, key) {
   return page.evaluate((key) => new Promise((resolve, reject) => {
     const open = indexedDB.open('h5-emu-storage', 1);
@@ -58,17 +78,18 @@ function getBinary(page, key) {
 }
 
 /** 按一下讀檔鈕，等畫面變成存檔時的樣子。 */
-async function loads(page, button, picture) {
+async function loads(page, button, picture, bars) {
   await page.click(button);
-  return waitUntil(async () => difference(await gamePicture(page), picture) < SAME_SCENE, 10_000);
+  return waitUntil(async () => difference(await gamePicture(page, bars), picture) < SAME_SCENE, 10_000);
 }
 
 async function checkState(page, save) {
   const [saveButton, loadButton] = BUTTONS[save.system], picture = Buffer.from(save.picture, 'base64');
+  const bars = save.system === 'snes' && save.key.startsWith('emu_savestate_snes9x_') ? SNES9X_BARS : 0;
   await startGame(page, save);
   await waitUntil(async () => contrast(await gamePicture(page)) > 5, 15_000);
-  if (difference(await gamePicture(page), picture) < SAME_SCENE) return '還沒讀檔，畫面就和存檔時一樣，這份樣本驗不出東西';
-  if (!await loads(page, loadButton, picture)) return '舊存檔讀不出來';
+  if (difference(await gamePicture(page, bars), picture) < SAME_SCENE) return '還沒讀檔，畫面就和存檔時一樣，這份樣本驗不出東西';
+  if (!await loads(page, loadButton, picture, bars)) return '舊存檔讀不出來';
   if (save.where === 'localStorage' && await page.evaluate((key) => localStorage.getItem(key), save.key) !== save.data) return '只是讀檔，舊存檔卻被改掉了';
   // 用這一版再存一次，重新整理後還要讀得到。
   await page.click(saveButton);
@@ -77,7 +98,7 @@ async function checkState(page, save) {
   await page.waitForSelector('#machine-grid .machine-card');
   await startGame(page, save);
   await waitUntil(async () => contrast(await gamePicture(page)) > 5, 15_000);
-  return await loads(page, loadButton, picture) ? '' : '這一版自己存的檔讀不出來';
+  return await loads(page, loadButton, picture, bars) ? '' : '這一版自己存的檔讀不出來';
 }
 
 /** 玩家的進度還剩幾個位元組。 */
@@ -170,6 +191,43 @@ async function checkFullSpace({ browser, url }) {
   return answer === 255 ? '' : `小空間滿了之後，遊戲讀到的是舊進度（${answer}）`;
 }
 
+/**
+ * 以前用 Snes9x 跑的超任遊戲：玩家什麼都不用做，換核心以後照樣接得上。
+ * 自動存檔、即時存檔、遊戲內的電池存檔都要過來，舊的留在原位；再開一次不會又被舊的蓋掉。
+ */
+async function checkSnes9x({ browser, url }, save) {
+  const page = await openPage(browser, url, { storage: save.local }), problems = [], game = { system: 'snes', file: save.file };
+  for (const [key, data] of Object.entries(save.states)) await putBinary(page, key, data);
+  await putCoreFiles(page, save.files);
+  /** 樣本的電池存檔裡，從第 256 個位元組起寫了這 64 個認得出來的數字。 */
+  const battery = () => page.evaluate(() => { const data = atob(window.nes.exportSram()); return Array.from({ length: 64 }, (_, i) => data.charCodeAt(256 + i) === (i * 37 + 11 & 255)).filter(Boolean).length; });
+  const looksLike = (slot) => waitUntil(async () => difference(await gamePicture(page, SNES9X_BARS), Buffer.from(save.pictures[slot], 'base64')) < SAME_SCENE, 8000);
+  await startGame(page, game);
+  if (await page.locator('#snes9x-screen').count()) return '還在用 Snes9x';
+  if (Object.keys(save.files).length && await battery() !== 64) problems.push('遊戲內的存檔沒有過來');
+  for (const slot of Object.keys(save.pictures)) {
+    if (slot === 'auto') await page.click('.resume-banner-go', { timeout: 10_000 }).catch(() => undefined);
+    else await page.keyboard.press(slot === '0' ? 'F7' : `Control+${slot}`);
+    if (!await looksLike(slot)) problems.push(slot === 'auto' ? '離開時的進度接不上' : `第 ${Number(slot) + 1} 格讀不出來`);
+  }
+  for (const [key, data] of Object.entries(save.states)) if (await getBinary(page, key) !== data) problems.push(`舊存檔被改掉了：${key}`);
+  const local = await page.evaluate(() => ({ ...localStorage }));
+  for (const [key, data] of Object.entries(save.local)) {
+    const same = key.startsWith('snes9x-save-cache:') ? JSON.stringify(JSON.parse(local[key]).save) === JSON.stringify(JSON.parse(data).save) : key.startsWith('h5emu.') || local[key] === data;
+    if (!same) problems.push(`舊存檔被改掉了：${key}`);
+  }
+
+  // 接著玩、在遊戲裡存檔、離開；再開一次，要是剛剛的進度。
+  await page.evaluate(() => { const data = atob(window.nes.exportSram()); if (data) window.nes.importSram(btoa(`\x5A${data.slice(1)}`)); });
+  await leaveGame(page);
+  const [, own] = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith('emu_sram_')) ?? []);
+  await startGame(page, game);
+  if (own && await page.evaluate(() => atob(window.nes.exportSram()).charCodeAt(0)) !== 0x5A) problems.push('再開一次，新的進度被舊的蓋掉了');
+  problems.push(...page.crashes.map((crash) => `程式出錯 ${crash}`));
+  await page.context().close();
+  return problems.join('；');
+}
+
 /** 舊網站留下的一份存檔，放在它原本的位置。 */
 async function checkOld({ browser, url }, save) {
   const inLocalStorage = save.where === 'localStorage';
@@ -187,6 +245,7 @@ export async function checkSaves({ browser, url, each }) {
     ['小空間滿了', () => checkFullSpace(site)],
     ...old.filter(([, save]) => save.kind === 'battery').map(([name, save]) => [`換手機 ${name}`, () => checkMove(site, save)]),
     ...old.map(([name, save]) => [`${name}（${save.file}）`, () => checkOld(site, save)]),
+    ...Object.entries(OLD_SNES9X_SAVES).map(([name, save]) => [`Snes9x 換過來 ${name}`, () => checkSnes9x(site, save)]),
   ];
   await each(jobs, async ([name, run]) => {
     const problem = await run().catch((error) => `檢查時出錯 ${error.message}`);

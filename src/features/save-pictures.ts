@@ -78,6 +78,16 @@ export async function keepPicture(key: string, at: number, picture: ReturnType<t
   }
 }
 
+/** 存檔換了位置，當時的畫面跟著過去。 */
+export async function copyPicture(from: string, to: string): Promise<void> {
+  try {
+    const entry = await run('readonly', (store) => store.get(from) as IDBRequest<SavedPicture | undefined>);
+    if (entry) await run('readwrite', (store) => store.put({ ...entry, key: to }));
+  } catch (error) {
+    console.warn('[存檔畫面] 沒有帶過去:', error);
+  }
+}
+
 /** 這一格存檔當時的畫面；沒拍到、或不是這一次存的，就是 null。 */
 export async function savedPicture(key: string, at: number | null): Promise<string | null> {
   if (at === null) return null;

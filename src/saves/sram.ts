@@ -6,7 +6,7 @@ import { getActiveBackend } from '../backends/registry';
 
 // ===== SRAM 持久化 (遊戲內建存檔) =====
 
-const SRAM_PREFIX = 'emu_sram_';
+export const SRAM_PREFIX = 'emu_sram_';
 
 
 /** 自製核心的 SRAM 存放位置；玩家既有的電池存檔都在這個 key，不可更改。 */

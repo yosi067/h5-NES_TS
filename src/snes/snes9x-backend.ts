@@ -227,17 +227,26 @@ function escapeInlineScript(value: string): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
-export function shouldUseSnes9x(rom: Uint8Array, romName: string): boolean {
+/**
+ * 有特殊晶片、已經和 Snes9x 逐格比對過畫面和聲音的遊戲：SA-1、S-DD1、SPC7110 各一款，用自製核心跑。
+ * 同樣晶片的其他遊戲還沒有比過，照舊用 Snes9x。
+ */
+const VERIFIED_CHIP_GAMES = ['SUPER MARIO RPG', 'Star Ocean', 'HU TENGAI MAKYO ZERO'];
+
+/** 卡帶開頭的資料：遊戲名稱、記憶體怎麼排、什麼晶片、哪一區賣的。 */
+export function shouldUseSnes9x(rom: Uint8Array): boolean {
   const copierHeaderSize = rom.length % 0x8000 === 512 ? 512 : 0;
-  for (const headerOffset of [0x7FD5, 0xFFD5, 0x40FFD5]) {
-    const mapMode = rom[copierHeaderSize + headerOffset];
-    const cartridgeType = rom[copierHeaderSize + headerOffset + 1];
+  for (const headerOffset of [0x7FC0, 0xFFC0, 0x40FFC0]) {
+    const header = rom.subarray(copierHeaderSize + headerOffset, copierHeaderSize + headerOffset + 0x20);
+    const title = String.fromCharCode(...header.subarray(0, 21)).trim();
+    const [mapMode, cartridgeType, , , region] = header.subarray(21);
+    if (VERIFIED_CHIP_GAMES.includes(title)) return false;
     if (mapMode !== undefined && (mapMode & 0x3F) === 0x23) return true;
-    if (cartridgeType === 0x43 || cartridgeType === 0x45) return true;
-    if ([0x13, 0x14, 0x15, 0x1A, 0xF5, 0xF9].includes(cartridgeType)) return true;
+    if ([0x43, 0x45, 0x13, 0x14, 0x15, 0x1A, 0xF5, 0xF9].includes(cartridgeType)) return true;
+    // 歐洲版的主機一秒 50 格，自製核心只有 60 格的。
+    if (title === 'SUPER MARIO KART' && region === 2) return true;
   }
-  return /(?:^|\s)super mario kart(?:\s|\.|$)/i.test(romName)
-    || /super butouden 3|超武鬥傳3|超武斗传3/i.test(romName);
+  return false;
 }
 
 export function shouldForceLegacySnesCore(userAgent: string): boolean {
