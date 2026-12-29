@@ -505,7 +505,7 @@ impl Ppu {
             let colors = first_color + if depth == 8 { 0 } else { palette << depth };
 
             let to = &mut out[(column + 1) * dots_per_tile - (scroll & 7) * (dots_per_tile / 8)..][..dots_per_tile];
-            let mut paint = |to: &mut [u32], row: u64| {
+            let paint = |to: &mut [u32], row: u64| {
                 if row == 0 {
                     return;
                 }

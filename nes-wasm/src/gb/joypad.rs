@@ -1,79 +1,90 @@
 // ============================================================
-// Game Boy Joypad 輸入 ($FF00)
+// 按鍵（$FF00）
 // ============================================================
-// Bit 5: 選擇方向鍵 (0=選取)
-// Bit 4: 選擇按鈕 (0=選取)
-// Bit 3-0: 輸入狀態 (0=按下)
-//
-// 按鈕映射 (與 NES 相同的 8-bit 格式):
-// Bit 0: A      Bit 4: Up
-// Bit 1: B      Bit 5: Down
-// Bit 2: Select Bit 6: Left
-// Bit 3: Start  Bit 7: Right
+// 位元 4 = 0 選方向鍵、位元 5 = 0 選 A/B/Select/Start；低 4 位元 0 = 按下。
+// 外面給的編號（和 FC 相同）：0 A、1 B、2 Select、3 Start、4 上、5 下、6 左、7 右
 // ============================================================
 
+use super::timer::NEVER;
+
+#[derive(Clone)]
 pub struct Joypad {
-    /// 按鈕狀態（每 bit 為 1 = 按下）
-    pub buttons: u8,
-    /// 選擇暫存器（$FF00 寫入值的 bit 5-4）
-    pub select: u8,
-    /// Joypad 中斷請求
-    pub irq: bool,
+    /// 玩家現在按著的鍵。一格開始才接上去：連線和倒帶時，同樣的存檔配同樣的按鍵，結果就一定一樣。
+    held: u8,
+    pub(super) buttons: u8,
+    /// 寫進去的選擇位元（0x30）
+    pub(super) select: u8,
+    /// 線路上實際有效的選擇：放開選擇線要一點時間，這段時間兩排都算選到
+    pub(super) wired: u8,
+    pub(super) settle: u64,
+    /// 低 4 位元現在的電位
+    pub(super) lines: u8,
 }
 
 impl Joypad {
     pub fn new() -> Self {
-        Joypad {
-            buttons: 0,
-            select: 0x30,
-            irq: false,
-        }
+        Joypad { held: 0, buttons: 0, select: 0, wired: 0, settle: NEVER, lines: 0x0F }
     }
 
-    /// 讀取 $FF00
-    ///
-    /// GB 硬體使用 active-low：bit = 0 表示按下，1 表示放開。
-    /// 低 4 位從 0x0F（全部放開）開始，被選取的 bank 用 AND 清除按下的位。
-    /// 當兩個 bank 同時選取時，AND 效果自然合併。
     pub fn read(&self) -> u8 {
-        let mut lo: u8 = 0x0F; // 起始：全部放開
-
-        if self.select & 0x20 == 0 {
-            // 動作按鈕 bank：A → bit 0, B → bit 1, Select → bit 2, Start → bit 3
-            let mut btns: u8 = 0x0F;
-            if self.buttons & 0x01 != 0 { btns &= !0x01; } // A
-            if self.buttons & 0x02 != 0 { btns &= !0x02; } // B
-            if self.buttons & 0x04 != 0 { btns &= !0x04; } // Select
-            if self.buttons & 0x08 != 0 { btns &= !0x08; } // Start
-            lo &= btns;
-        }
-
-        if self.select & 0x10 == 0 {
-            // 方向鍵 bank：Right → bit 0, Left → bit 1, Up → bit 2, Down → bit 3
-            let mut dpad: u8 = 0x0F;
-            if self.buttons & 0x80 != 0 { dpad &= !0x01; } // Right
-            if self.buttons & 0x40 != 0 { dpad &= !0x02; } // Left
-            if self.buttons & 0x10 != 0 { dpad &= !0x04; } // Up
-            if self.buttons & 0x20 != 0 { dpad &= !0x08; } // Down
-            lo &= dpad;
-        }
-
-        (self.select | 0xC0) | lo
+        0xC0 | self.select | self.lines
     }
 
-    /// 寫入 $FF00（只有 bit 5-4 可寫）
-    pub fn write(&mut self, val: u8) {
-        self.select = val & 0x30;
+    /// 重算電位，任何一條從 1 變 0 就回傳 true（要發中斷）
+    fn update(&mut self) -> bool {
+        let mut low = 0;
+        if self.wired & 0x20 == 0 {
+            low |= self.buttons & 0x0F;
+        }
+        if self.wired & 0x10 == 0 {
+            let (up, down, left, right) = (self.buttons >> 4 & 1, self.buttons >> 5 & 1, self.buttons >> 6 & 1, self.buttons >> 7);
+            low |= right | left << 1 | up << 2 | down << 3;
+        }
+        let before = self.lines;
+        self.lines = !low & 0x0F;
+        before & !self.lines != 0
     }
 
-    /// 設定按鈕狀態（外部輸入）
-    pub fn set_input(&mut self, input: u8) {
-        let old = self.read() & 0x0F;
-        self.buttons = input;
-        let new = self.read() & 0x0F;
-        // 偵測 high-to-low 轉換（按鈕按下）→ 請求中斷
-        if (old & !new) != 0 {
-            self.irq = true;
+    pub fn set_button(&mut self, button: u8, pressed: bool) {
+        let bit = 1 << (button & 7);
+        if pressed { self.held |= bit } else { self.held &= !bit }
+    }
+
+    /// 一格的開頭：接上玩家現在按著的鍵
+    pub fn connect(&mut self) -> bool {
+        self.buttons = self.held;
+        self.update()
+    }
+
+    /// 重新開機：按著的鍵還是按著
+    pub fn reset(&mut self) {
+        *self = Joypad { held: self.held, ..Self::new() };
+        self.connect();
+    }
+
+    /// 算到 t（存取時間比 settle 大才看得到）
+    pub fn run(&mut self, t: u64) -> bool {
+        if t <= self.settle {
+            return false;
         }
+        self.settle = NEVER;
+        self.wired = self.select;
+        self.update()
+    }
+
+    pub fn write(&mut self, t: u64, v: u8) -> bool {
+        let new = v & 0x30;
+        if new == self.select {
+            return false;
+        }
+        let rising = new & !self.select;
+        let delay = if rising & 0x10 != 0 { 24 } else if rising != 0 { 12 } else { 0 };
+        // 前一次還沒穩定就又寫，等兩次裡比較晚的
+        let pending = if self.settle == NEVER { 0 } else { self.settle + 1 - t };
+        let wait = pending.max(delay);
+        self.wired = if wait > 0 { new & self.select } else { new };
+        self.select = new;
+        self.settle = if wait > 0 { t + wait - 1 } else { NEVER };
+        self.update()
     }
 }
