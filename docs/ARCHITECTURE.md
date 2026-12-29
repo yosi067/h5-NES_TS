@@ -128,7 +128,7 @@ getActiveBackend().saveState(slot);
 - `session/game-loader.ts` 先判斷街機 ROM set：檔名要對得上（`isFbNeoArcadeRomName`），而且目錄上寫的主機也是街機。有些 FC 遊戲的檔名和街機版相同。
 - 其餘交給 `backends/native/native-core.ts` 的 `startGame()`。它依副檔名送去 N64 或 Mega Drive；SFC 用 `shouldUseSnes9x()` 看檔頭，卡帶裡有自製核心還沒做或沒比對過的晶片（例如 SuperFX）才改用 Snes9x。FC 只有自製核心沒做的卡帶晶片才改用 EmulatorJS FCEUmm。遊戲庫裡的 FC 和超任全部由自製核心跑（`tests/library-cores.test.ts` 會檢查），備用核心只留給玩家自己打開的遊戲。
 
-「開得起來，但玩不了」的 N64 遊戲列在 `n64/stable-mode.ts`：動態重新編譯會讓它停住，改用直譯模式執行。名單以外的遊戲萬一停住，會自動用直譯模式重開一次，並記在這台裝置上。
+N64 遊戲萬一讓核心停住，會自動用直譯模式重開一次，並記在這台裝置上（`n64/stable-mode.ts`）。
 
 每個後端啟動前都會先停掉其他後端，再設定 `runtime.activeBackend`，所以同一時間只會有一個 adapter 生效。
 
@@ -270,16 +270,21 @@ N64 用 Mupen64Plus 自己的 SDL 音訊。EmulatorJS 在 iframe 內出聲。
 
 | 遊戲 | 後端 | 一般 CPU | 降速 4 倍 |
 |---|---|---|---|
-| 超級瑪利歐 3（FC） | 自製 WASM | 60 fps，約 2.3 ms | 60 fps，約 10 ms |
-| 瑪利歐樂園 2（GB） | 自製 WASM | 60 fps，約 0.7 ms | 60 fps，約 3 ms |
-| 超級瑪利歐世界（SFC） | 自製 WASM | 60 fps，約 3 ms | 60 fps，約 12 ms |
-| 瑪利歐賽車、瑪利歐 RPG（SFC） | 自製 WASM | 60 fps | 60 fps |
-| 阿拉丁 | EmulatorJS | 60 fps | 60 fps |
+| 超級瑪利歐 3（FC） | 自製 WASM | 60 fps，約 0.4 ms | 60 fps，約 1.6 ms |
+| 瑪利歐樂園 2（GB） | 自製 WASM | 60 fps，約 0.1 ms | 60 fps，約 0.3 ms |
+| 音速小子賽車 2（GG） | 自製 WASM | 60 fps，約 0.2 ms | 60 fps，約 0.7 ms |
+| 超級瑪利歐世界（SFC） | 自製 WASM | 60 fps，約 0.8 ms | 60 fps，約 3.9 ms |
+| 瑪利歐賽車（SFC） | 自製 WASM | 60 fps，約 0.9 ms | 60 fps，約 3.7 ms |
+| 瑪利歐 RPG（SFC） | 自製 WASM | 60 fps，約 0.8 ms | 60 fps，約 4.9 ms |
+| 阿拉丁（MD） | EmulatorJS | 60 fps | 60 fps |
 | KOF 97 | FBNeo | 60 fps，約 1.1 ms | 60 fps，約 5 ms |
+
+N64 另外量，數字在 [N64 核心](N64_CORE_OPTIMIZATION_PLAN.md)。
 
 ### 已完成的最佳化
 
 - **FC 整顆核心**：處理器以外的晶片等到有人要看才補上進度，沒人打擾的掃描線一次畫完，聲音只在音量改變時才計算。在 Node 裡量，每格 1.9 ms → 0.2 ms，做法見 [NES-11](TROUBLESHOOTING.md#nes-11照真機的時間重寫和-mesen-逐點比對)。
+- **GB、GG 整顆核心**：同樣的做法。在 Node 裡量，GB 每格 0.56 ms → 0.08 ms，GG 0.49 ms → 0.17 ms。
 - **wasm-opt**：重新啟用 `-O3`，只允許 Rust 本來就會輸出的 WASM 功能，不提高瀏覽器需求。
 - **兩份核心**：`npm run wasm:build` 把同一份程式編成一般版（`nes_wasm_bg.wasm`）和整顆都用向量指令的快速版（`nes_wasm_simd_bg.wasm`，超任每格約快 7%），`load-core.ts` 在開啟時依裝置挑一份，舊裝置照樣能用一般版。兩份的畫面、聲音與存檔逐位元相同，由 `tests/core-builds.test.ts` 保證。
 
@@ -287,11 +292,11 @@ N64 用 Mupen64Plus 自己的 SDL 音訊。EmulatorJS 在 iframe 內出聲。
 
 目前**不把自製核心搬到 Web Worker**：
 
-- 一般 CPU 下，所有核心都只用掉不到三成的幀預算，沒有長幀也沒有斷音。
-- 降速 4 倍時也都能維持 60 fps；最吃力的 SFC 約用掉七到八成的預算。
+- 一般 CPU 下，自製核心用掉的時間都不到一成，沒有長幀。
+- 降速 4 倍時也都能維持 60 fps；最吃力的 SFC 約用掉三成。
 - 搬遷需要改寫輸入、畫面傳遞（OffscreenCanvas）、音訊、同步存檔與自動存檔、倒帶，以及每幀讀取核心記憶體的中文化圖層，風險高。
 
-下一步是用效能面板在實機手機收集數據。若 FC、SFC 的模擬 fps 低於 60，或斷音持續增加，再把 Worker 遷移當成獨立專案進行。
+下一步是用效能面板在實機手機收集數據。若模擬 fps 低於 60，或斷音持續增加，再把 Worker 遷移當成獨立專案進行。
 
 ---
 
@@ -346,8 +351,7 @@ N64 用 Mupen64Plus 自己的 SDL 音訊。EmulatorJS 在 iframe 內出聲。
 
 ## 13. 已知限制
 
-- **N64**：沒有即時存檔與自動存檔，不支援快轉。iPhone 在複雜場景仍會卡頓。
+- **N64**：沒有即時存檔與自動存檔，不支援快轉。2026-12-29 重做過核心，還沒有在真的手機上重測。
 - **EmulatorJS 遊戲**：不支援倒帶。
-- **GB 的讀檔**：讀檔後的聲音和「不讀檔一路玩下去」會有極小差異，不影響遊戲進度。這是既有行為，新舊版本相同。
 - **`npm run lint`**：專案目前沒有 ESLint 設定檔，所以無法執行。
 - **wasm-opt 功能清單**：若日後 Rust 預設輸出新的 WASM 功能，建置會在 wasm-opt 步驟明確失敗。屆時把該功能加入 `nes-wasm/Cargo.toml` 的清單即可。

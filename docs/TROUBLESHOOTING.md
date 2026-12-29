@@ -14,11 +14,11 @@
 - **SNES DMA / HDMA**：SNES-19 HDMA 間接指標 · SNES-20 HDMA 掃描線 0 · SNES-31 HDMA 與 CPU 的順序
 - **SNES 協處理器**：SNES-21 DSP-1 Newton 截斷 · SNES-22 DSP-1 Raster Output 迴圈 · SNES-23 CX4 · SNES-35 DSP-1 資料表 · SNES-36 SA-1、S-DD1、SPC7110
 - **EmulatorJS（備用核心、Mega Drive）**：EJS-1 只開一半音量
-- **N64（Mupen64Plus Web）**：N64-1 首次啟動畫面尺寸 · N64-2 手機掉幀與爆音 · N64-3 效能基準參數 · N64-4 iPhone 瓶頸量測 · N64-5 rebuilt runtime 啟動失敗 · N64-6 Rice renderer 瓶頸定位 · N64-7 剛開始就離開會卡死 · N64-8 瑪利歐網球停在商標
+- **N64（Mupen64Plus Web）**：N64-9 重做處理器、畫圖和步調 · N64-10 聲音偏高、有雜訊 · N64-11 半透明和黑邊的顏色 · N64-12 快速開關兩款會留一顆在背景 · N64-1 首次啟動畫面尺寸 · N64-2 手機掉幀與爆音 · N64-4 iPhone 的瓶頸 · N64-5 自建核心啟動失敗 · N64-7 剛開始就離開會卡死 · N64-8 瑪利歐網球停在商標
 - **NES 整顆核心**：NES-11 照真機的時間重寫 · NES-12 讀 FCEUmm 的存檔
 - **NES**：NES-1 CPU off-by-one · NES-2 Mapper 225 鏡像 · NES-3 Mapper 253 · NES-4 DMC silence · NES-5 `$4017` 延遲 · NES-6 DMC / frame counter / pulse 對齊 · NES-7 DMC 搶用 OAM DMA · NES-8 MMC1 圖案 RAM · NES-9 伊蘇國 3 的 mapper · NES-10 台灣 16 張麻將的 mapper · NES-13 顏色太暗 · NES-14 畫面最上面的碎片 · NES-15 檔頭寫錯的卡帶
 - **Game Gear / Master System**：GG-1 DAA H 旗標 · GG-2 INI/IND 時序 · GG-3 Line/Frame IRQ · GG-4 CRAM 寫入 · GG-5 精靈 Y 環繞 · GG-6 照真機的時間重寫 · GG-7 重寫畫面 · GG-8 忍空的對話是亂碼 · GG-9 重寫聲音 · GG-10 中斷和 IX、IY · GG-11 按著的鍵被放開 · GG-12 Master System 和特殊卡帶
-- **Game Boy**：GB-1 方向鍵
+- **Game Boy**：GB-1 方向鍵 · GB-2 照真機的時間重寫 · GB-3 線畫到一半改畫面 · GB-4 中斷與 CPU 的時間點 · GB-5 OAM DMA · GB-6 計時器、序列埠、開機狀態 · GB-7 聲音 · GB-8 卡帶與時鐘 · GB-9 讀檔後聲音斷掉 · GB-10 第二支手把 · GB-11 換場景時聲音斷一下
 
 ---
 
@@ -357,90 +357,67 @@
 
 ## N64 — Mupen64Plus Web 後端
 
-詳細量測、benchmark 結果與優化路線見 [N64_CORE_OPTIMIZATION_PLAN.md](N64_CORE_OPTIMIZATION_PLAN.md)；iPhone 音訊見 [N64_IPHONE_AUDIO.md](N64_IPHONE_AUDIO.md)。
+現在的做法、量測和網址參數見 [N64 核心](N64_CORE_OPTIMIZATION_PLAN.md)，聲音見 [N64 聲音](N64_IPHONE_AUDIO.md)。N64-2～N64-5 是 2026-12-29 重做（N64-9）之前的紀錄，提到的參數多半已經不在。
+
+### N64-9：手機跑不到全速，重做處理器、畫圖和步調
+
+- **症狀**：複雜場景很卡，聲音跟著斷。《瑪利歐網球》只能用最慢的直譯模式跑。
+- **根因**：
+  1. 手機上每個 WebGL 指令都要送到另一個行程。Rice 每一格送出兩千到五千多個，約八成沒有改變任何東西。
+  2. 動態編譯一次只編一小段直線的程式，每一段都要從 JavaScript 進出，而且當場編譯，整個頁面跟著停。
+  3. 核心自己算時間、自己等。在網頁裡等，就是卡住整個頁面。
+  4. 網站替每種手機準備的設定（跳幀、材質、聲音緩衝）核心從來沒有讀到，讀的是包在它裡面的那一份。真正有用的只有畫面大小。
+- **修正**：動態編譯（`wasm_jit.c`）、畫圖的中間層（`RiceGLState.cpp`）、步調（`src/n64/pacer.ts`）和聲音緩衝都重寫。電腦和手機改用同一份核心，沒有作用的設定刪掉。
+- **驗證**：六款遊戲用同樣的按鍵各跑兩次，編譯和不編譯每一格的記憶體、暫存器都相同；舊畫法的每一張畫面，新畫法都畫出一模一樣的一張。數字見 [N64 核心](N64_CORE_OPTIMIZATION_PLAN.md#量測)。還沒有在真的手機上重測。
+
+### N64-10：手機的聲音偏高、有細碎的雜訊
+
+- **症狀**：手機上音樂比電腦高一個半的琴鍵，還有像沙沙聲的雜訊。診斷顯示有 8～8.5% 的樣本不見。《玩具總動員 2》更嚴重：高了一個八度多，一半以上的時間沒有聲音。
+- **根因**：核心照 44,100 Hz 產生聲音，AudioWorklet 照裝置的 48,000 Hz 播放。播得太快，每秒又少 3,900 個樣本。《玩具總動員 2》的聲音是 22,050 Hz，差了一倍多。
+- **修正**：核心直接用裝置的取樣率。另外，網頁卡住再恢復時，AudioWorklet 只留最近 64 毫秒的聲音；以前全部留著，聲音會一直比畫面慢，最多 128 毫秒。
+- **驗證**：同一段音樂的音高和舊版電腦核心比：《瑪利歐 64》99.9%（修正前 108.8%），《玩具總動員 2》100.2%（修正前 218%）。六款都不再有持續的缺樣本。細節見 [N64 聲音](N64_IPHONE_AUDIO.md)。
+
+### N64-11：半透明的地方和黑邊透出網頁的底色
+
+- **症狀**：霧、火焰、灰塵、水面的顏色偏黃綠；遊戲沒畫滿的邊應該是黑的，卻是機身的顏色。
+- **根因**：網站為了鎖定畫布大小，比核心早一步建立 WebGL，沒有指定 `alpha: false`，核心拿到的就是一張透明的畫布。
+- **修正**：`src/backends/n64/n64-canvas.ts` 的 `lockN64RenderSize()` 建立時就指定不透明。
+- **驗證**：《瑪利歐 64》的邊和《薩爾達》的火焰、灰塵都恢復正常。六款各 2,000 格，核心畫出來的顏色在兩種畫布上完全相同，差別只在瀏覽器不再拿網頁的底色去混。
+
+### N64-12：連續快速開關兩款遊戲，前一款留在背景繼續跑
+
+- **症狀**：開一款 N64，還在啟動就離開，馬上開另一款再離開。回到大廳後仍有一顆核心在跑，聲音也可能繼續。手機下載核心要好幾秒，更容易碰到。
+- **根因**：核心建好之前網站手上沒有東西可以停，離開時什麼都沒停到，啟動照樣往下做；它又找得到第二款遊戲的畫布，就在上面開了起來。
+- **修正**：`n64-backend.ts` 每次開始或停止都換一個號碼。啟動的每個等待之後先看號碼還是不是自己的，不是就不再往下做。
+- **驗證**：五種時間差各開關兩次，都沒有核心留著；啟動途中離開從最多 4 秒變成 0.2 秒以內。
 
 ### N64-1：首次啟動時畫面內容尺寸錯誤
 
 - **症狀**：畫面上方與右側被裁切或留清屏色；外框仍是正確的 `4:3`。
 - **根因**：手機 backing 變成 `390x292`，Rice viewport 仍只畫 `320x240`（非 CSS overflow）。Mupen `start()` 先非同步準備 IDBFS，SDL/Rice 之後才讀 canvas 尺寸，此時 CSS 已放大，SDL 便以顯示尺寸改寫 backing；假 `resize` / `orientationchange` 事件使競態更不穩。
-- **修正**（`src/main.ts`）：建立全新 `<canvas id="canvas">`（不重用已取得 2D context 的 `#screen`）；初始化期間以 `body.n64-initializing` 將 CSS 固定為 profile 原生尺寸，Rice 第一個 `beginStats`（第一個 VI）後才鎖定 WebGL backing 並移除該 class；停止或失敗時一律清除；不再發送假 resize。
+- **修正**（`src/backends/n64/n64-canvas.ts`）：建立全新 `<canvas id="canvas">`（不重用已取得 2D context 的 `#screen`）；初始化期間以 `body.n64-initializing` 將 CSS 固定為 profile 原生尺寸，核心跑完第一格後才鎖定 WebGL backing 並移除該 class；停止或失敗時一律清除；不再發送假 resize。
 - **驗證**：Pages base path 的 production preview（iPhone profile）：Super Mario 64 backing `320x240`、CSS `390x292.5` 填滿 `4:3`；切 Mario Kart 64 仍為 `320x240`；切 NES 正確還原 `#screen` 與 `256x240`。
 
-### N64-2：手機嚴重掉幀與音訊爆音
+### N64-2：手機掉幀與音訊爆音（2026-07）
 
-- **根因**：所有裝置固定 `640x480`，Rice 用精確材質映射、mipmap 與 sinc resampler；高更新率手機讓 rAF 主迴圈以 90/120 Hz 喚醒；reset 時複製完整 ROM 造成記憶體尖峰與 GC。
-- **修正**：
-  - 效能 profile：手機 `320x240` backing、快速材質載入、16-bit texture；Android low-end 保留跳幀 + trivial resampler；iPhone/iPad 用 cached interpreter、不跳幀、rAF 同步、3072/1024 audio buffers、`src-linear` resampler。ROM reset 共用原始 buffer。
-  - 音訊短缺：rebuilt fork 只對 SDL callback 不足的尾端補靜音，送往 `n64-audio-processor` AudioWorklet 的 Float32 chunk 不含補零尾端。Worklet 先累積 1024 frames、queue 超過 6144 frames 丟最舊、drain 後以 64-frame crossfade 恢復；SDL ScriptProcessor 留在 zero-gain sink 作 producer 與 fallback。
-  - 啟動或切換後無聲：app AudioWorklet 與 Mupen SDL 是不同 AudioContext。保留 click/keydown/touchstart 恢復監聽，Rice 第一個 VI 後恢復 SDL，頁面 visible 時恢復兩者；fork control 必須讀 `Module.SDL2.audioContext`（lexical `SDL2` 會靜默失效）。
-  - 正式路徑：mobile 預設載入 64 MiB initial memory 的 rebuilt fork + triangle stream；desktop 維持 npm 1.5.7。`?n64Runtime=npm` / `?n64Runtime=fork` 可強制切換。
-- **驗證**：
-  - 主控台 `[N64 perf]` 每 5 秒輸出 VI/s、VI avg/max、long VI、recompiles、audio underruns（SDL source-side，非 Worklet underflow）。NTSC 穩定低於約 56 VI/s 代表核心未達 real-time；long VI 與 recompiles 同高代表 Wasm 重編譯卡點；recompiles 下降但 underruns 仍增，代表主執行緒長工作餓死音訊。
-  - production preview 模擬兩個 context suspended，visibility 與 click 均觸發兩次 resume。
-  - Pages：fork bundle、Wasm、data 共用 asset version 檔名，artifact 不完整則 build 失敗，Actions 依 repository name 設 `VITE_BASE_PATH`；驗收須確認不帶 query 的手機路徑選到 fork 並進入 3D 畫面，不能只看 HTTP 200。
-- **限制**：單執行緒 Mupen64Plus/Rice Wasm；音訊緩衝只能遮蔽短暫 gap，持續 underrun 須先降低 renderer stall。
+- **當時的修正**：手機改畫 `320x240`；改用自己重建、起始記憶體 64 MiB 的核心，三角形的頂點一次送出；聲音不足時只在尾端補靜音，並改走 AudioWorklet。
+- **啟動或切換後無聲**：網站自己的聲音和 Mupen SDL 是不同的 AudioContext。第一格之後恢復 SDL，頁面回到前景時兩個都恢復，並保留 click/keydown/touchstart 時再試一次。這一段現在還在用。
+- **後來才知道**：聲音不見的真正原因是取樣率（N64-10），畫圖的瓶頸也不只在三角形（N64-9）。
 
-### N64-3：A/B 效能基準參數
+### N64-4：iPhone 的瓶頸在畫圖，不在處理器（2026-07）
 
-- **用法**：`?n64Benchmark=1`：暖機 30 秒、採樣 60 秒，輸出 `[N64 benchmark result]`；未啟用時不覆寫正常設定。須同 ROM、場景、裝置與溫度比較。例：`?n64Benchmark=1&n64EmuMode=2&n64SkipFrame=1&n64Timing=0`。
-- **參數**：`n64EmuMode=1|2`（cached interpreter / Wasm recompiler）、`n64SkipFrame=0|1`、`n64Timing=0|1`（rAF / timer）、`n64Runtime=fork`（固定 source/toolchain 重建版；省略為 npm 1.5.7 rollback）、`n64MobileTest=baseline|stream|full`（手機短測，固定 fork，10 秒暖機 + 20 秒採樣）。僅在 benchmark + fork 時生效：`n64NullVideo=1`（NoVideo plugin，黑屏為預期）、`n64SuppressDraw=1`（保留 Rice DList/texture/state，抑制主要 GL draw）、`n64PersistentBuffers=1`（triangle streaming ring）、`n64PersistentRectBuffers=1`（另加 rectangle ring，需搭配前者）。
-- **狀態**：baseline/stream/full 手機簡測已完成；下一次只在另一個大型 renderer 調整通過本機三款遊戲驗收後安排。
+- **數據**（iPhone 17 Pro Max，《瑪利歐 64》）：正常畫每秒 27 格；不接畫面 60 格；照常處理、只拿掉最後的繪圖指令也是 60 格。用舊的動態編譯或直譯沒有差別（27.2 和 27.7）。
+- **結論**：時間花在送出 WebGL 指令，降解析度或先改處理器都沒有用。三角形頂點改成一次送之後是 38 格；矩形也改成一次送、加大聲音緩衝都沒有再變快。
+- **閃退怎麼分類**：開著測速時，JS 錯誤和 `webglcontextlost` 會送到開發伺服器的 `/__n64-benchmark`。Safari 直接關掉頁面時來不及送，要看 Web Inspector 或系統記錄。
 
-### N64-4：iPhone 基準的瓶頸判讀
+### N64-5：自建核心啟動失敗（2026-07）
 
-- **數據**（iPhone 17 Pro Max）：
-  - SM64：recompiler 27.23 VI/s、cached interpreter 27.65 VI/s；recompiler 穩態仍 163 次 recompiles，吞吐量低約 1.5%，最長 VI 118 → 207 ms。關閉 SkipFrame 僅 27.65 → 27.06 VI/s（約 2.1%）。
-  - MK64 / OoT（cached interpreter、no SkipFrame、rAF）：21.24 VI/s（平均 38.89 ms、最長 275 ms，比 SM64 慢約 21.5%，約即時 35%）/ 21.98 VI/s（43.37 ms、212 ms，約 36.6%）。OoT 90 秒內無 diagnostic，但不能據此宣稱長時間閃退已修復。
-- **結論**：SkipFrame 收益小只代表它沒避開主要工作；N64-6 確認瓶頸在 Rice GL draw 入口與 WebGL 提交。降解析度不是首選，WebGPU 保留為 WebGL 優化不足時的候選。
-- **崩潰分類**：benchmark 模式將 JS error、unhandled rejection、Mupen `setErrorStatus`、`webglcontextlost` POST 到開發伺服器 `/__n64-benchmark`，Vite 主控台以 `[N64 benchmark received]`、`event: diagnostic` 與 `type` 區分來源。Safari 直接終止頁面時來不及送出，需以 Web Inspector 或系統記錄確認。
-
-### N64-5：rebuilt runtime（`n64Runtime=fork`）啟動失敗
-
-- **症狀**：ROM 下載後即顯示啟動失敗。依序出現：無 diagnostic → `initWasmRecompiler` 的 `ReferenceError: wasmExports is not defined` → 588-page artifact 在 `startCore` Asyncify rewind 發生 `memory access out of bounds`（desktop 與 iPhone 皆可重現）→ 正式站另一次越界。
-- **根因**：
-  1. upstream `main.js` 是給 bundler 的來源入口（extensionless imports、`axios` bare import），不能直接當 browser module。
-  2. Emscripten 3.1.25 的 exports 在 `Module['asm']`，舊 `corelib.js` 仍用不存在的 `wasmExports`。
-  3. 加入 instrumentation 後仍沿用 npm 的 38,535,168-byte 初始記憶體。
-  4. Windows `core.autocrlf=true` 把 binary `.data` 從 537,524 bytes 正規化成 515,609-byte Git blob，Actions 部署了損壞的 preload archive。
-- **修正**：
-  1. `npm run n64:build` 以 esbuild 產生 `main.bundle.js` 供 fork 載入，並新增 backend startup 與 `start()` rejection diagnostic。
-  2. 版本化 core submodule patch，function table 與 memory 存取改用 `Module['asm']`。
-  3. （2026-07-19）fork 改為 64 MiB（1024 pages），manifest 記錄 `initialMemoryBytes=67108864`，build 拒絕缺此值的 artifact。
-  4. `.gitattributes` 加 `*.data binary`；bundle、data、Wasm 以相同 asset version 檔名原子發布。
-- **驗證**：
-  - 桌面完成 Rice/RSP/Input 初始化並輸出 VI telemetry；修復後 SM64、MK64 完成第一個 VI，OoT 完成啟動且無越界。
-  - iPhone fork 對 npm baseline（5% 驗收門檻內，無相容性回歸；長時間遊玩的歷史閃退仍未排除）：
-
-    | 遊戲 | npm VI/s | fork VI/s | 差異 | 平均 VI (ms) | 最長 VI (ms) |
-    | --- | --- | --- | --- | --- | --- |
-    | SM64 | 27.060 | 27.082 | +0.08% | 差異 < 0.4%（噪音） | 114 → 107 |
-    | MK64 | 21.24 | 21.94 | +3.32% | 38.89 → 37.51 | 275 → 147 |
-    | OoT | 21.98 | 22.70 | +3.29% | 43.37 → 41.92 | 212 → 116 |
-
-### N64-6：Rice renderer 瓶頸定位與 triangle stream ring
-
-- **量測方式**：instrumented fork 在 C 端累加 RSP、DList/RDP、present、audio plugin 與五個主要 draw 入口的 triangle/rectangle 時間與呼叫數，隨每 VI 一次的 `endStats` 傳回（`averageCoreResidualMs`、`averageTriangleDrawMs` 等欄位；DList/RDP 已含在 RSP 內，不可再從 residual 扣除；npm rollback 欄位為 0）。
-- **SM64 結果**：
-
-  | 模式 | VI/s | ms/VI | 重點 |
-  | --- | --- | --- | --- |
-  | 正常 Rice | 27.20 | 31.68 | RSP 28.22、DList 28.08（88.6%）、residual 3.45、present 0.012、audio 0.003 ms |
-  | null-video（`n64NullVideo=1`） | 60.0 | 6.13 | max 9 ms、0 long VI、residual 6.12 ms |
-  | no-draw（`n64SuppressDraw=1`） | 59.98 | 12.19 | DList 0.24 ms（parser/ucode/texture/state 照常執行） |
-
-  約 27.84 ms/VI 位於 GL draw 入口與周邊 WebGL 提交，不應優先重構 R4300 或降解析度；維持 60 VI/s 時 renderer 預算約 10.55 ms/VI，DList 需減少至少 62.4%。應先處理 WebGL 同步點、client array 上傳與 draw batching，再評估 WebGPU。
-- **null-video 無結果（bug）**：黑屏如預期但 90 秒後 server 收不到結果。Web cached-interpreter loop 以 `viArrived` 決定何時 yield，Rice 由 `VidExt_GL_SwapBuffers()` 遞增，但 dummy `UpdateScreen()` 為空，loop 永不返回 JS。修正：dummy video 在 `UpdateScreen()` 遞增 `viArrived`（不繪圖）；static console 辨識 `--gfx dummy` 以連接真正的 NoVideo plugin。
-- **triangle stream ring**（`n64PersistentBuffers=1`）：position/fog、兩組 texture coordinates 與 color 交錯成 40-byte vertex，寫入單一 2.56 MB `GL_STREAM_DRAW` ring，改用 `glDrawArrays`；每 VI 第一批 orphan buffer、後續依序追加，每 draw 三次 upload 降為一次，批次後恢復原 client pointers。
-- **iPhone 固定場景 A/B**（2026-07-19）：
-
-  | 模式 | VI/s | ms/VI | DList ms | triangle ms | rectangle ms | underruns |
-  | --- | --- | --- | --- | --- | --- | --- |
-  | baseline | 16.71 | 57.69 | 48.16 | 0.469 | 46.47 | 706 |
-  | stream | 38.22 | 21.39 | 18.70 | 0.078 | 18.36 | 290 |
-  | full（+ rectangle ring，36-byte vertex） | 37.7 | 22.0 | — | — | 18.4 | 449 |
-  | stream + audio 4096/2048 | 37.9 | 21.7 | — | — | 18.1 | 435 |
-
-- **結論**：triangle ring 保留（VI/s +128.7%、DList −61.2%、underruns −58.9%）；rectangle 未修改卻同步下降，表示 client-array 同步等待會跨 draw 入口累積。rectangle ring 無收益，flag 維持關閉（使用者主觀較好但仍有輕微爆音，記為可能的 run-to-run 差異）。加大 audio buffer 未改善且延遲稍增，preset 已移除，iOS 維持 3072/1024；剩餘爆音應由降低 renderer stall 處理。
+- **症狀**：ROM 下載後即顯示啟動失敗，或啟動途中 `memory access out of bounds`。
+- **根因與修正**：
+  1. 上游的 `main.js` 是給打包工具的入口，瀏覽器不能直接載入 → 用 esbuild 打包成 `main.bundle.js`。
+  2. Emscripten 3.1.25 的 exports 在 `Module['asm']`，舊的 `corelib.js` 還在用不存在的 `wasmExports` → 補丁改用 `Module['asm']`。
+  3. 加了量測之後仍沿用 npm 版 38.5 MB 的起始記憶體，啟動時越界 → 改成 64 MiB。
+  4. Windows 的 `core.autocrlf=true` 把二進位的 `.data` 當成文字改了換行，部署出去的是壞檔 → `.gitattributes` 加 `*.data binary`；三個檔案的檔名帶同一個版本，一起更新。
 
 ### N64-7：遊戲剛開始就離開，整個分頁卡死
 
@@ -452,8 +429,8 @@
 ### N64-8：《瑪利歐網球》停在開頭商標
 
 - **症狀**：出現商標後畫面不再變化。
-- **根因**：這款遊戲讓動態重新編譯產生的程式出錯，核心就此停止；改用直譯執行則一切正常。
-- **修正**：`src/n64/stable-mode.ts` 依卡帶代碼改用直譯。名單以外的遊戲遇到同樣的錯誤，會自動用直譯重開一次，並記在這台裝置上。
+- **根因**：舊的動態編譯產生的程式出錯，核心就此停止；改用直譯則一切正常。
+- **修正**：先列進 `src/n64/stable-mode.ts` 的名單改用直譯；2026-12-29 重寫動態編譯後不再需要，名單已經拿掉。任何遊戲遇到同樣的錯誤，仍會自動用直譯重開一次，並記在這台裝置上。
 
 ## NES — 整顆核心
 
@@ -722,6 +699,107 @@
   - 全新的電池記憶體是 `$FF`，不是 0。
 - **驗證**：換頁、手把和地區的測試程式見 GG-6。遊戲庫裡沒有這幾種卡帶，沒有用真的遊戲試過。
 
+## Game Boy — 整顆核心
+
+### GB-2：照真機的時間重寫，和 SameBoy 逐格比對
+
+- **症狀**：公開的硬體測試程式大半沒過（見下表）。五款遊戲用同樣的按鍵玩 12,000 格，和 SameBoy 完全一樣的畫面最少只有 280 格（《熱鬥格鬥拳王 '96》），最多 6,841 格（《神奇寶貝黃》）。
+- **根因**：處理器跑完一個指令，其他硬體才一次追上；畫面一條線一次畫完。什麼時候讀寫、什麼時候發中斷都差一點，之後越差越多。
+- **修正**：每次讀寫剛好是一個 M-cycle（`bus.rs`）。其他硬體平常不動，有人碰到它、或該發中斷時才補到那一刻（`emulator.rs` 的 `next_event`）。`ppu.rs` 是掃描線的時間表，`pixels.rs` 負責畫：沒有人中途改暫存器就整條一次畫，有人改就從那條線的開頭逐點重走。各部分見 GB-3～GB-9。
+- **依據**：公開的硬體文件，以及測試程式的預期值。文件沒寫的少數細節（雜訊觸發要等多久、掃頻檢查的時間、OAM 怎麼壞掉）是從 SameBoy 的原始碼查到事實再自己寫，沒有複製程式碼。
+- **驗證**：
+  - 測試程式（game-boy-test-roms v7.0，不放進專案），數字是過了幾個：
+
+    | | 全部 | 改之前 | 現在 | SameBoy 1.0.5 |
+    |---|---|---|---|---|
+    | mooneye | 95 | 40 | 95 | 95 |
+    | mooneye（wilbertpol 版） | 95 | 24 | 95 | 95 |
+    | blargg | 44 | 20 | 43 | 43 |
+    | gambatte | 1651 | 746 | 1647 | 1554 |
+    | gambatte（聲音） | 89 | 56 | 89 | 86 |
+    | gambatte（畫面） | 135 | 3 | 127 | 101 |
+    | gbmicrotest | 513 | 231 | 480 | 479 |
+    | mealybug-tearoom | 24 | 0 | 24 | 15 |
+    | age | 14 | 1 | 14 | 13 |
+    | acid2、rtc3test 等 | 13 | 4 | 11 | 12 |
+
+  - 沒過的都查過：看開機時記憶體裡的亂數（這裡一律從 0 開始，連線的兩邊才會一樣）、沒有訂過關標準、要在一格中間換按鍵，或幾份實機照片互相矛盾（調色盤剛改的那 1 點）。
+  - 五款遊戲各 44,000 格（三種按法）和 SameBoy 比：每個指令的暫存器、每格的畫面和記憶體全部相同。四個聲道的輸出比了 29 億次，不同的 12,364 次只有兩個原因，見 GB-7。
+  - 自動產生的程式 4.2 萬個，每個指令都和 SameBoy 比：小遊戲 9,000 個（各 40 格，亂改畫面、聲音、中斷的暫存器，也會關開螢幕），專門猛改聲音、計時器、序列埠的 6,000 個，其餘是靜止畫面、每條線改一兩次暫存器、隨時搬 OAM、弄壞 OAM。它有二十來處和下面這些依據不合，先在比對用的副本改對，剩下的就完全相同；五款遊戲再和副本比 32 萬格，聲音也完全相同：
+    - 一條線中間改暫存器的時間點、抓物件的節奏（mealybug 的實機照片，它 24 張有 9 張不合）。
+    - WX=166 時開關視窗（gambatte 的 `wxA6_*` 照片）。
+    - 寫 STAT、LYC、IF 剛好碰到中斷，螢幕關掉後哪些中斷來源還在，第 0 條線開頭寫 WY，第 144 條線開頭的第 2 模式中斷，第 153 條線的 LYC，DMA 剛開始的 2 個 M-cycle，溢位那一刻寫 TIMA，打開或觸發聲音剛好碰到節拍（gambatte）。
+    - 關聲音時長度計數器要留著、音量只有 4 位元（Pan Docs）。
+    - 沒有測試可查、照電路道理做的兩處：同一個 X 的第二個物件也能中途放棄；`$FF00` 還沒穩定又寫回去，以最後一次為準。
+  - 整條畫和逐點畫：上面每一個測試程式、五款遊戲各 9,000 格、6 萬組亂數畫面，結果都相同。
+  - 故意弄壞 198 個地方，每一個都有測試抓到。另外隨機改壞 960 處（`cartridge.rs` 是每一處都改），沒抓到的逐一看過，會影響結果的都補了測試。
+  - 網站用的 WASM 每格從 0.56 ms 降到 0.08 ms（在 Node 裡量）；最慢的 1% 從最多 0.74 ms 降到 0.12 ms。
+
+## Game Boy — PPU
+
+### GB-3：線畫到一半改畫面 — 《熱鬥格鬥拳王 '96》的場地偏 1 點
+
+- **症狀**：一條線畫到一半改捲動、調色盤、視窗或開關圖層都沒有作用。《熱鬥格鬥拳王 '96》對打的場地整片偏左 1 點。
+- **根因**：一條線用畫完那時的暫存器畫，而且固定畫 172 T。
+- **修正**：`pixels.rs` 的逐點走法照硬體的順序抓圖、排隊、送點，所以物件、視窗、細部捲動都會讓線變長；每個暫存器寫入後差 1–2 T 才生效也照做。視窗只數真的畫過的線，WX=166 會接到下一條線。找物件的時候碰到 OAM 會弄壞它，也和真機一樣。
+- **場地左邊那條直線是對的**：這一格出現過視窗、後來關掉，黑白機會在視窗原本的位置多插一個 0 號顏色的點，後面整條往右擠 1 點（[Pan Docs](https://gbdev.io/pandocs/Window.html)）。SameBoy 也一樣。
+- **驗證**：mealybug 24 個、age 14 個和實機的結果相同。`tests/picture.rs` 用照文件寫的簡單畫法當答案，也拿整條畫和逐點畫互相對照，**改其中一邊一定要跑**。
+  場地那條直線由 `a_window_switched_off_pushes_the_rest_of_the_line_to_the_right` 守著。`changes_in_the_middle_of_a_line_draw_what_passed_the_hardware_tests` 只記一個數字：它不對，代表線中間的某條規則變了，要先重跑上面的測試程式，都過了才能更新。
+
+## Game Boy — CPU、中斷、計時器
+
+### GB-4：中斷與 CPU 的時間點
+
+- **症狀**：Mooneye 測 call／ret／push 的讀寫時間、EI、STAT 中斷的大多沒過；螢幕關掉再打開、LY=153 附近也不對。
+- **根因**：模式切換和中斷用固定的時間；EI 後面那個指令還沒做就先進中斷；從 HALT 醒來少算 1 個 M-cycle；中斷一次做完，推堆疊的途中不能取消。
+- **修正**：STAT 的所有來源接在同一條線上，從低變高才發一次；第 153 條線的 LY 只有 4 T 讀得到 153；剛開螢幕的第一條線比較短，第一格不顯示；黑白機寫 STAT 會多發一次中斷。CPU 每個指令照真機的順序讀寫和空轉。
+- **驗證**：Mooneye 全過；`tests/stat.rs`、`tests/cpu.rs`。
+
+### GB-5：OAM DMA 一瞬間就搬完
+
+- **症狀**：搬的時候 CPU 照樣讀得到 OAM 和 WRAM，畫面上的物件也不會少。
+- **根因**：寫 `$FF46` 的那個指令一做完，就一次抄完 160 個位元組。
+- **修正**：空轉 1 個 M-cycle，再搬 160 個。這段時間 CPU 用同一條匯流排（ROM、WRAM、卡帶 RAM 是同一條，VRAM 自己一條）讀到的是正在搬的位元組，寫入也到不了；正在找物件的線看不到物件，它看到的是匯流排上留下來的值（上一個畫的物件的圖塊號碼和屬性）。HALT 會讓它停住。
+- **驗證**：`tests/dma.rs`。
+
+### GB-6：計時器、序列埠、開機狀態
+
+- **症狀**：真機上寫 DIV、TAC 可能多推一次 TIMA，溢位後 4 T 內改寫 TIMA 會取消重載，以前都沒有；序列埠不會動；開機時的 DIV、LY、STAT 等暫存器不對，VRAM 裡也沒有開機程式留下的商標。
+- **修正**：只留一個 16 位元計數器，TIMA、序列埠、聲音的節拍都看它某一位從 1 變 0（`timer.rs`）。`reset()` 直接擺成開機程式交棒的那一刻。WRAM 固定從 0 開始。
+- **驗證**：`tests/timer.rs`；gbmicrotest 的 `poweron_*`。
+
+## Game Boy — APU
+
+### GB-7：聲音的細節 — 《聖劍傳說》有個音一直響
+
+- **症狀**：《聖劍傳說》開頭的競技場，對話出來時最後一個音一直很大聲，響了約 5 秒。
+- **根因**：遊戲在播放中直接改 NRx2 把音量關小；舊核心要等下一次觸發才換音量。長度、掃頻、波形 RAM 的邊緣情況也不完整。
+- **修正**：`apu.rs` 重寫，節拍來自 DIV；播放中改 NRx2 馬上影響音量；波形 RAM 只有剛好在讀的那一刻才碰得到。`mixer.rs` 把聲道的階梯換成濾掉超高頻的平滑階梯，再經過喇叭前那顆電容。音量和以前一樣。
+- **聽不見的音只給平均值**（`apu.rs` 的 `average`）：遊戲常把頻率設到最高當成靜音。照樣一階一階疊，時間的捨入誤差會湊成 8.7 kHz 左右的哨音，安靜的場景可能聽得到，也特別慢。
+- **開機的「啵」一聲**：遊戲第一次打開 DAC 時有很短的一聲，以前沒有。真機就是這樣（[Pan Docs](https://gbdev.io/pandocs/Audio_details.html)），SameBoy 的大小也差不多。
+- **和 SameBoy 不同的地方**：音量減到 0 以下時它會變成 255（音量只有 4 位元，應該是 15）；觸發聲道、打開聲音和節拍撞在同一個 M-cycle 時，這裡照 gambatte 在實機量到的結果做；關掉聲音時長度計數器要留著（Pan Docs），它會清掉；掃頻超出範圍把聲道 1 關掉時，它混好的聲音晚 0.3 毫秒才停。
+- **驗證**：gambatte 聲音 89 個、blargg `dmg_sound` 12 個全過；`tests/sound.rs`。其中 `rare_sound_timings_stay_as_they_passed_the_hardware_tests` 也只記一個數字，更新它的規矩和 GB-3 那個一樣。和舊核心聽同一段各兩分鐘，四款平均音量差不到 0.2 dB，《聖劍傳說》少 0.9 dB 就是那個不該響的音。混好的聲音和 SameBoy 逐段相減，扣掉兩邊濾波器的差別後只剩 −59 dB 以下；18 kHz 以下每個頻帶的大小差不到 0.1 dB。守著的是 `high_notes_are_as_loud_as_low_ones_and_do_not_fold_back` 和 `notes_above_hearing_leave_only_their_average`。四個聲道的數位輸出一樣，不代表混好的聲音也一樣，**改 `mixer.rs` 要另外比混好的聲音**。
+
+## Game Boy — 卡帶
+
+### GB-8：MBC1、MBC2 和卡帶裡的時鐘
+
+- **症狀**：MBC2 的遊戲打不開；MBC3 的時鐘不會走；MBC1 的 RAM 和多合一卡會換錯頁。
+- **修正**：`cartridge.rs` 重寫，支援 MBC1（含多合一）、MBC2、MBC3／MBC30（含時鐘）、MBC5、HuC1、MMM01。HuC3、MBC6、MBC7、TAMA5 和相機仍然在載入時就拒絕。
+- **時鐘照遊戲裡的時間走**，這樣連線、倒帶、讀檔才對得起來。它存在即時存檔裡；電池存檔的格式沒變，只有 RAM，所以遊戲關著的時候時鐘不會走。目錄裡的遊戲都沒有用到。
+- **驗證**：rtc3test 三項、mbc3-tester、Mooneye 的 MBC 測試全過；`tests/cartridge.rs`。
+
+## Game Boy — 存檔
+
+### GB-9：讀檔後聲音斷掉
+
+- **症狀**：讀檔後要等遊戲放下一個音才有聲音。《聖劍傳說》讀檔後的 1.5 秒，聲音的能量只剩四成。
+- **根因**：存檔沒有聲音晶片、DMA、視窗行數、計時器走到一半的狀態。
+- **修正**：`state.rs` 在原本的 `GBSW` 後面多接一段 `GBX1`，任何一刻存了再讀，之後的畫面和聲音都和沒存過一樣。**這兩段的欄位和順序就是檔案格式，不能改**，要再存別的就在後面另外接一段。
+- **舊存檔**：沒有這一段，就從存檔那條線的開頭接著跑，聲音等下一個音。這一段壞掉也照這樣處理。舊核心讀到這裡之前就停了，所以也讀得了新存檔。
+- **驗證**：五款遊戲各在 900 個隨機時間點存讀，每次都完全接得上；隨機小程式每個指令之間都存一次也是。五款遊戲的新舊存檔互讀，都接得起來。隨便弄壞 9 萬份，尾巴裡除了畫好的線，每個位元組的 256 種值也都試過，沒有一份會當掉。瀏覽器的「存檔不會不見」通過。
+  `tests/save.rs` 把存檔讀到狀態完全不同的機器，再存一次要一模一樣。約 140 個欄位輪流不放回去，每一個都會被抓到。加新欄位時，`other_machine` 也要給它不一樣的值，不然漏掉了看不出來。
+
 ## Game Boy — Joypad
 
 ### GB-1：方向鍵完全無法操作
@@ -729,3 +807,17 @@
 - **症狀**：GB 遊戲方向鍵無反應。
 - **根因**：`read()` 中 `result` 低 4 位初始為 0x0，方向 bank AND 結果永遠為 0x00，等同所有方向同時按下。
 - **修正**：低 4 位初始化為 0x0F（全部放開），由選取的 bank 以 AND 清除對應 bit。
+
+### GB-10：第二支手把把按著的鍵放開 — 朋友在看時按鍵沒反應
+
+- **症狀**：朋友在旁邊看的時候，按鍵常常沒反應；讀檔或倒帶之後，一直按著的方向會斷掉。《瑪利歐樂園 2》可以重現。
+- **根因**：網站會把兩支手把的狀態都送進核心（`native-input.ts`）。`set_button` 沒看是第幾支，第二支的「全部放開」就把第一支按著的鍵清掉。
+- **修正**：Game Boy 只有一組按鍵，第二支一律不理（`emulator.rs`）。
+- **驗證**：`a_second_pad_never_touches_the_buttons`，拿掉修正就會失敗。
+
+### GB-11：換場景時聲音斷一下
+
+- **症狀**：換場景、開選單時，聲音偶爾斷掉約 0.02 秒，《熱鬥格鬥拳王 '96》一分鐘兩三次。重寫核心之前就有。
+- **根因**：遊戲換場景時會關掉螢幕再打開，畫面重新從第一條線開始，那一格就比較短，聲音也比較少。網站的迴圈照固定的格數計時，把它當成完整的一格來等，還沒播的聲音每次少一點，用完就斷。
+- **修正**：GB 改看這一格做出多少聲音來算過了多久，短的格子會早點接下一格（`native-loop.ts` 的 `gbFrameTime`）。FC、GG、超任每一格幾乎一樣長，照舊。
+- **驗證**：`tests/native-loop.test.ts`，拿掉修正就會失敗。瀏覽器裡四款各玩兩次、每次一分鐘，斷音從 19 次降到 4 次。

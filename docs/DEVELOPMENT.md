@@ -8,8 +8,7 @@
 |---|---|
 | Node.js（CI 使用 24） | Vite、TypeScript、Vitest 與 `tools/*.mjs` |
 | Rust + `wasm-pack` | 重建 `nes-wasm` → `src/wasm` |
-| Docker | 只有重建 N64 Mupen fork 時需要 |
-| PowerShell | `npm run n64:source` / `n64:build` 腳本 |
+| Docker | 只有重建 N64 核心時需要 |
 
 ## 常用指令
 
@@ -26,7 +25,8 @@
 | `npm run test:browser` | 開真的瀏覽器檢查網站，見下方[瀏覽器檢查](#瀏覽器檢查)（需要本機 Chrome） |
 | `npm run lint` | ESLint（`src`） |
 | `npm run docs:pdf` | 把使用手冊與技術架構說明書匯出成 PDF 到 `docs/pdf/`（需要本機 Chrome，可用 `CHROME_PATH` 指定） |
-| `npm run n64:source` / `npm run n64:build` | 取得並以 Docker 重建 N64 runtime fork |
+| `npm run n64:source` / `n64:patches` / `n64:build` | 取得 N64 核心的原始碼、把修改存成補丁、用 Docker 重建，步驟見 [補丁說明](../tools/n64/patches/README.md) |
+| `npm run n64:check` | 比對 N64 的動態編譯和直譯，改過核心一定要跑（需要本機 Chrome 和 ROM） |
 
 中文化與遊戲資料相關指令另見：[遊戲 Profile 與翻譯框架](GAME_PROFILE_AUTHORING.md)、[足球小將 II](CT2_LOCALIZATION_STUDIO.md)、[Zombie Hunter](ZOMBIE_HUNTER.md)、[遊戲資料與封面](GAME_METADATA_PLAN.md)。
 
@@ -78,7 +78,7 @@ artifacts/                 # 可重現的研究輸出與 N64 runtime 資產
 - **自動暫停**：要讓遊戲先停著，一律用 `src/session/auto-pause.ts` 的 `gameHold.hold()`，做完再呼叫它回傳的函式；同時有好幾個地方要它停著時，全部放手才會繼續。規則在 `src/features/game-hold.ts`。N64 核心自己的 `pause()` 會讓核心當掉，改用 `n64-backend.ts` 的 `setN64Frozen()` 停住主迴圈。
 - **存檔縮圖**：`src/features/save-pictures.ts`，放在自己的 IndexedDB `h5emu-save-pictures`，不動存檔、不進備份檔。每張圖都記著是哪一次存的，時間對不上就不顯示。
 - **返回鍵**：會蓋住畫面的面板要在 `src/main.ts` 的 `setupBackButton([...])` 登錄成一層，開關時呼叫 `syncBackButton()`；沒有登錄的話，手機按返回會跳過它直接退到下一層。
-- **要用穩定模式的 N64 遊戲**：`src/n64/stable-mode.ts`（認卡帶代碼）。每一筆都寫著症狀，修好之後刪掉那一筆即可。
+- **N64 的步調**：核心一次只跑一格就交還控制權，什麼時候跑下一格、哪張畫面不畫都由 `src/n64/pacer.ts` 決定。核心裡不要再加任何等待。
 - **樣式**：`index.html` 的 `<link>` 依序載入 `public/styles/`（基礎到最後覆寫）與 `public/*.css`，順序就是疊加優先序。大廳的緊湊版面看 `body.lobby-compact`，遊戲中的橫向掌機看 `body.mobile-landscape-mode`，兩者的條件不同（`src/ui/responsive.ts`）。
 - **效能面板**：網址加 `?perf=1` 或遊戲中按 `F9`。顯示畫面／模擬 fps、每幀模擬與繪製耗時、長幀與音訊斷音；`window.h5Perf.snapshot()` 可供自動化量測。自製 SFC 核心的開發診斷記錄需加 `?snesDiag=1`。
 
@@ -114,7 +114,7 @@ artifacts/                 # 可重現的研究輸出與 N64 runtime 資產
 | Game Boy、Game Gear、Master System | Rust WASM | — |
 | SFC / SNES | Rust WASM | SuperFX 和沒比對過的 SA-1、S-DD1、SPC7110 遊戲改走 EmulatorJS Snes9x iframe |
 | Mega Drive / Genesis | EmulatorJS Genesis Plus GX（`EJS_core` 為 `segaMD`） | — |
-| Nintendo 64 | Mupen64Plus Web（獨立 WebGL2 canvas） | 手機預設使用重建 fork；`?n64Runtime=npm` 可回退 npm 版 |
+| Nintendo 64 | Mupen64Plus Web（獨立 WebGL2 canvas） | 都用自己重建的核心；開不起來時改用 npm 版，`?n64Runtime=npm` 可以強制 |
 | Arcade | FBNeo WASM | — |
 
 EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/*` 提供與複製。
@@ -194,7 +194,7 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 - `VITE_SITE_URL` 用在 `index.html` 和每款遊戲預覽頁的分享資訊（`og:url`、`og:image`），結尾要有 `/`。換網域時改 `deploy.yml` 這一行；本機沒有設定也能正常執行。
 - 離線支援在 `public/sw.js`：遊戲檔的網址帶著 `rev`，內容沒變就直接用副本，不再下載；其他檔案一律先問網路。遊戲副本在 `h5emu-games-v1`，合計最多 400 MB（可用空間小的裝置更少）；其他副本在 `h5emu-runtime-v1`。build 時產生的 `offline.json` 列出這一版用得到的檔案，改版後不在上面的舊副本會清掉。不要更改這兩個名稱，否則玩家要重新下載玩過的遊戲。
 - `.gitattributes` 必須把 `*.data` 視為 binary，否則 N64 preload archive 會被換行正規化破壞。
-- production build 會驗證 `artifacts/n64` 的 manifest 與資產檔名；缺少時需還原 `artifacts/n64/mupen64plus-web-1.5.7-baseline` 或執行 `npm run n64:build`。詳見 [N64 瀏覽器核心優化計畫](N64_CORE_OPTIMIZATION_PLAN.md)。
+- production build 會檢查 `artifacts/n64` 的核心：檔案齊全、版本和 `N64_REBUILT_ASSET_VERSION` 相同、補丁和建核心時用的一樣。不對就還原 `artifacts/n64/mupen64plus-web-1.5.7-baseline`，或執行 `npm run n64:build`。詳見 [N64 核心](N64_CORE_OPTIMIZATION_PLAN.md)。
 
 ## 參考資源
 

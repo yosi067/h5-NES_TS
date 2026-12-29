@@ -28,8 +28,8 @@
 
 | 文件 | 內容 |
 |---|---|
-| [N64_CORE_OPTIMIZATION_PLAN.md](N64_CORE_OPTIMIZATION_PLAN.md) | runtime 架構、效能 profile、分階段優化與驗收矩陣 |
-| [N64_IPHONE_AUDIO.md](N64_IPHONE_AUDIO.md) | iPhone 目前接受版本、音訊診斷工具與實機量測 |
+| [N64_CORE_OPTIMIZATION_PLAN.md](N64_CORE_OPTIMIZATION_PLAN.md) | 核心的來源、做法、量測、網址參數與限制 |
+| [N64_IPHONE_AUDIO.md](N64_IPHONE_AUDIO.md) | 聲音的路線、以前雜訊的原因、診斷工具與實機驗收 |
 
 ## 遊戲中文化
 
