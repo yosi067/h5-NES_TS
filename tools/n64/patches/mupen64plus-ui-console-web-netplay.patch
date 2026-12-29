@@ -1,18 +1,41 @@
 diff --git a/src/main.c b/src/main.c
+index f4ae21ae3795e1bca4877495715fe88c10686bcd..a58984d5b820a647f2510319195fba2a714ec46b 100644
 --- a/src/main.c
 +++ b/src/main.c
-@@ -1282,4 +1282,5 @@
+@@ -1183,6 +1183,7 @@ int main(int argc, char *argv[])
+         
+         return 0;
        });
 +#include "web_audio_lifecycle.h"
  }
  
  EM_JS(void, initIDBFS, (), {
+diff --git a/src/plugin_static.c b/src/plugin_static.c
+index fab78cc1ee4cf9346ef250e76d1299879429f539..01b780de33330b6e5f9c7134253c0c6a3193dfa0 100644
+--- a/src/plugin_static.c
++++ b/src/plugin_static.c
+@@ -163,6 +163,11 @@ m64p_error PluginSearchLoad(m64p_handle ConfigUI)
+             return rval;
+           break;
+         case M64PLUGIN_GFX:
++          if (g_GfxPlugin != NULL && strcmp(g_GfxPlugin, "dummy") == 0)
++            {
++              DebugMessage(M64MSG_INFO, "Using video plugin: <dummy>");
++              break;
++            }
+           rval = SetupGfx();
+           if(rval != M64ERR_SUCCESS)
+             return rval;
 diff --git a/src/web_audio_lifecycle.h b/src/web_audio_lifecycle.h
 new file mode 100644
+index 0000000000000000000000000000000000000000..7a082da34140f81a7369459c1ce6045d01a7f162
 --- /dev/null
 +++ b/src/web_audio_lifecycle.h
-@@ -0,0 +1,1 @@
-+/* Separate EM_ASM preserves reverse-checks of the earlier bridge patches. */
+@@ -0,0 +1,151 @@
++/* Sends the sound through an AudioWorklet instead of the ScriptProcessorNode
++ * SDL uses, which drops out whenever the page is busy. SDL keeps producing the
++ * samples (sdl_backend.c posts them to Module.n64AudioWorkletPort) and stays
++ * audible until the worklet has proved that it is running. */
 +EM_ASM({
 +    (function() {
 +    // BEGIN N64 AUDIO LIFECYCLE (also executed directly by regression tests)
@@ -140,6 +163,13 @@ new file mode 100644
 +    const originalStart = controls.start;
 +    controls.start = function() { stopped = false; return originalStart.apply(this, arguments); };
 +    controls.configureAudioWorklet = configure;
++    controls.resumeAudio = function() {
++        const context = device()[0];
++        if (!context || context.state === 'running' || context.state === 'closed') return Promise.resolve();
++        // What was queued before the pause is stale by now.
++        if (Module.n64AudioWorkletPort) Module.n64AudioWorkletPort.postMessage({ type: 'clear' });
++        return context.resume();
++    };
 +    controls.getAudioOutputDiagnostics = function() {
 +        const d = device(), s = current;
 +        const valid = s && matches(s), live = valid && s.routed && s.status === 'live';

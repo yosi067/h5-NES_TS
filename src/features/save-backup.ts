@@ -189,9 +189,17 @@ export async function listN64Saves(): Promise<Array<[string, Uint8Array]>> {
   });
 }
 
-/** 與遊戲啟動時相同的寫法：必要時建立 FILE_DATA 與目錄節點。 */
 export async function writeN64Saves(entries: Array<[string, Uint8Array]>): Promise<void> {
-  if (entries.length === 0) return;
+  if (entries.length > 0) await writeN64Files(entries);
+}
+
+/** 核心自己不會建立存檔資料夾，少了它遊戲內存檔就寫不進去；啟動前先準備好。 */
+export function prepareN64Folders(): Promise<void> {
+  return writeN64Files([]);
+}
+
+/** 必要時建立 FILE_DATA 與目錄節點。 */
+async function writeN64Files(entries: Array<[string, Uint8Array]>): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const request = indexedDB.open(N64_DB_NAME);
     request.onupgradeneeded = () => {

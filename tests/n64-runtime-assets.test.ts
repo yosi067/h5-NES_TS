@@ -31,8 +31,9 @@ describe('N64 runtime asset URLs', () => {
       .toBe(`https://example.test/h5-NES_TS/n64-fork/main.bundle.${N64_REBUILT_ASSET_VERSION}.js`);
   });
 
-  it('limits the stable runtime fallback to the first Android failure', () => {
+  it('新核心開不起來就退回舊核心一次；iPhone 不試', () => {
     expect(shouldRetryN64WithNpm('Mozilla/5.0 (Linux; Android 10)', false)).toBe(true);
+    expect(shouldRetryN64WithNpm('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', false)).toBe(true);
     expect(shouldRetryN64WithNpm('Mozilla/5.0 (Linux; Android 10)', true)).toBe(false);
     expect(shouldRetryN64WithNpm('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', false)).toBe(false);
   });

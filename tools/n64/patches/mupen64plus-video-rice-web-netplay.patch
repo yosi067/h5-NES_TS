@@ -1,0 +1,946 @@
+diff --git a/projects/unix/Makefile b/projects/unix/Makefile
+index fe1343a45f6246057ec072716635d9c6aac489be..8d2d2825267403addb5b79b75476a24bfa8e11ea 100755
+--- a/projects/unix/Makefile
++++ b/projects/unix/Makefile
+@@ -360,6 +360,7 @@ SOURCE = \
+ 	$(SRCDIR)/OGLTexture.cpp \
+ 	$(SRCDIR)/Render.cpp \
+ 	$(SRCDIR)/RenderBase.cpp \
++	$(SRCDIR)/RiceGLState.cpp \
+ 	$(SRCDIR)/RenderExt.cpp \
+ 	$(SRCDIR)/RenderTexture.cpp \
+ 	$(SRCDIR)/RSP_Parser.cpp \
+diff --git a/src/OGLGraphicsContext.cpp b/src/OGLGraphicsContext.cpp
+index c3d4d0df4eafba68f7307864a42f313b190964ce..359b6f36f92eea71ecd580260ef5d301d6d4083a 100644
+--- a/src/OGLGraphicsContext.cpp
++++ b/src/OGLGraphicsContext.cpp
+@@ -234,6 +234,9 @@ void COGLGraphicsContext::InitLimits(void)
+ 
+ void COGLGraphicsContext::InitState(void)
+ {
++#if EMSCRIPTEN
++    RiceGL::Reset();
++#endif
+     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+     OPENGL_CHECK_ERRORS;
+     glClearDepth(1.0f);
+@@ -358,7 +361,7 @@ void COGLGraphicsContext::UpdateFrame(bool swaponly)
+     status.gFrameCount++;
+ 
+ #if EMSCRIPTEN
+-    glFinish();
++    RiceGL::EndFrame();
+ #else
+     glFlush();
+ #endif
+diff --git a/src/RSP_Parser.cpp b/src/RSP_Parser.cpp
+index b5061b1629df7519c9ae0410ca426021444d0693..a42a272ec4970ecab3f59e5a8b7374d4c4c39202 100644
+--- a/src/RSP_Parser.cpp
++++ b/src/RSP_Parser.cpp
+@@ -38,6 +38,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "VectorMath.h"
+ #include "Video.h"
+ #include "m64p_plugin.h"
++#include "osal_opengl.h"
+ #include "osal_preproc.h"
+ #include "typedefs.h"
+ #include "ucode.h"
+@@ -797,9 +798,15 @@ uint32 DLParser_CheckUcode(uint32 ucStart, uint32 ucDStart, uint32 ucSize, uint3
+ extern int dlistMtxCount;
+ extern bool bHalfTxtScale;
+ 
++#if EMSCRIPTEN
++extern "C" int webLeaveOutPicture(void);
++#endif
++
+ void DLParser_Process(OSTask * pTask)
+ {
++#if !EMSCRIPTEN
+     static int skipframe=0;
++#endif
+     //BOOL menuWaiting = FALSE;
+ 
+     dlistMtxCount = 0;
+@@ -813,6 +820,14 @@ void DLParser_Process(OSTask * pTask)
+     }
+ 
+     status.bScreenIsDrawn = true;
++#if EMSCRIPTEN
++    if( webLeaveOutPicture() ) // only when the game runs late, never two in a row
++    {
++        TriggerDPInterrupt();
++        TriggerSPInterrupt();
++        return;
++    }
++#else
+     if( options.bSkipFrame )
+     {
+         skipframe++;
+@@ -823,6 +838,7 @@ void DLParser_Process(OSTask * pTask)
+             return;
+         }
+     }
++#endif
+ 
+     if( currentRomOptions.N64RenderToTextureEmuType != TXT_BUF_NONE && defaultRomOptions.bSaveVRAM )
+     {
+@@ -922,6 +938,9 @@ void DLParser_Process(OSTask * pTask)
+     }
+ 
+     CRender::g_pRender->EndRendering();
++#if EMSCRIPTEN
++    RiceGL::EndList();
++#endif
+ 
+     if( gRSP.ucode >= 17)
+         TriggerDPInterrupt();
+diff --git a/src/RiceGLState.cpp b/src/RiceGLState.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f546294ceb98d
+--- /dev/null
++++ b/src/RiceGLState.cpp
+@@ -0,0 +1,707 @@
++/* RiceGLState.cpp - what the plugin's OpenGL calls become in the web build.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * Every WebGL call is a message to another process, and on a phone these cost
++ * more than the emulation. The plugin sets the same state over and over (about
++ * 80 % of its calls change nothing), draws a few triangles at a time and hands
++ * over their vertices one attribute and one draw at a time, which makes the GPU
++ * stop and start hundreds of times per picture.
++ *
++ * This layer keeps the picture exactly the same with far less work:
++ *
++ * - Setting state only notes down what is wanted. When something is drawn, what
++ *   differs from the last draw goes into a list of commands; if nothing differs,
++ *   the triangles are simply added to the last draw.
++ * - All vertices have one layout and are collected in one array.
++ * - At the end of the picture the vertices are uploaded in one go and the
++ *   commands are carried out.
++ */
++#if EMSCRIPTEN
++
++#define RICE_GL_STATE_IMPLEMENTATION
++#include "osal_opengl.h"
++#include "RiceGLState.h"
++
++#include <stdint.h>
++#include <string.h>
++
++#include <vector>
++
++namespace
++{
++
++/* ------------------------------------------------------------- Commands -- */
++
++enum Op
++{
++    ENABLE, DISABLE, SCISSOR, VIEWPORT, DEPTH_MASK, DEPTH_FUNC, DEPTH_RANGE, BLEND_FUNC, CULL_FACE, FRONT_FACE,
++    POLYGON_OFFSET, USE_PROGRAM, UNIFORM, BIND_TEXTURE, TEX_PARAMETER, COLOR_FORMAT, CLEAR_COLOR, CLEAR_DEPTH, CLEAR, DRAW
++};
++
++struct Command
++{
++    Op op;
++    GLuint a, b;
++    union { GLint i[4]; GLfloat f[4]; };
++};
++
++std::vector<Command> commands;
++uint32_t listNumber = 1;
++
++bool pictureOpen;            /* part of a picture has been drawn already */
++uint32_t lists;              /* display lists since the game last changed pictures */
++uint32_t listsPerPicture = 1;
++uint32_t pictures, glCalls;  /* for the statistics */
++
++Command &Add(Op op, GLuint a = 0, GLuint b = 0)
++{
++    commands.push_back(Command());
++    Command &command = commands.back();
++    command.op = op;
++    command.a = a;
++    command.b = b;
++    return command;
++}
++
++/* ---------------------------------------------------------------- State -- */
++
++/* The plugin selects up to 8 texture units but its shaders only read the first two. */
++enum { ALL_UNITS = 8, UNITS = 2, UPLOAD_UNIT = UNITS, ATTRIBUTES = 5 };
++
++/* Compared as a whole, so it must not contain padding. */
++struct State
++{
++    uint8_t blend, cull, depthTest, scissorTest, polygonOffset, depthMask, normalizedColors, unused;
++    GLenum depthFunc, blendSource, blendDestination, cullFace, frontFace;
++    GLfloat offset[2];
++    GLint scissor[4], viewport[4];
++    GLuint program;
++    GLuint texture[UNITS];
++};
++
++/* What the plugin asked for, and what is in force after the last command. */
++State wanted, listed;
++
++/* The same for the state that belongs to an object; `dirty`: they may differ. */
++struct Texture
++{
++    bool dirty;
++    uint32_t list;             /* the last list of commands that uses it */
++    GLint wanted[4], listed[4]; /* wrap s, wrap t, min filter, mag filter */
++};
++
++struct Uniform
++{
++    uint8_t kind; /* number of floats; 5: one integer; 0: never set */
++    bool known;
++    uint32_t wanted[4], listed[4];
++};
++
++struct Program
++{
++    bool dirty;
++    uint32_t units; /* the texture units it reads, one bit each */
++    std::vector<Uniform> uniforms; /* by location */
++};
++
++std::vector<Texture> textures; /* by name */
++std::vector<Program> programs; /* by name */
++
++GLuint bound[ALL_UNITS]; /* the textures the plugin has bound */
++GLuint wantedUnit; /* of glActiveTexture */
++GLuint activeUnit; /* the real one, right now */
++
++GLfloat clearColor[4], listedClearColor[4], clearDepth, listedClearDepth;
++
++struct Attribute
++{
++    bool enabled;
++    GLenum type;
++    GLsizei stride;
++    const uint8_t *data;
++} attributes[ATTRIBUTES];
++
++/* ------------------------------------------------------------- Vertices -- */
++
++struct Vertex
++{
++    GLfloat position[4];
++    GLfloat fog;
++    GLfloat texCoord0[2];
++    GLfloat texCoord1[2];
++    uint8_t color[4];
++};
++
++/* The GPU may still be busy with the last pictures, so their buffers must be left alone. */
++enum { MAX_VERTICES = 16 * 1024, BUFFERS = 6 };
++
++Vertex vertices[MAX_VERTICES];
++int vertexCount;
++
++GLuint buffers[BUFFERS];
++int currentBuffer;
++GLboolean normalizedColors = GL_TRUE; /* as the attribute is set up right now */
++
++void SetColorPointer()
++{
++    glVertexAttribPointer(VS_COLOR, 4, GL_UNSIGNED_BYTE, normalizedColors, sizeof(Vertex), (const GLvoid *) offsetof(Vertex, color));
++}
++
++void UploadVertices()
++{
++    const GLsizei stride = sizeof(Vertex);
++    currentBuffer = (currentBuffer + 1) % BUFFERS;
++    if (buffers[currentBuffer] == 0)
++    {
++        glGenBuffers(1, &buffers[currentBuffer]);
++        glBindBuffer(GL_ARRAY_BUFFER, buffers[currentBuffer]);
++        glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), NULL, GL_DYNAMIC_DRAW);
++        for (int i = 0; i < ATTRIBUTES; ++i) { glEnableVertexAttribArray(i); }
++    }
++    else
++    {
++        glBindBuffer(GL_ARRAY_BUFFER, buffers[currentBuffer]);
++    }
++    glBufferSubData(GL_ARRAY_BUFFER, 0, vertexCount * stride, vertices);
++    glVertexAttribPointer(VS_POSITION, 4, GL_FLOAT, GL_FALSE, stride, (const GLvoid *) offsetof(Vertex, position));
++    glVertexAttribPointer(VS_FOG, 1, GL_FLOAT, GL_FALSE, stride, (const GLvoid *) offsetof(Vertex, fog));
++    glVertexAttribPointer(VS_TEXCOORD0, 2, GL_FLOAT, GL_FALSE, stride, (const GLvoid *) offsetof(Vertex, texCoord0));
++    glVertexAttribPointer(VS_TEXCOORD1, 2, GL_FLOAT, GL_FALSE, stride, (const GLvoid *) offsetof(Vertex, texCoord1));
++    SetColorPointer();
++}
++
++/* -------------------------------------------------------- Carrying it out -- */
++
++void SetUnit(GLuint unit)
++{
++    if (activeUnit == unit) { return; }
++    glActiveTexture(GL_TEXTURE0 + unit);
++    activeUnit = unit;
++}
++
++void SendUniform(GLuint kind, GLint location, const Command &c)
++{
++    switch (kind)
++    {
++    case 1: glUniform1f(location, c.f[0]); break;
++    case 2: glUniform2f(location, c.f[0], c.f[1]); break;
++    case 3: glUniform3f(location, c.f[0], c.f[1], c.f[2]); break;
++    case 4: glUniform4f(location, c.f[0], c.f[1], c.f[2], c.f[3]); break;
++    case 5: glUniform1i(location, c.i[0]); break;
++    }
++}
++
++void Flush()
++{
++    if (commands.empty()) { return; }
++    pictureOpen = true;
++    glCalls += commands.size();
++    if (vertexCount > 0) { UploadVertices(); }
++    for (size_t n = 0; n < commands.size(); ++n)
++    {
++        const Command &c = commands[n];
++        switch (c.op)
++        {
++        case ENABLE: glEnable(c.a); break;
++        case DISABLE: glDisable(c.a); break;
++        case SCISSOR: glScissor(c.i[0], c.i[1], c.i[2], c.i[3]); break;
++        case VIEWPORT: glViewport(c.i[0], c.i[1], c.i[2], c.i[3]); break;
++        case DEPTH_MASK: glDepthMask(c.a); break;
++        case DEPTH_FUNC: glDepthFunc(c.a); break;
++        case DEPTH_RANGE: glDepthRangef(c.f[0], c.f[1]); break;
++        case BLEND_FUNC: glBlendFunc(c.a, c.b); break;
++        case CULL_FACE: glCullFace(c.a); break;
++        case FRONT_FACE: glFrontFace(c.a); break;
++        case POLYGON_OFFSET: glPolygonOffset(c.f[0], c.f[1]); break;
++        case USE_PROGRAM: glUseProgram(c.a); break;
++        case UNIFORM: SendUniform(c.a, c.b, c); break;
++        case BIND_TEXTURE: SetUnit(c.a); glBindTexture(GL_TEXTURE_2D, c.b); break;
++        case TEX_PARAMETER: SetUnit(c.a); glTexParameteri(GL_TEXTURE_2D, c.b, c.i[0]); break;
++        case COLOR_FORMAT: normalizedColors = c.a; SetColorPointer(); break;
++        case CLEAR_COLOR: glClearColor(c.f[0], c.f[1], c.f[2], c.f[3]); break;
++        case CLEAR_DEPTH: glClearDepthf(c.f[0]); break;
++        case CLEAR: glClear(c.a); break;
++        case DRAW: glDrawArrays(GL_TRIANGLES, c.a, c.b); break;
++        }
++    }
++    commands.clear();
++    vertexCount = 0;
++    ++listNumber;
++}
++
++/* --------------------------------------------------- Listing the changes -- */
++
++const GLenum k_textureParameters[4] = { GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER };
++
++int ParameterIndex(GLenum name)
++{
++    for (int i = 0; i < 4; ++i) { if (k_textureParameters[i] == name) { return i; } }
++    return -1;
++}
++
++void ListCap(GLenum cap, uint8_t want, uint8_t &have)
++{
++    if (want == have) { return; }
++    Add(want ? ENABLE : DISABLE, cap);
++    have = want;
++}
++
++void ListBox(Op op, const GLint *want, GLint *have)
++{
++    if (memcmp(want, have, 4 * sizeof(GLint)) == 0) { return; }
++    memcpy(Add(op).i, want, 4 * sizeof(GLint));
++    memcpy(have, want, 4 * sizeof(GLint));
++}
++
++void ListValue(Op op, GLuint want, GLuint &have)
++{
++    if (want == have) { return; }
++    Add(op, want);
++    have = want;
++}
++
++/* What clearing depends on as well. */
++void ListClearState()
++{
++    ListCap(GL_SCISSOR_TEST, wanted.scissorTest, listed.scissorTest);
++    ListBox(SCISSOR, wanted.scissor, listed.scissor);
++    if (wanted.depthMask != listed.depthMask) { Add(DEPTH_MASK, listed.depthMask = wanted.depthMask); }
++}
++
++void ListState()
++{
++    ListClearState();
++    ListCap(GL_BLEND, wanted.blend, listed.blend);
++    ListCap(GL_CULL_FACE, wanted.cull, listed.cull);
++    ListCap(GL_DEPTH_TEST, wanted.depthTest, listed.depthTest);
++    ListCap(GL_POLYGON_OFFSET_FILL, wanted.polygonOffset, listed.polygonOffset);
++    ListValue(DEPTH_FUNC, wanted.depthFunc, listed.depthFunc);
++    if (wanted.blendSource != listed.blendSource || wanted.blendDestination != listed.blendDestination)
++    {
++        Add(BLEND_FUNC, listed.blendSource = wanted.blendSource, listed.blendDestination = wanted.blendDestination);
++    }
++    ListValue(CULL_FACE, wanted.cullFace, listed.cullFace);
++    ListValue(FRONT_FACE, wanted.frontFace, listed.frontFace);
++    if (memcmp(wanted.offset, listed.offset, sizeof(listed.offset)) != 0)
++    {
++        memcpy(Add(POLYGON_OFFSET).f, wanted.offset, sizeof(wanted.offset));
++        memcpy(listed.offset, wanted.offset, sizeof(listed.offset));
++    }
++    ListBox(VIEWPORT, wanted.viewport, listed.viewport);
++    if (wanted.normalizedColors != listed.normalizedColors) { Add(COLOR_FORMAT, listed.normalizedColors = wanted.normalizedColors); }
++    ListValue(USE_PROGRAM, wanted.program, listed.program);
++    for (GLuint unit = 0; unit < UNITS; ++unit)
++    {
++        if (wanted.texture[unit] != listed.texture[unit]) { Add(BIND_TEXTURE, unit, listed.texture[unit] = wanted.texture[unit]); }
++    }
++}
++
++/* What the wanted program reads; for the rest any binding will do. */
++bool UsesUnit(GLuint unit) { return programs[wanted.program].units & (1 << unit); }
++
++bool ObjectsDirty()
++{
++    if (programs[wanted.program].dirty) { return true; }
++    for (GLuint unit = 0; unit < UNITS; ++unit) { if (UsesUnit(unit) && textures[wanted.texture[unit]].dirty) { return true; } }
++    return false;
++}
++
++/* After ListState, because these apply to the program in use and the bound textures. */
++void ListObjects()
++{
++    if (programs[wanted.program].dirty)
++    {
++        std::vector<Uniform> &uniforms = programs[wanted.program].uniforms;
++        for (size_t location = 0; location < uniforms.size(); ++location)
++        {
++            Uniform &u = uniforms[location];
++            if (u.kind == 0 || (u.known && memcmp(u.wanted, u.listed, sizeof(u.listed)) == 0)) { continue; }
++            memcpy(Add(UNIFORM, u.kind, location).i, u.wanted, sizeof(u.wanted));
++            memcpy(u.listed, u.wanted, sizeof(u.listed));
++            u.known = true;
++        }
++        programs[wanted.program].dirty = false;
++    }
++    for (GLuint unit = 0; unit < UNITS; ++unit)
++    {
++        Texture &texture = textures[wanted.texture[unit]];
++        if (!UsesUnit(unit) || !texture.dirty) { continue; }
++        for (int i = 0; i < 4; ++i)
++        {
++            if (texture.wanted[i] == texture.listed[i]) { continue; }
++            Add(TEX_PARAMETER, unit, k_textureParameters[i]).i[0] = texture.listed[i] = texture.wanted[i];
++        }
++        texture.dirty = false;
++    }
++}
++
++/* Room for `count` more vertices, to be drawn in the wanted state. */
++Vertex *Reserve(int count)
++{
++    if (vertexCount + count > MAX_VERTICES) { Flush(); }
++    for (GLuint unit = 0; unit < UNITS; ++unit) { wanted.texture[unit] = UsesUnit(unit) ? bound[unit] : listed.texture[unit]; }
++    if (memcmp(&wanted, &listed, sizeof(listed)) != 0 || ObjectsDirty())
++    {
++        ListState();
++        ListObjects();
++    }
++    if (commands.empty() || commands.back().op != DRAW)
++    {
++        Add(DRAW, vertexCount);
++        for (GLuint unit = 0; unit < UNITS; ++unit) { if (UsesUnit(unit)) { textures[bound[unit]].list = listNumber; } }
++    }
++    commands.back().b += count;
++    vertexCount += count;
++    return vertices + vertexCount - count;
++}
++
++/* The bound texture is about to change; what is already listed must be drawn with the old one. */
++void PrepareUpload()
++{
++    const GLuint name = bound[wantedUnit];
++    if (textures[name].list == listNumber) { Flush(); }
++    SetUnit(UPLOAD_UNIT);
++    glBindTexture(GL_TEXTURE_2D, name);
++}
++
++/* -------------------------------------------------------------- Drawing -- */
++
++void CopyVertex(Vertex &to, uint32_t index)
++{
++    static const GLfloat none[4] = { 0.0f, 0.0f, 0.0f, 1.0f }; /* what a disabled attribute reads as */
++#define SOURCE(attribute) (attributes[attribute].enabled ? attributes[attribute].data + index * attributes[attribute].stride : (const uint8_t *) none)
++    memcpy(to.position, SOURCE(VS_POSITION), sizeof(to.position));
++    memcpy(&to.fog, SOURCE(VS_FOG), sizeof(to.fog));
++    memcpy(to.texCoord0, SOURCE(VS_TEXCOORD0), sizeof(to.texCoord0));
++    memcpy(to.texCoord1, SOURCE(VS_TEXCOORD1), sizeof(to.texCoord1));
++    const Attribute &color = attributes[VS_COLOR];
++    if (!color.enabled)
++    {
++        to.color[0] = to.color[1] = to.color[2] = 0;
++        to.color[3] = wanted.normalizedColors ? 255 : 1;
++    }
++    else if (color.type == GL_FLOAT)
++    {
++        GLfloat rgba[4];
++        memcpy(rgba, SOURCE(VS_COLOR), sizeof(rgba));
++        for (int i = 0; i < 4; ++i) { to.color[i] = (uint8_t) (rgba[i] * 255.0f + 0.5f); }
++    }
++    else
++    {
++        memcpy(to.color, SOURCE(VS_COLOR), sizeof(to.color));
++    }
++#undef SOURCE
++}
++
++/* `indices` NULL: count up from `first`. */
++void Draw(GLenum mode, uint32_t first, int count, const uint16_t *indices)
++{
++#define INDEX(i) (indices ? indices[i] : first + (i))
++    if (mode == GL_TRIANGLES)
++    {
++        count -= count % 3;
++        for (int done = 0; done < count; )
++        {
++            const int now = count - done < MAX_VERTICES / 3 * 3 ? count - done : MAX_VERTICES / 3 * 3;
++            Vertex *to = Reserve(now);
++            for (int i = 0; i < now; ++i) { CopyVertex(to[i], INDEX(done + i)); }
++            done += now;
++        }
++    }
++    else if (mode == GL_TRIANGLE_FAN && count >= 3)
++    {
++        Vertex *to = Reserve((count - 2) * 3);
++        for (int i = 2; i < count; ++i)
++        {
++            CopyVertex(*to++, INDEX(0));
++            CopyVertex(*to++, INDEX(i - 1));
++            CopyVertex(*to++, INDEX(i));
++        }
++    }
++#undef INDEX
++}
++
++uint8_t *CapState(GLenum cap)
++{
++    switch (cap)
++    {
++    case GL_BLEND: return &wanted.blend;
++    case GL_CULL_FACE: return &wanted.cull;
++    case GL_DEPTH_TEST: return &wanted.depthTest;
++    case GL_SCISSOR_TEST: return &wanted.scissorTest;
++    case GL_POLYGON_OFFSET_FILL: return &wanted.polygonOffset;
++    default: return NULL;
++    }
++}
++
++void SetUniform(GLint location, uint8_t kind, const void *value, size_t size)
++{
++    if (location < 0 || wanted.program == 0) { return; }
++    Program &program = programs[wanted.program];
++    if ((size_t) location >= program.uniforms.size()) { program.uniforms.resize(location + 1); }
++    Uniform &u = program.uniforms[location];
++    if (u.kind == kind && memcmp(u.wanted, value, size) == 0) { return; }
++    if (u.kind != kind) { u.known = false; }
++    u.kind = kind;
++    memcpy(u.wanted, value, size);
++    program.dirty = true;
++    if (kind == 5) { program.units |= 1u << u.wanted[0]; } /* the only integers are texture units */
++}
++
++/* As glGenTextures makes them. */
++const Texture k_freshTexture = { false, 0, { GL_REPEAT, GL_REPEAT, GL_NEAREST_MIPMAP_LINEAR, GL_LINEAR }, { GL_REPEAT, GL_REPEAT, GL_NEAREST_MIPMAP_LINEAR, GL_LINEAR } };
++
++Texture &TextureOf(GLuint name)
++{
++    if (name >= textures.size()) { textures.resize(name + 1, k_freshTexture); }
++    return textures[name];
++}
++
++} // namespace
++
++/* ------------------------------------------------------------ Interface -- */
++
++void RiceGL::Reset()
++{
++    /* What a new context starts with. */
++    memset(&wanted, 0, sizeof(wanted));
++    wanted.depthMask = GL_TRUE;
++    wanted.normalizedColors = GL_TRUE;
++    wanted.depthFunc = GL_LESS;
++    wanted.blendSource = GL_ONE;
++    wanted.cullFace = GL_BACK;
++    wanted.frontFace = GL_CCW;
++    glGetIntegerv(GL_VIEWPORT, wanted.viewport);
++    glGetIntegerv(GL_SCISSOR_BOX, wanted.scissor);
++    clearColor[0] = clearColor[1] = clearColor[2] = clearColor[3] = 0.0f;
++    clearDepth = 1.0f;
++    /* Not relied upon: the first use passes everything on. */
++    memset(&listed, 0xFF, sizeof(listed));
++    memset(listedClearColor, 0xFF, sizeof(listedClearColor));
++    listedClearDepth = -1.0f;
++    listed.texture[0] = listed.texture[1] = 0;
++    memset(bound, 0, sizeof(bound));
++    wantedUnit = activeUnit = 0;
++    glActiveTexture(GL_TEXTURE0);
++    textures.clear();
++    TextureOf(0);
++    programs.assign(1, Program());
++    memset(attributes, 0, sizeof(attributes));
++    memset(buffers, 0, sizeof(buffers));
++    commands.clear();
++    vertexCount = 0;
++}
++
++static void Show()
++{
++    if (commands.empty() && !pictureOpen) { return; }
++    Flush();
++    glFlush();
++    pictureOpen = false;
++}
++
++/* The game has finished a display list. That is the whole picture, unless the
++ * last one took more of them; show it now and not only when the game changes to
++ * it, which is one VI later. */
++void RiceGL::EndList()
++{
++    if (++lists >= listsPerPicture) { Show(); }
++}
++
++/* The game changes to the next picture. */
++void RiceGL::EndFrame()
++{
++    Show();
++    if (lists > 0) {
++        listsPerPicture = lists;
++        lists = 0;
++        ++pictures;
++    }
++}
++
++extern "C" int rice_web_picture_open(void) { return pictureOpen; }
++
++extern "C" void rice_web_take_counts(uint32_t *pictureCount, uint32_t *callCount)
++{
++    *pictureCount = pictures;
++    *callCount = glCalls;
++    pictures = glCalls = 0;
++}
++
++void RiceGL::ActiveTexture(GLenum unit) { if (unit - GL_TEXTURE0 < ALL_UNITS) { wantedUnit = unit - GL_TEXTURE0; } }
++
++void RiceGL::BindTexture(GLenum, GLuint texture)
++{
++    TextureOf(texture);
++    bound[wantedUnit] = texture;
++}
++
++void RiceGL::BlendFunc(GLenum source, GLenum destination)
++{
++    wanted.blendSource = source;
++    wanted.blendDestination = destination;
++}
++
++void RiceGL::Clear(GLbitfield mask)
++{
++    ListClearState();
++    if ((mask & GL_COLOR_BUFFER_BIT) && memcmp(clearColor, listedClearColor, sizeof(clearColor)) != 0)
++    {
++        memcpy(Add(CLEAR_COLOR).f, clearColor, sizeof(clearColor));
++        memcpy(listedClearColor, clearColor, sizeof(clearColor));
++    }
++    if ((mask & GL_DEPTH_BUFFER_BIT) && clearDepth != listedClearDepth) { Add(CLEAR_DEPTH).f[0] = listedClearDepth = clearDepth; }
++    Add(CLEAR, mask);
++}
++
++void RiceGL::ClearColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a)
++{
++    clearColor[0] = r; clearColor[1] = g; clearColor[2] = b; clearColor[3] = a;
++}
++
++void RiceGL::ClearDepth(GLfloat depth) { clearDepth = depth; }
++void RiceGL::CullFace(GLenum mode) { wanted.cullFace = mode; }
++
++void RiceGL::DeleteProgram(GLuint program)
++{
++    Flush();
++    glDeleteProgram(program);
++    if (program < programs.size()) { programs[program] = Program(); }
++}
++
++void RiceGL::DeleteTextures(GLsizei count, const GLuint *names)
++{
++    for (GLsizei i = 0; i < count; ++i)
++    {
++        const GLuint name = names[i];
++        if (name == 0 || name >= textures.size()) { continue; }
++        if (textures[name].list == listNumber) { Flush(); }
++        /* Deleting unbinds, and the name can be used for a new texture. */
++        for (int unit = 0; unit < ALL_UNITS; ++unit) { if (bound[unit] == name) { bound[unit] = 0; } }
++        for (int unit = 0; unit < UNITS; ++unit) { if (listed.texture[unit] == name) { listed.texture[unit] = 0; } }
++        textures[name] = k_freshTexture;
++    }
++    glDeleteTextures(count, names);
++}
++
++void RiceGL::DepthFunc(GLenum func) { wanted.depthFunc = func; }
++void RiceGL::DepthMask(GLboolean on) { wanted.depthMask = on ? GL_TRUE : GL_FALSE; }
++
++void RiceGL::DepthRange(GLfloat zNear, GLfloat zFar)
++{
++    Command &c = Add(DEPTH_RANGE);
++    c.f[0] = zNear;
++    c.f[1] = zFar;
++}
++
++void RiceGL::Enable(GLenum cap)
++{
++    uint8_t *state = CapState(cap);
++    if (state) { *state = 1; } else { Add(ENABLE, cap); }
++}
++
++void RiceGL::Disable(GLenum cap)
++{
++    uint8_t *state = CapState(cap);
++    if (state) { *state = 0; } else { Add(DISABLE, cap); }
++}
++
++GLboolean RiceGL::IsEnabled(GLenum cap)
++{
++    const uint8_t *state = CapState(cap);
++    return state ? *state : glIsEnabled(cap);
++}
++
++void RiceGL::EnableVertexAttribArray(GLuint index) { if (index < ATTRIBUTES) { attributes[index].enabled = true; } }
++void RiceGL::DisableVertexAttribArray(GLuint index) { if (index < ATTRIBUTES) { attributes[index].enabled = false; } }
++
++/* The sizes and types are always the ones of Vertex, except that colours can
++ * also be floats. */
++void RiceGL::VertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const GLvoid *data)
++{
++    if (index >= ATTRIBUTES) { return; }
++    attributes[index].type = type;
++    attributes[index].stride = stride ? stride : size * (type == GL_FLOAT ? 4 : 1);
++    attributes[index].data = (const uint8_t *) data;
++    if (index == VS_COLOR) { wanted.normalizedColors = type == GL_FLOAT || normalized ? GL_TRUE : GL_FALSE; }
++}
++
++void RiceGL::DrawArrays(GLenum mode, GLint first, GLsizei count) { Draw(mode, first, count, NULL); }
++void RiceGL::DrawElements(GLenum mode, GLsizei count, GLenum, const GLvoid *indices) { Draw(mode, 0, count, (const uint16_t *) indices); }
++
++void RiceGL::FrontFace(GLenum mode) { wanted.frontFace = mode; }
++void RiceGL::GenerateMipmap(GLenum target) { PrepareUpload(); glGenerateMipmap(target); }
++
++void RiceGL::GetIntegerv(GLenum name, GLint *value)
++{
++    if (name == GL_CURRENT_PROGRAM) { *value = wanted.program; } else { glGetIntegerv(name, value); }
++}
++
++void RiceGL::GetTexParameteriv(GLenum target, GLenum name, GLint *value)
++{
++    const int i = ParameterIndex(name);
++    if (i >= 0) { *value = textures[bound[wantedUnit]].wanted[i]; } else { glGetTexParameteriv(target, name, value); }
++}
++
++void RiceGL::PolygonOffset(GLfloat factor, GLfloat units) { wanted.offset[0] = factor; wanted.offset[1] = units; }
++
++void RiceGL::ReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels)
++{
++    Flush();
++    glReadPixels(x, y, width, height, format, type, pixels);
++}
++
++void RiceGL::Scissor(GLint x, GLint y, GLsizei width, GLsizei height)
++{
++    wanted.scissor[0] = x; wanted.scissor[1] = y; wanted.scissor[2] = width; wanted.scissor[3] = height;
++}
++
++void RiceGL::TexImage2D(GLenum target, GLint level, GLint internal, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
++{
++    PrepareUpload();
++    glTexImage2D(target, level, internal, width, height, border, format, type, pixels);
++}
++
++void RiceGL::TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels)
++{
++    PrepareUpload();
++    glTexSubImage2D(target, level, x, y, width, height, format, type, pixels);
++}
++
++void RiceGL::TexParameteri(GLenum target, GLenum name, GLint value)
++{
++    const int i = ParameterIndex(name);
++    if (bound[wantedUnit] == 0) { return; }
++    if (i < 0)
++    {
++        PrepareUpload();
++        glTexParameteri(target, name, value);
++        return;
++    }
++    Texture &texture = textures[bound[wantedUnit]];
++    texture.wanted[i] = value;
++    if (value != texture.listed[i]) { texture.dirty = true; }
++}
++
++void RiceGL::Uniform1f(GLint location, GLfloat x) { SetUniform(location, 1, &x, sizeof(x)); }
++void RiceGL::Uniform1i(GLint location, GLint x) { SetUniform(location, 5, &x, sizeof(x)); }
++void RiceGL::Uniform2f(GLint location, GLfloat x, GLfloat y) { const GLfloat v[] = { x, y }; SetUniform(location, 2, v, sizeof(v)); }
++void RiceGL::Uniform3f(GLint location, GLfloat x, GLfloat y, GLfloat z) { const GLfloat v[] = { x, y, z }; SetUniform(location, 3, v, sizeof(v)); }
++void RiceGL::Uniform4f(GLint location, GLfloat x, GLfloat y, GLfloat z, GLfloat w) { const GLfloat v[] = { x, y, z, w }; SetUniform(location, 4, v, sizeof(v)); }
++
++void RiceGL::UseProgram(GLuint program)
++{
++    if (program >= programs.size()) { programs.resize(program + 1); }
++    wanted.program = program;
++}
++
++void RiceGL::Viewport(GLint x, GLint y, GLsizei width, GLsizei height)
++{
++    wanted.viewport[0] = x; wanted.viewport[1] = y; wanted.viewport[2] = width; wanted.viewport[3] = height;
++}
++
++#endif
+\ No newline at end of file
+diff --git a/src/RiceGLState.h b/src/RiceGLState.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..74f67b7e00a18a5cc8d88f4a77c4823340ecaa8b
+--- /dev/null
++++ b/src/RiceGLState.h
+@@ -0,0 +1,100 @@
++/* RiceGLState.h - what the plugin's OpenGL calls become in the web build.
++ * See RiceGLState.cpp. Included at the end of osal_opengl.h.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++#pragma once
++
++#include <SDL_opengles2.h>
++
++namespace RiceGL
++{
++    /* A new context: nothing is known about its state. */
++    void Reset();
++    /* The game has finished a display list. */
++    void EndList();
++    /* The game changes to the next picture. */
++    void EndFrame();
++
++    void ActiveTexture(GLenum unit);
++    void AttachShader(GLuint program, GLuint shader);
++    void BindTexture(GLenum target, GLuint texture);
++    void BlendFunc(GLenum source, GLenum destination);
++    void Clear(GLbitfield mask);
++    void ClearColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a);
++    void ClearDepth(GLfloat depth);
++    void CullFace(GLenum mode);
++    void DeleteProgram(GLuint program);
++    void DeleteTextures(GLsizei count, const GLuint *names);
++    void DepthFunc(GLenum func);
++    void DepthMask(GLboolean on);
++    void DepthRange(GLfloat zNear, GLfloat zFar);
++    void Disable(GLenum cap);
++    void DisableVertexAttribArray(GLuint index);
++    void DrawArrays(GLenum mode, GLint first, GLsizei count);
++    void DrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices);
++    void Enable(GLenum cap);
++    void EnableVertexAttribArray(GLuint index);
++    void FrontFace(GLenum mode);
++    void GenerateMipmap(GLenum target);
++    void GetIntegerv(GLenum name, GLint *value);
++    void GetTexParameteriv(GLenum target, GLenum name, GLint *value);
++    GLboolean IsEnabled(GLenum cap);
++    void PolygonOffset(GLfloat factor, GLfloat units);
++    void ReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels);
++    void Scissor(GLint x, GLint y, GLsizei width, GLsizei height);
++    void TexImage2D(GLenum target, GLint level, GLint internal, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *pixels);
++    void TexParameteri(GLenum target, GLenum name, GLint value);
++    void TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels);
++    void Uniform1f(GLint location, GLfloat x);
++    void Uniform1i(GLint location, GLint x);
++    void Uniform2f(GLint location, GLfloat x, GLfloat y);
++    void Uniform3f(GLint location, GLfloat x, GLfloat y, GLfloat z);
++    void Uniform4f(GLint location, GLfloat x, GLfloat y, GLfloat z, GLfloat w);
++    void UseProgram(GLuint program);
++    void VertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const GLvoid *data);
++    void Viewport(GLint x, GLint y, GLsizei width, GLsizei height);
++}
++
++#ifndef RICE_GL_STATE_IMPLEMENTATION
++#define glActiveTexture             RiceGL::ActiveTexture
++#define glBindTexture               RiceGL::BindTexture
++#define glBlendFunc                 RiceGL::BlendFunc
++#define glClear                     RiceGL::Clear
++#define glClearColor                RiceGL::ClearColor
++#define glClearDepthf               RiceGL::ClearDepth
++#define glCullFace                  RiceGL::CullFace
++#define glDeleteProgram             RiceGL::DeleteProgram
++#define glDeleteTextures            RiceGL::DeleteTextures
++#define glDepthFunc                 RiceGL::DepthFunc
++#define glDepthMask                 RiceGL::DepthMask
++#define glDepthRangef               RiceGL::DepthRange
++#define glDisable                   RiceGL::Disable
++#define glDisableVertexAttribArray  RiceGL::DisableVertexAttribArray
++#define glDrawArrays                RiceGL::DrawArrays
++#define glDrawElements              RiceGL::DrawElements
++#define glEnable                    RiceGL::Enable
++#define glEnableVertexAttribArray   RiceGL::EnableVertexAttribArray
++#define glFrontFace                 RiceGL::FrontFace
++#define glGenerateMipmap            RiceGL::GenerateMipmap
++#define glGetIntegerv               RiceGL::GetIntegerv
++#define glGetTexParameteriv         RiceGL::GetTexParameteriv
++#define glIsEnabled                 RiceGL::IsEnabled
++#define glPolygonOffset             RiceGL::PolygonOffset
++#define glReadPixels                RiceGL::ReadPixels
++#define glScissor                   RiceGL::Scissor
++#define glTexImage2D                RiceGL::TexImage2D
++#define glTexParameteri             RiceGL::TexParameteri
++#define glTexSubImage2D             RiceGL::TexSubImage2D
++#define glUniform1f                 RiceGL::Uniform1f
++#define glUniform1i                 RiceGL::Uniform1i
++#define glUniform2f                 RiceGL::Uniform2f
++#define glUniform3f                 RiceGL::Uniform3f
++#define glUniform4f                 RiceGL::Uniform4f
++#define glUseProgram                RiceGL::UseProgram
++#define glVertexAttribPointer       RiceGL::VertexAttribPointer
++#define glViewport                  RiceGL::Viewport
++#endif
+diff --git a/src/TextureManager.cpp b/src/TextureManager.cpp
+index 3b55ff959a58c51b2b8c998a40a3d45eb5dd8cca..48e98f46435d5e747f8bcd5338088de7806e48b9 100644
+--- a/src/TextureManager.cpp
++++ b/src/TextureManager.cpp
+@@ -971,7 +971,9 @@ void CTextureManager::ExpandTexture(TxtrCacheEntry * pEntry, uint32 sizeToLoad,
+     if( sizeToLoad < sizeToCreate && sizeToCreate == maskWidth && maskWidth == sizeCreated )
+     {
+         // widthToLoad < widthToCreate = maskWidth
+-        Wrap(di.lpSurface, sizeToLoad, mask, sizeCreated, arrayWidth, otherSize, flag, size );
++        // There is nothing to wrap around to: repeat the last texel instead of
++        // showing what happened to be in memory.
++        Clamp(di.lpSurface, sizeToLoad, sizeCreated, arrayWidth, otherSize, flag, size );
+ 
+         pEntry->pTexture->EndUpdate(&di);
+         return;
+diff --git a/src/osal_opengl.h b/src/osal_opengl.h
+index 1f8ead67fd320aace53b6611ce0f6736b9872c27..51ad68291927bf607ddbdc19732838eb9b1f11b2 100644
+--- a/src/osal_opengl.h
++++ b/src/osal_opengl.h
+@@ -63,6 +63,10 @@
+ #define glReadBuffer(x)
+ #define glTexEnvi(x,y,z)
+ 
++#if EMSCRIPTEN
++#include "RiceGLState.h"
++#endif
++
+ #else // !USE_GLES
+ 
+ #ifndef SDL_VIDEO_OPENGL

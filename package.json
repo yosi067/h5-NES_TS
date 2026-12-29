@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "wasm:build": "node tools/build-core.mjs",
-    "n64:source": "powershell -ExecutionPolicy Bypass -File tools/n64/bootstrap-mupen.ps1",
-    "n64:build": "powershell -ExecutionPolicy Bypass -File tools/n64/build-mupen.ps1",
+    "n64:source": "node tools/n64/build-mupen.mjs source",
+    "n64:patches": "node tools/n64/build-mupen.mjs patches",
+    "n64:build": "node tools/n64/build-mupen.mjs build",
+    "n64:check": "node tools/n64/check-recompiler.mjs",
     "room3d:models": "node tools/room3d/build-models.mjs --hardware artifacts/room3d-cad/hardware --room artifacts/room3d-cad/room --cat artifacts/room3d-cad/cat --toys artifacts/room3d-cad/toys --season artifacts/room3d-cad/season",
     "room3d:contact": "node tools/room3d/trace-contact.mjs",
     "dev": "vite",

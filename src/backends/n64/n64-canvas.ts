@@ -94,7 +94,8 @@ export function lockN64RenderSize(
 ): void {
   n64Canvas.width = profile.width;
   n64Canvas.height = profile.height;
-  const gl = n64Canvas.getContext('webgl2') ?? n64Canvas.getContext('webgl');
+  // 核心之後拿到的就是這裡建的 context。一定要不透明，否則半透明的地方會透出網頁的底色。
+  const gl = n64Canvas.getContext('webgl2', { alpha: false, antialias: true });
   gl?.viewport(0, 0, profile.width, profile.height);
 }
 

@@ -1,22 +1,16 @@
 /**
  * N64 的穩定模式。
  *
- * 平常用動態重新編譯（emuMode 2）執行，最快。少數遊戲會讓它編出壞掉的程式，整個核心就停在那裡不動。
- * 穩定模式（emuMode 1，快取式直譯）不走那條路：慢一些，但不會這樣停住。
- * - 已知一定會停住的遊戲，一開始就用穩定模式。
- * - 其他遊戲萬一停住，後端會用穩定模式重開一次，並記住這款遊戲，下次直接用。
+ * 平常把常跑的程式編譯成 WebAssembly 來執行（emuMode 2），最快。穩定模式（emuMode 1）全部逐條解譯：慢很多，但不靠編譯。
+ * 遊戲庫的每一款都能用快的方式玩。萬一有遊戲讓核心停住，後端會用穩定模式重開一次，並記住這款遊戲，下次直接用。
  */
 import { getSafeStorage } from '../app/storage';
 
-const REMEMBERED_KEY = 'h5emu.n64.stable-mode.v1';
-
-/** 卡帶代碼（檔頭 0x3B 起四個字）。每一款都實測過：動態重新編譯必定停住，穩定模式能玩。 */
-const KNOWN_GAMES = new Set([
-  'NM8E', // 瑪利歐網球（美版）：開頭商標就停住
-]);
+/** v1 記的是被舊編譯器弄停的遊戲，新的編譯器沒有那個問題，所以不沿用。 */
+const REMEMBERED_KEY = 'h5emu.n64.stable-mode.v2';
 
 
-/** 讀卡帶代碼；三種位元組排列（.z64／.v64／.n64）都認得，讀不出來時回傳空字串。 */
+/** 讀卡帶代碼（檔頭 0x3B 起四個字）；三種位元組排列（.z64／.v64／.n64）都認得，讀不出來時回傳空字串。 */
 export function readN64GameCode(rom: ArrayBuffer): string {
   if (rom.byteLength < 0x40) return '';
   const header = new Uint8Array(rom, 0, 0x40);
@@ -38,7 +32,7 @@ function rememberedGames(): string[] {
 
 
 export function needsStableMode(code: string): boolean {
-  return code !== '' && (KNOWN_GAMES.has(code) || rememberedGames().includes(code));
+  return code !== '' && rememberedGames().includes(code);
 }
 
 

@@ -1,5 +1,8 @@
 const N64_AUDIO_PRIME_FRAMES = 1024;
-const N64_AUDIO_HIGH_WATER_FRAMES = 6144;
+// 開始放之前（和斷了一塊以上之後）再多等這麼久：之後哪一塊晚個 10 毫秒送到，聲音也不會斷。
+const N64_AUDIO_HEAD_START_FRAMES = 512;
+// 網頁卡住一下，聲音會斷，卡住期間的聲音隨後一次送到。只留這麼多，其餘丟掉，不然之後聲音會一直比畫面慢。
+const N64_AUDIO_HIGH_WATER_FRAMES = 3072;
 const N64_AUDIO_RESUME_FADE_FRAMES = 64;
 
 class N64AudioProcessor extends AudioWorkletProcessor {
@@ -9,6 +12,8 @@ class N64AudioProcessor extends AudioWorkletProcessor {
     this.chunkOffset = 0;
     this.bufferedFrames = 0;
     this.primed = false;
+    this.waitFrames = N64_AUDIO_HEAD_START_FRAMES;
+    this.missingFrames = 0;
     this.lastLeft = 0;
     this.lastRight = 0;
     this.running = true;
@@ -46,6 +51,8 @@ class N64AudioProcessor extends AudioWorkletProcessor {
       } else if (message.type === 'samples') {
         if (!this.running || this.muted || !(message.samples instanceof Float32Array)) return;
         if (message.samples.length < 2) return;
+        if (this.missingFrames >= N64_AUDIO_PRIME_FRAMES) this.waitFrames = N64_AUDIO_HEAD_START_FRAMES;
+        this.missingFrames = 0;
         this.chunks.push(message.samples);
         this.bufferedFrames += message.samples.length / 2;
         while (this.bufferedFrames > N64_AUDIO_HIGH_WATER_FRAMES && this.chunks.length > 1) {
@@ -78,12 +85,22 @@ class N64AudioProcessor extends AudioWorkletProcessor {
     this.chunkOffset = 0;
     this.bufferedFrames = 0;
     this.primed = false;
+    this.waitFrames = N64_AUDIO_HEAD_START_FRAMES;
+    this.missingFrames = 0;
     this.lastLeft = 0;
     this.lastRight = 0;
     this.resumeFadePending = false;
     this.resumeFadeRemaining = 0;
     this.resumeFadeFromLeft = 0;
     this.resumeFadeFromRight = 0;
+  }
+
+  /** 開始放之前的等待：時間到了，或一次就送來夠多，就不用再等。 */
+  keepWaiting() {
+    if (this.bufferedFrames >= N64_AUDIO_PRIME_FRAMES + N64_AUDIO_HEAD_START_FRAMES) this.waitFrames = 0;
+    if (this.waitFrames === 0) return false;
+    this.waitFrames--;
+    return true;
   }
 
   writeSilentFrame(left, right, index) {
@@ -144,11 +161,14 @@ class N64AudioProcessor extends AudioWorkletProcessor {
 
   writeNextFrame(left, right, index) {
     if (!this.primed) {
-      if (this.bufferedFrames < N64_AUDIO_PRIME_FRAMES) {
+      if (this.bufferedFrames < N64_AUDIO_PRIME_FRAMES || this.keepWaiting()) {
         this.writeSilentFrame(left, right, index);
         return;
       }
       this.primed = true;
+    } else if (this.keepWaiting()) {
+      this.writeSilentFrame(left, right, index);
+      return;
     }
 
     while (this.chunks.length > 0) {
@@ -183,6 +203,7 @@ class N64AudioProcessor extends AudioWorkletProcessor {
     }
 
     this.resumeFadePending = true;
+    this.missingFrames++;
     this.writeSilentFrame(left, right, index);
   }
 

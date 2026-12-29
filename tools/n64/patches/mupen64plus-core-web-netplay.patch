@@ -1,0 +1,3790 @@
+diff --git a/projects/unix/Makefile b/projects/unix/Makefile
+index f5bf063df3c2c78e395c5cf19546d54d1d70b49c..01cb059b70fa9744578acef138b16707133548a0 100755
+--- a/projects/unix/Makefile
++++ b/projects/unix/Makefile
+@@ -688,8 +688,7 @@ ifneq ($(DYNAREC), )
+ 
+     ifeq ($(EMSCRIPTEN), 1)
+       SOURCE += \
+-	$(SRCDIR)/device/r4300/recomp.c \
+-        $(SRCDIR)/device/r4300/recomp_wasm.c
++        $(SRCDIR)/device/r4300/wasm_jit.c
+     else
+       SOURCE += \
+         $(SRCDIR)/device/r4300/recomp.c \
+diff --git a/src/api/vidext.c b/src/api/vidext.c
+index 74108c338dd58401990531fba29722210386a1e9..e7cde9d7d55e2f88ae9fbaa2116cbea53050f8ef 100644
+--- a/src/api/vidext.c
++++ b/src/api/vidext.c
+@@ -45,12 +45,6 @@
+ #include "vidext_sdl2_compat.h"
+ #endif
+ 
+-#if EMSCRIPTEN
+-extern uint32_t viArrived;
+-extern uint32_t netplayPaused;
+-static uint32_t l_viCounter = 0;
+-#endif
+-
+ /* local variables */
+ static m64p_video_extension_functions l_ExternalVideoFuncTable = {14, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+ static int l_VideoExtensionActive = 0;
+@@ -697,28 +691,6 @@ EXPORT m64p_error CALL VidExt_GL_GetAttribute(m64p_GLattr Attr, int *pValue)
+     return M64ERR_INPUT_INVALID;
+ }
+ 
+-#if EMSCRIPTEN
+-static int get_frame_skip_factor(int speedFactor) {
+-  if (speedFactor > 200 || (netplay_is_init() && netplay_lag())) {
+-    return 3;
+-  } else if (speedFactor > 100) {
+-    return 2;
+-  } else {
+-    return 1;
+-  }
+-}
+-
+-static int should_skip_frame() {
+-  int frameSkipFactor = get_frame_skip_factor(g_SpeedFactor);
+-
+-  if (netplayPaused || (l_viCounter % frameSkipFactor == 0)) {
+-    return 0;
+-  } else {
+-    return 1;
+-  }
+-}
+-#endif
+-
+ EXPORT m64p_error CALL VidExt_GL_SwapBuffers(void)
+ {
+     /* call video extension override if necessary */
+@@ -728,19 +700,10 @@ EXPORT m64p_error CALL VidExt_GL_SwapBuffers(void)
+     if (!SDL_WasInit(SDL_INIT_VIDEO))
+       return M64ERR_NOT_INIT;
+ 
+-#if (!EMSCRIPTEN)
++#if (!EMSCRIPTEN) /* the browser shows what was drawn when the turn ends */
+     SDL_GL_SwapBuffers();
+-#else 
+-
+-    l_viCounter++;
+-
+-    if (!should_skip_frame()) {
+-      // Used to signal to the processor that we should yield
+-      // to the event loop.
+-      viArrived++;
+-    }
+ #endif
+-    
++
+     return M64ERR_SUCCESS;
+ }
+ 
+diff --git a/src/device/r4300/cached_interp.c b/src/device/r4300/cached_interp.c
+index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..04e67d3519b0725f1349a903c022bdb652e7f567 100644
+--- a/src/device/r4300/cached_interp.c
++++ b/src/device/r4300/cached_interp.c
+@@ -38,6 +38,15 @@
+ #include "main/main.h"
+ #include "osal/preproc.h"
+ 
++#if EMSCRIPTEN
++#include "wasm_jit.h"
++#define JUMPED_TO(inst) wasm_jit_heat(inst)
++#define SINGLE_OP(inst) wasm_jit_single_op(inst)
++#else
++#define JUMPED_TO(inst) do { } while(0)
++#define SINGLE_OP(inst) ((inst)->ops)
++#endif
++
+ #ifdef DBG
+ #include "debugger/dbg_debugger.h"
+ #endif
+@@ -49,8 +58,9 @@ extern uint32_t viArrived;
+ extern uint32_t numberOfRecompiles;
+ extern uint32_t netplayPaused;
+ 
+-extern void beginStats();
+-extern void endStats(uint32_t numRecompiles);
++extern int web_turn_begin(void);
++extern void web_turn_end(uint32_t recompiles);
++extern int rice_web_picture_open(void);
+ 
+ #endif
+ 
+@@ -100,12 +110,13 @@ void cached_interp_##name(void) \
+         (*r4300_pc_struct(r4300))++; \
+         r4300->delay_slot=1; \
+         UPDATE_DEBUGGER(); \
+-        (*r4300_pc_struct(r4300))->ops();                               \
++        SINGLE_OP(*r4300_pc_struct(r4300))(); \
+         cp0_update_count(r4300); \
+         r4300->delay_slot=0; \
+         if (take_jump && !r4300->skip_jump) \
+         { \
+             (*r4300_pc_struct(r4300))=r4300->cached_interp.actual->block+((jump_target-r4300->cached_interp.actual->start)>>2); \
++            JUMPED_TO(*r4300_pc_struct(r4300)); \
+         } \
+     } \
+     else \
+@@ -134,7 +145,7 @@ void cached_interp_##name##_OUT(void) \
+         (*r4300_pc_struct(r4300))++; \
+         r4300->delay_slot=1; \
+         UPDATE_DEBUGGER(); \
+-        (*r4300_pc_struct(r4300))->ops();             \
++        SINGLE_OP(*r4300_pc_struct(r4300))(); \
+         cp0_update_count(r4300); \
+         r4300->delay_slot=0; \
+         if (take_jump && !r4300->skip_jump) \
+@@ -213,12 +224,9 @@ void cached_interp_##name##_IDLE(void) \
+ // -----------------------------------------------------------
+ void cached_interp_FIN_BLOCK(void)
+ {
+-
+     DECLARE_R4300
+-      printf("FIN_Block; pc=%d\n", (*r4300_pc_struct(r4300)));
+     if (!r4300->delay_slot)
+     {
+-      printf("FIN_Block non-delay slot\n");
+         generic_jump_to(r4300, ((*r4300_pc_struct(r4300))-1)->addr+4);
+ /*
+ #ifdef DBG
+@@ -231,7 +239,6 @@ Used by dynarec only, check should be unnecessary
+     }
+     else
+     {
+-      printf("FIN_Block delay slot\n");
+         struct precomp_block *blk = r4300->cached_interp.actual;
+         struct precomp_instr *inst = (*r4300_pc_struct(r4300));
+         generic_jump_to(r4300, ((*r4300_pc_struct(r4300))-1)->addr+4);
+@@ -244,7 +251,7 @@ Used by dynarec only, check should be unnecessary
+ */
+         if (!r4300->skip_jump)
+         {
+-            (*r4300_pc_struct(r4300))->ops();
++            SINGLE_OP(*r4300_pc_struct(r4300))();
+             r4300->cached_interp.actual = blk;
+             (*r4300_pc_struct(r4300)) = inst+1;
+         } else {
+@@ -814,14 +821,29 @@ void cached_interp_init_block(struct r4300_core* r4300, uint32_t address)
+         memset(b->block, 0, memsize);
+     }
+ 
++#if EMSCRIPTEN
++    wasm_jit_drop_page(b->start >> 12);
++#endif
++
+     /* reset block instructions (addr + ops) */
+     for (i = 0; i < length; ++i)
+     {
+         b->block[i].addr = b->start + 4*i;
+         b->block[i].ops = cached_interp_NOTCOMPILED;
+-        b->block[i].recomp_status = 0;
++#if EMSCRIPTEN
++        b->block[i].heat = 0;
++#endif
+     }
+ 
++#if EMSCRIPTEN
++    /* No compiled code may stay behind the page either. */
++    for (; i < length + (length >> 2) + 1; ++i)
++    {
++        if (b->block[i].heat == WASM_JIT_ENTRY) { b->block[i].ops = b->block[i].orig; }
++        b->block[i].heat = 0;
++    }
++#endif
++
+     /* here we're marking the block as a valid code even if it's not compiled
+      * yet as the game should have already set up the code correctly.
+      */
+@@ -892,7 +914,17 @@ void cached_interp_recompile_block(struct r4300_core* r4300, const uint32_t* iw,
+         }
+ 
+         /* decode instruction */
++#if EMSCRIPTEN
++        void (*const compiled)(void) = inst->ops;
++#endif
+         opcode = r4300_decode(inst, r4300, r4300_get_idec(iw[i]), iw[i], iw[i+1], block);
++#if EMSCRIPTEN
++        /* compiled code that starts here stays in place */
++        if (inst->heat == WASM_JIT_ENTRY) {
++            inst->orig = inst->ops;
++            inst->ops = compiled;
++        }
++#endif
+ 
+         /* decode ending conditions */
+         if (i >= length2) { finished = 2; }
+@@ -951,6 +983,7 @@ void cached_interpreter_jump_to(struct r4300_core* r4300, uint32_t address)
+     /* set new PC */
+     cinterp->actual = cinterp->blocks[address >> 12];
+     (*r4300_pc_struct(r4300)) = cinterp->actual->block + ((address - cinterp->actual->start) >> 2);
++    JUMPED_TO(*r4300_pc_struct(r4300));
+ }
+ 
+ 
+@@ -992,6 +1025,9 @@ void invalidate_cached_code_hacktarux(struct r4300_core* r4300, uint32_t address
+       viArrived = 1;
+         /* invalidate everything */
+         memset(r4300->cached_interp.invalid_code, 1, 0x100000);
++#if EMSCRIPTEN
++        wasm_jit_code_invalidated();
++#endif
+     }
+     else
+     {
+@@ -1034,37 +1070,24 @@ void invalidate_cached_code_hacktarux(struct r4300_core* r4300, uint32_t address
+ #if EMSCRIPTEN
+ static void cached_interpreter_loop(struct r4300_core* r4300)
+ {
+-
+-  if (netplayPaused) {
++  if (!web_turn_begin()) {
+     return;
+   }
+ 
+   numberOfRecompiles = 0;
+-  beginStats();
+-  
+-  viArrived = 0;
+-
+-  while(viArrived < 1) {
+-
+-    //printf("ops doesn't exist! cached_interpreter_loop; block=%u; ops=%u; opsAddr=%u; recomp_status=%u\n", (*r4300_pc_struct(r4300))->addr >> 12, (*r4300_pc_struct(r4300))->ops, &(*r4300_pc_struct(r4300))->ops, (*r4300_pc_struct(r4300))->recomp_status);
+-    
+-    //    if ((*r4300_pc_struct(r4300))->ops > 500 && ((*r4300_pc_struct(r4300))->addr >> 12) != 671744) {
+-      //printf("cached_interpreter_loop; block=%u; ops=%u; opsAddr=%u; recomp_status=%u\n", (*r4300_pc_struct(r4300))->addr >> 12, (*r4300_pc_struct(r4300))->ops, &(*r4300_pc_struct(r4300))->ops, (*r4300_pc_struct(r4300))->recomp_status);
+-    //    }
+-    //    printf("cached_interpreter_loop: cached_interp_FIN_BLOCK; block=%u\n");
+-    (*r4300_pc_struct(r4300))->ops();
+-    //    viArrived++;
+-  }
+-
+-  endStats(numberOfRecompiles);
+-}
++  wasm_jit_tick(r4300);
++
++  /* Up to the next VI. The browser shows the canvas when this returns, so if a
++   * picture had to be drawn in parts, it has to be finished first. */
++  int vis = 0;
++  do {
++    viArrived = 0;
++    while(viArrived < 1) {
++      (*r4300_pc_struct(r4300))->ops();
++    }
++  } while (rice_web_picture_open() && ++vis < 4);
+ 
+-static void set_main_loop_timing(int* dummy) {
+-  printf("set_main_loop_timing\n");
+-  int mainLoopTimingMode = EM_ASM_INT({ return Module.coreConfig.mainLoopTimingMode; });
+-  if (mainLoopTimingMode > 0) {
+-    emscripten_set_main_loop_timing(EM_TIMING_SETTIMEOUT, mainLoopTimingMode);
+-  }
++  web_turn_end(numberOfRecompiles);
+ }
+ 
+ #endif // EMSCRIPTEN
+@@ -1092,8 +1115,6 @@ void run_cached_interpreter(struct r4300_core* r4300)
+     emscripten_cancel_main_loop();
+     printf("Finished canceling existing main loop\n");
+ 
+-    emscripten_async_call((em_arg_callback_func) set_main_loop_timing, NULL, 0);
+-
+     // simulate_infinite_loop=1 keeps the stack from unwinding, which would
+     // result in stack variables from being cleaned up before the emulator
+     // is fully started.
+diff --git a/src/device/r4300/mips_instructions.def b/src/device/r4300/mips_instructions.def
+index fc8e56c52927be25137264d75a165d7c4f6e8985..f7c742f8c694362ae4f4176603ede3771c92128c 100644
+--- a/src/device/r4300/mips_instructions.def
++++ b/src/device/r4300/mips_instructions.def
+@@ -115,9 +115,6 @@ DECLARE_INSTRUCTION(NI)
+ DECLARE_INSTRUCTION(RESERVED)
+ {
+     DECLARE_R4300
+-    uint32_t decodedOpcode =   (*r4300_pc_struct(r4300))->decodedOpcode;
+-    printf("RESERVED!: decoded: %u\n", decodedOpcode);
+-
+     DebugMessage(M64MSG_ERROR, "reserved opcode: %" PRIX32 ":%" PRIX32, PCADDR, *fast_mem_access(r4300, PCADDR));
+     *r4300_stop(r4300) = 1;
+     DO_RETURN(1);
+diff --git a/src/device/r4300/pure_interp.c b/src/device/r4300/pure_interp.c
+index 2265d63ac9452bfb4ba56839c1641e3205af3582..4739ddcdb2690403b039d33278991b4baab1892f 100644
+--- a/src/device/r4300/pure_interp.c
++++ b/src/device/r4300/pure_interp.c
+@@ -43,8 +43,8 @@
+ extern uint32_t viArrived;
+ extern uint32_t netplayPaused;
+ 
+-extern void beginStats();
+-extern void endStats(uint32_t numRecompiles);
++extern int web_turn_begin(void);
++extern void web_turn_end(uint32_t recompiles);
+ 
+ #endif
+ 
+@@ -733,15 +733,12 @@ void InterpretOpcode(struct r4300_core* r4300)
+ #if EMSCRIPTEN
+ static void  pure_interpreter_loop(struct r4300_core* r4300)
+ {
+-
+-  if (netplayPaused) {
++  if (!web_turn_begin()) {
+     return;
+   }
+ 
+   viArrived = 0;
+ 
+-  beginStats();
+-  
+   while(viArrived < 1) {
+ 
+ #ifdef COMPARE_CORE
+@@ -754,14 +751,7 @@ static void  pure_interpreter_loop(struct r4300_core* r4300)
+     
+   }
+ 
+-  endStats(0);
+-}
+-
+-static void set_main_loop_timing(int* dummy) {
+-  int mainLoopTimingMode = EM_ASM_INT({ return Module.coreConfig.mainLoopTimingMode; });
+-  if (mainLoopTimingMode > 0) {
+-    emscripten_set_main_loop_timing(EM_TIMING_SETTIMEOUT, mainLoopTimingMode);
+-  }
++  web_turn_end(0);
+ }
+ #endif
+ 
+@@ -789,8 +779,6 @@ void run_pure_interpreter(struct r4300_core* r4300)
+ 
+    emscripten_cancel_main_loop();
+ 
+-   emscripten_async_call((em_arg_callback_func) set_main_loop_timing, NULL, 0);
+-
+    // simulate_infinite_loop=1 keeps the stack from unwinding, which would
+    // result in stack variables from being cleaned up before the emulator
+    // is fully started.
+diff --git a/src/device/r4300/r4300_core.c b/src/device/r4300/r4300_core.c
+index 45f2652689f11f7f314176e18183eacc237c90f7..79b11f87f5db6ab0db2b414b1053da01ccc35322 100644
+--- a/src/device/r4300/r4300_core.c
++++ b/src/device/r4300/r4300_core.c
+@@ -46,10 +46,7 @@ uint32_t viArrived = 0;
+ uint32_t numberOfRecompiles;
+ uint32_t netplayPaused = 0;
+ 
+-extern void initWasmRecompiler();
+-#if DYNAREC
+-#include "recomp_wasm.h"
+-#endif
++#include "wasm_jit.h"
+ #endif
+ 
+ void init_r4300(struct r4300_core* r4300, struct memory* mem, struct mi_controller* mi, struct rdram* rdram, const struct interrupt_handler* interrupt_handlers,
+@@ -158,7 +155,7 @@ void run_r4300(struct r4300_core* r4300)
+         r4300->emumode = EMUMODE_PURE_INTERPRETER;
+         run_pure_interpreter(r4300);
+     }
+-#if defined(DYNAREC)
++#if defined(DYNAREC) && !EMSCRIPTEN
+     else if (r4300->emumode >= 2)
+     {
+         DebugMessage(M64MSG_INFO, "Starting R4300 emulator: Dynamic Recompiler");
+@@ -170,8 +167,6 @@ void run_r4300(struct r4300_core* r4300)
+         new_dyna_start();
+         new_dynarec_cleanup();
+ #else
+-
+-#if !EMSCRIPTEN
+         r4300->cached_interp.fin_block = dynarec_fin_block;
+         r4300->cached_interp.not_compiled = dynarec_notcompiled;
+         r4300->cached_interp.not_compiled2 = dynarec_notcompiled2;
+@@ -187,37 +182,18 @@ void run_r4300(struct r4300_core* r4300)
+ #endif
+ 
+         free_blocks(&r4300->cached_interp);
+-        
+-#else // EMSCRIPTEN
+-        DebugMessage(M64MSG_INFO, "Starting R4300 emulator: Cached Interpreter");
+-        initWasmRecompiler();
+-
+-        r4300->cached_interp.fin_block = cached_interp_FIN_BLOCK;
+-        r4300->cached_interp.not_compiled = cached_interp_NOTCOMPILED;
+-        r4300->cached_interp.not_compiled2 = cached_interp_NOTCOMPILED2;
+-        r4300->cached_interp.init_block = recomp_wasm_init_block;
+-        r4300->cached_interp.free_block = cached_interp_free_block;
+-        r4300->cached_interp.recompile_block = wasm_recompile_block;
+-
+-        init_blocks(&r4300->cached_interp);
+-        cached_interpreter_jump_to(r4300, r4300->start_address);
+-
+-        /* Prevent segfault on failed cached_interpreter_jump_to */
+-        if (!r4300->cached_interp.actual->block) {
+-            return;
+-        }
+-
+-        r4300->cp0.last_addr = *r4300_pc(r4300);
+-
+-        run_cached_interpreter(r4300);
+-
+-#endif
+ #endif
+     }
+ #endif
+     else /* if (r4300->emumode == EMUMODE_INTERPRETER) */
+     {
+         DebugMessage(M64MSG_INFO, "Starting R4300 emulator: Cached Interpreter");
++#if EMSCRIPTEN
++        /* Compiled code only takes over parts of the cached interpreter and
++         * keeps to its rules, so everything else sees an interpreter. */
++        r4300->recompile = r4300->emumode >= 2;
++        wasm_jit_init(r4300, r4300->recompile);
++#endif
+         r4300->emumode = EMUMODE_INTERPRETER;
+         r4300->cached_interp.fin_block = cached_interp_FIN_BLOCK;
+         r4300->cached_interp.not_compiled = cached_interp_NOTCOMPILED;
+@@ -475,6 +451,7 @@ void generic_jump_to(struct r4300_core* r4300, uint32_t address)
+         cached_interpreter_jump_to(r4300, address);
+         break;
+ 
++#if !EMSCRIPTEN
+         //#ifndef NO_ASM
+     case EMUMODE_DYNAREC:
+ #ifdef NEW_DYNAREC
+@@ -482,14 +459,11 @@ void generic_jump_to(struct r4300_core* r4300, uint32_t address)
+         r4300->new_dynarec_hot_state.pending_exception = 1;
+ #else
+ 
+-#if EMSCRIPTEN
+-        recomp_wasm_jump_to(r4300, address);
+-#else
+         dynarec_jump_to(r4300, address);
+-#endif
+ #endif
+         break;
+         //#endif
++#endif
+ 
+     default:
+       printf("bar\n");
+diff --git a/src/device/r4300/r4300_core.h b/src/device/r4300/r4300_core.h
+index 335b10e1628ae0585ece43046e8a542443e20a7c..6b5af4e1921818710fd53ca26eac47ed0d212482 100644
+--- a/src/device/r4300/r4300_core.h
++++ b/src/device/r4300/r4300_core.h
+@@ -185,6 +185,9 @@ struct r4300_core
+ #endif /* NEW_DYNAREC */
+ 
+     unsigned int emumode;
++#if EMSCRIPTEN
++    int recompile; /* see wasm_jit.c */
++#endif
+ 
+     struct cp0 cp0;
+ 
+diff --git a/src/device/r4300/recomp_types.h b/src/device/r4300/recomp_types.h
+index 7d90f45c1950ddf2970cff730ce5613a11232fff..7fd2666bd1eaa92b468ea90febf0d08def64b664 100644
+--- a/src/device/r4300/recomp_types.h
++++ b/src/device/r4300/recomp_types.h
+@@ -34,7 +34,6 @@
+ struct precomp_instr
+ {
+     void (*ops)(void);
+-  uint32_t decodedOpcode;
+     union
+     {
+         struct
+@@ -70,11 +69,16 @@ struct precomp_instr
+     } f;
+     uint32_t addr; /* word-aligned instruction address in r4300 address space */
+ 
++#if EMSCRIPTEN
++    /* these fields are wasm_jit specific */
++    void (*orig)(void); /* the interpreter's function when `ops` is compiled code */
++    uint16_t entry;     /* where in the compiled function to start */
++    uint8_t heat;       /* see wasm_jit.h */
++#else
+     /* these fields are recomp specific */
+     unsigned int local_addr; /* byte offset to start of corresponding x86_64 instructions, from start of code block */
+     struct reg_cache reg_cache_infos;
+-
+-  char recomp_status; /* 0=not wasm optimized; 1-2=cached; 3=wasm optimized*/
++#endif
+ };
+ 
+ struct precomp_block
+diff --git a/src/device/r4300/wasm_jit.c b/src/device/r4300/wasm_jit.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b69591018
+--- /dev/null
++++ b/src/device/r4300/wasm_jit.c
+@@ -0,0 +1,2385 @@
++/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
++ *   Mupen64plus - wasm_jit.c                                              *
++ *   Whole-function recompiler for the web build.                          *
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
++
++/* How it works
++ * ------------
++ * The cached interpreter always works; compiled code only replaces the parts
++ * that are jumped to often, and must behave exactly like the interpreter.
++ *
++ * - A region is the code reachable from a hot address through branches inside
++ *   its 4 KB page, usually one function of the game. Code that runs on over the
++ *   end of the page belongs to it, as in the interpreter, which decodes that
++ *   part into the spare room behind the page's instructions. It becomes one
++ *   WebAssembly function. The instructions where it may be entered get that
++ *   function as their `ops`.
++ * - Regions found during one picture are put in one module. The browser
++ *   compiles it in the background while the interpreter keeps going; the
++ *   result is installed between two pictures, unless the page changed.
++ * - Compiled code only does what needs no help from the rest of the core:
++ *   arithmetic, branches, and memory accesses that hit RDRAM. For anything
++ *   else (device registers, TLB addresses, CP0 writes, exceptions) it leaves
++ *   with the state of just before that instruction, and the interpreter's
++ *   main loop runs the instruction. So nothing that can suspend the program
++ *   (Asyncify) is ever called from compiled code.
++ * - Guest registers live in WebAssembly locals inside a basic block and are
++ *   written back at its end. Which locals are still valid is tracked across
++ *   forward branches and around loops.
++ */
++
++#include "wasm_jit.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++#include <emscripten.h>
++
++#include "api/callbacks.h"
++#include "api/m64p_types.h"
++#include "cached_interp.h"
++#include "cp0.h"
++#include "cp1.h"
++#include "device/rdram/rdram.h"
++#include "idec.h"
++#include "main/main.h"
++#include "r4300_core.h"
++
++enum {
++    PAGE_INSTR = 1024,
++    ROOM_INSTR = 1281,  /* what a precomp_block has room for */
++    MAX_REGION_INSTR = 900,
++    MAX_BATCH_INSTR = 4000,
++    MAX_QUEUE = 512,
++    MAX_BATCH = 256,
++    SLOT_CHUNK = 2048,
++    REG_HI = 32,
++    REG_LO = 33,
++    GUEST_REGS = 34,
++};
++
++#define ALL_REGS ((UINT64_C(1) << GUEST_REGS) - 1)
++#define BIT(r) (UINT64_C(1) << (r))
++
++/* ------------------------------------------------------------------------
++ * What compiled code calls
++ * ------------------------------------------------------------------------ */
++
++static int g_enabled;
++static struct precomp_instr* g_resume;
++static struct precomp_instr g_run_original;
++static struct precomp_instr g_take_interrupt;
++
++/* 1 when a write to this 4 KB page of RDRAM cannot touch decoded code. */
++static uint8_t g_page_free[RDRAM_MAX_SIZE >> 12];
++
++static void sync_count(struct r4300_core* r4300, int cycles)
++{
++    int* cycle_count = r4300_cp0_cycle_count(&r4300->cp0);
++    r4300_cp0_regs(&r4300->cp0)[CP0_COUNT_REG] += cycles - *cycle_count;
++    *cycle_count = cycles;
++}
++
++/* Main-loop step: run the interpreter's own version of an instruction where
++ * compiled code starts. */
++static void op_run_original(void)
++{
++    struct precomp_instr* inst = g_resume;
++    g_dev.r4300.pc = inst;
++    inst->orig();
++}
++
++/* Main-loop step: the interrupt that was due when compiled code left. */
++static void op_take_interrupt(void)
++{
++    g_dev.r4300.pc = g_resume;
++    gen_interrupt(&g_dev.r4300);
++}
++
++static void defer(struct r4300_core* r4300, struct precomp_instr* step, struct precomp_instr* inst)
++{
++    g_resume = inst;
++    step->addr = inst->addr;
++    r4300->pc = step;
++}
++
++/* Jump to any address. */
++static void jit_jump(uint32_t target, int cycles)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++    const char* invalid = r4300->cached_interp.invalid_code;
++    const uint32_t page = target >> 12;
++
++    sync_count(r4300, cycles);
++    if ((target & UINT32_C(0xc0000000)) == UINT32_C(0x80000000)
++        && !(invalid[page] | invalid[page ^ 0x20000])) {
++        struct precomp_block* block = r4300->cached_interp.blocks[page];
++        r4300->cached_interp.actual = block;
++        r4300->pc = block->block + ((target & 0xfff) >> 2);
++        wasm_jit_heat(r4300->pc);
++    } else {
++        generic_jump_to(r4300, target);
++    }
++    r4300->cp0.last_addr = r4300->pc->addr;
++    if (*r4300_cp0_cycle_count(&r4300->cp0) >= 0) {
++        defer(r4300, &g_take_interrupt, r4300->pc);
++    }
++}
++
++/* Go on in the same page at an instruction that is not part of the region, or
++ * one where an interrupt is due. */
++static void jit_leave(struct precomp_instr* inst, int cycles)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++    sync_count(r4300, cycles);
++    r4300->pc = inst;
++    r4300->cp0.last_addr = inst->addr;
++    if (cycles >= 0) {
++        defer(r4300, &g_take_interrupt, inst);
++    } else {
++        wasm_jit_heat(inst);
++    }
++}
++
++/* Leave just before an instruction the interpreter has to run. */
++static void jit_hand_over(struct precomp_instr* inst, uint32_t last_addr, int cycles)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++    sync_count(r4300, cycles);
++    r4300->cp0.last_addr = last_addr;
++    if (inst->heat == WASM_JIT_ENTRY) {
++        defer(r4300, &g_run_original, inst);
++    } else {
++        r4300->pc = inst;
++    }
++}
++
++/* The state is not the one the compiled code was made for. */
++static void jit_refuse(void)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++    defer(r4300, &g_run_original, r4300->pc);
++}
++
++static uint32_t jit_count(int cycles, uint32_t addr)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++    sync_count(r4300, cycles);
++    r4300->cp0.last_addr = addr;
++    return r4300_cp0_regs(&r4300->cp0)[CP0_COUNT_REG];
++}
++
++static void touch_code(uint32_t phys, size_t size)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++    const char* invalid = r4300->cached_interp.invalid_code;
++    const uint32_t page = phys >> 12;
++
++    invalidate_cached_code_hacktarux(r4300, R4300_KSEG0 | phys, size);
++    invalidate_cached_code_hacktarux(r4300, R4300_KSEG1 | phys, size);
++    g_page_free[page] = invalid[(R4300_KSEG0 >> 12) + page] & invalid[(R4300_KSEG1 >> 12) + page];
++}
++
++enum { STORE_WORD, STORE_HALF, STORE_BYTE };
++
++/* RDRAM writes to a page that also holds decoded code. */
++static void jit_store(uint32_t phys, uint32_t value, uint32_t kind)
++{
++    uint8_t* dram = (uint8_t*) g_dev.rdram.dram;
++    touch_code(phys, 4);
++    switch (kind) {
++    case STORE_WORD: *(uint32_t*) (dram + phys) = value; break;
++    case STORE_HALF: *(uint16_t*) (dram + (phys ^ 2)) = (uint16_t) value; break;
++    case STORE_BYTE: dram[phys ^ 3] = (uint8_t) value; break;
++    }
++}
++
++static void jit_store64(uint32_t phys, uint64_t value)
++{
++    uint32_t* dram = g_dev.rdram.dram + (phys >> 2);
++    touch_code(phys, 8);
++    dram[0] = (uint32_t) (value >> 32);
++    dram[1] = (uint32_t) value;
++}
++
++/* LO in the low half, HI in the high half. */
++static uint64_t jit_div(int32_t a, int32_t b)
++{
++    uint32_t lo, hi;
++    if (b == 0) {
++        lo = a < 0 ? 1 : -1;
++        hi = a;
++    } else if (a == INT32_MIN && b == -1) {
++        lo = a;
++        hi = 0;
++    } else {
++        lo = a / b;
++        hi = a % b;
++    }
++    return ((uint64_t) hi << 32) | lo;
++}
++
++static uint64_t jit_divu(uint32_t a, uint32_t b)
++{
++    const uint32_t lo = b ? a / b : UINT32_MAX;
++    const uint32_t hi = b ? a % b : a;
++    return ((uint64_t) hi << 32) | lo;
++}
++
++/* Imported functions, in this order. */
++enum { FN_JUMP, FN_LEAVE, FN_HAND_OVER, FN_REFUSE, FN_COUNT, FN_STORE, FN_STORE64, FN_DIV, FN_DIVU, FN_IMPORTS };
++
++/* Function types, in this order. */
++enum { TY_V, TY_II, TY_III, TY_II_I, TY_IL, TY_II_L, TY_TYPES };
++static const uint8_t k_types[] = {
++    0x60, 0, 0,
++    0x60, 2, 0x7f, 0x7f, 0,
++    0x60, 3, 0x7f, 0x7f, 0x7f, 0,
++    0x60, 2, 0x7f, 0x7f, 1, 0x7f,
++    0x60, 2, 0x7f, 0x7e, 0,
++    0x60, 2, 0x7f, 0x7f, 1, 0x7e,
++};
++static const uint8_t k_import_type[FN_IMPORTS] = {
++    TY_II, TY_II, TY_III, TY_V, TY_II_I, TY_III, TY_IL, TY_II_L, TY_II_L,
++};
++
++/* ------------------------------------------------------------------------
++ * Byte output
++ * ------------------------------------------------------------------------ */
++
++struct bytes { uint8_t* data; uint32_t size, room; };
++
++static struct bytes g_body, g_code, g_module;
++static int g_dry; /* > 0: only find out what the code would need */
++
++static void need_room(struct bytes* b, uint32_t more)
++{
++    if (b->size + more > b->room) {
++        b->room = (b->size + more) * 2 + 4096;
++        b->data = realloc(b->data, b->room);
++    }
++}
++
++static void add_byte(struct bytes* b, uint8_t v)
++{
++    need_room(b, 1);
++    b->data[b->size++] = v;
++}
++
++static void add_unsigned(struct bytes* b, uint32_t v)
++{
++    need_room(b, 5);
++    do {
++        const uint8_t low = v & 0x7f;
++        v >>= 7;
++        b->data[b->size++] = v ? low | 0x80 : low;
++    } while (v);
++}
++
++static void add_signed(struct bytes* b, int64_t v)
++{
++    need_room(b, 10);
++    for (;;) {
++        const uint8_t low = v & 0x7f;
++        v >>= 7;
++        if ((v == 0 && !(low & 0x40)) || (v == -1 && (low & 0x40))) {
++            b->data[b->size++] = low;
++            return;
++        }
++        b->data[b->size++] = low | 0x80;
++    }
++}
++
++static void add_bytes(struct bytes* b, const void* src, uint32_t size)
++{
++    need_room(b, size);
++    memcpy(b->data + b->size, src, size);
++    b->size += size;
++}
++
++/* WebAssembly opcodes used below. */
++enum {
++    W_UNREACHABLE = 0x00, W_BLOCK = 0x02, W_LOOP = 0x03, W_IF = 0x04, W_ELSE = 0x05, W_END = 0x0b,
++    W_BR = 0x0c, W_BR_IF = 0x0d, W_BR_TABLE = 0x0e, W_RETURN = 0x0f, W_CALL = 0x10, W_CALL_INDIRECT = 0x11,
++    W_DROP = 0x1a, W_SELECT = 0x1b, W_GET = 0x20, W_SET = 0x21, W_TEE = 0x22,
++    W_I32_LOAD = 0x28, W_I64_LOAD = 0x29, W_F32_LOAD = 0x2a, W_F64_LOAD = 0x2b,
++    W_I32_LOAD8_S = 0x2c, W_I32_LOAD8_U = 0x2d, W_I32_LOAD16_S = 0x2e, W_I32_LOAD16_U = 0x2f,
++    W_I64_LOAD32_U = 0x35,
++    W_I32_STORE = 0x36, W_I64_STORE = 0x37, W_F32_STORE = 0x38, W_F64_STORE = 0x39,
++    W_I32_STORE8 = 0x3a, W_I32_STORE16 = 0x3b,
++    W_I32_CONST = 0x41, W_I64_CONST = 0x42, W_F32_CONST = 0x43, W_F64_CONST = 0x44,
++    W_I32_EQZ = 0x45, W_I32_EQ, W_I32_NE, W_I32_LT_S, W_I32_LT_U, W_I32_GT_S, W_I32_GT_U,
++    W_I32_LE_S, W_I32_LE_U, W_I32_GE_S, W_I32_GE_U,
++    W_I64_EQZ = 0x50, W_I64_EQ, W_I64_NE, W_I64_LT_S, W_I64_LT_U, W_I64_GT_S, W_I64_GT_U,
++    W_I64_LE_S, W_I64_LE_U, W_I64_GE_S, W_I64_GE_U,
++    W_F32_EQ = 0x5b, W_F32_NE, W_F32_LT, W_F32_GT, W_F32_LE, W_F32_GE,
++    W_F64_EQ = 0x61, W_F64_NE, W_F64_LT, W_F64_GT, W_F64_LE, W_F64_GE,
++    W_I32_ADD = 0x6a, W_I32_SUB, W_I32_MUL, W_I32_AND = 0x71, W_I32_OR, W_I32_XOR,
++    W_I32_SHL, W_I32_SHR_S, W_I32_SHR_U,
++    W_I64_ADD = 0x7c, W_I64_SUB, W_I64_MUL, W_I64_AND = 0x83, W_I64_OR, W_I64_XOR,
++    W_I64_SHL, W_I64_SHR_S, W_I64_SHR_U, W_I64_ROTL,
++    W_F32_ABS = 0x8b, W_F32_NEG, W_F32_SQRT = 0x91, W_F32_ADD, W_F32_SUB, W_F32_MUL, W_F32_DIV,
++    W_F64_ABS = 0x99, W_F64_NEG, W_F64_SQRT = 0x9f, W_F64_ADD, W_F64_SUB, W_F64_MUL, W_F64_DIV,
++    W_I32_WRAP = 0xa7, W_I32_TRUNC_F32_S = 0xa8, W_I32_TRUNC_F64_S = 0xaa,
++    W_I64_EXTEND_S = 0xac, W_I64_EXTEND_U = 0xad,
++    W_F32_FROM_I32 = 0xb2, W_F32_FROM_I64 = 0xb4, W_F32_FROM_F64 = 0xb6,
++    W_F64_FROM_I32 = 0xb7, W_F64_FROM_I64 = 0xb9, W_F64_FROM_F32 = 0xbb,
++    W_VOID = 0x40, W_I32 = 0x7f, W_I64 = 0x7e, W_F32 = 0x7d, W_F64 = 0x7c,
++};
++
++static void op(uint8_t code) { if (!g_dry) { add_byte(&g_body, code); } }
++static void num(uint32_t v) { if (!g_dry) { add_unsigned(&g_body, v); } }
++static void i32c(int32_t v) { if (!g_dry) { add_byte(&g_body, W_I32_CONST); add_signed(&g_body, v); } }
++static void i64c(int64_t v) { if (!g_dry) { add_byte(&g_body, W_I64_CONST); add_signed(&g_body, v); } }
++static void get(uint32_t local) { op(W_GET); num(local); }
++static void set(uint32_t local) { op(W_SET); num(local); }
++static void tee(uint32_t local) { op(W_TEE); num(local); }
++static void call(int fn) { op(W_CALL); num(fn); }
++static void mem(uint8_t code, int align, uint32_t offset) { op(code); num(align); num(offset); }
++
++/* Load from, or store to, a fixed address of the core's memory. For a store
++ * push `at()` first, then the value. */
++static void at(void) { i32c(0); }
++static void load_at(uint8_t code, int align, const void* p) { at(); mem(code, align, (uint32_t) (uintptr_t) p); }
++static void store_at(uint8_t code, int align, const void* p) { mem(code, align, (uint32_t) (uintptr_t) p); }
++
++/* ------------------------------------------------------------------------
++ * The region being compiled
++ * ------------------------------------------------------------------------ */
++
++enum { DECODED = 1, INSIDE = 2, LEADER = 4, ENTRY = 8 };
++
++/* What compiled code can do with an instruction. */
++enum kind {
++    PLAIN,       /* translated */
++    CALL_OP,     /* the interpreter's function is called; it has no side effect outside registers and RDRAM */
++    BRANCH,      /* conditional branch, or an unconditional one written as such */
++    JUMP,        /* J */
++    CALL_FN,     /* JAL */
++    JUMP_REG,    /* JR */
++    CALL_REG,    /* JALR */
++    HAND_OVER,   /* leaves; the interpreter runs it */
++};
++
++struct guest_instr { uint32_t word; uint16_t op; uint8_t kind; };
++
++struct valid {
++    uint64_t v32;   /* the i32 local holds the low half */
++    uint64_t v64;   /* the i64 local holds the whole register */
++    uint64_t sx;    /* the register is known to be a sign-extended 32-bit value */
++    uint8_t cop1;   /* the FPU is known to be usable */
++};
++
++struct state {
++    struct valid v;
++    uint64_t dirty; /* memory is out of date */
++    uint64_t known; /* the value is a constant */
++    int32_t value[GUEST_REGS];
++    int last;       /* instruction up to which CYCLES has been counted */
++    int flag;       /* the local FLAG holds the FPU condition */
++};
++
++enum terminator { FALLS, ENDS_IN_BRANCH, ENDS_IN_HAND_OVER, LEAVES };
++
++struct basic_block {
++    int start, end;           /* instructions before the terminator */
++    enum terminator term;
++    int target, next;         /* blocks reached by the jump and by not jumping; -1: outside the region */
++    int loop_end;             /* closed loop that starts here: its last block; otherwise -1 */
++    int number;               /* number for the dispatcher, -1: never dispatched to */
++    uint8_t labelled;         /* something jumps here from above, or the dispatcher does */
++    uint8_t reached;          /* `in` is valid */
++    struct valid in;
++    struct valid loop;        /* what every pass of the closed loop starts with */
++    struct valid back;        /* what all jumps back to the start have in common */
++};
++
++static struct r4300_core* g_cpu;
++static struct precomp_block* g_page;
++static const uint32_t* g_words;
++static int g_limit; /* first instruction number that is never part of a region */
++static uint8_t g_flags[ROOM_INSTR];
++static struct guest_instr g_instr[ROOM_INSTR];
++static int g_stack[ROOM_INSTR], g_stack_size;
++static int g_count;
++static int16_t g_block_at[ROOM_INSTR];
++static struct basic_block g_blocks[ROOM_INSTR];
++static int g_block_count;
++static int g_dispatch_count, g_needs_dispatch_loop;
++static int g_uses_cop1;
++static uint32_t g_cpo; /* count per instruction */
++static uint32_t g_dram, g_dram_size;
++
++static struct state S;
++static int g_current;      /* block being generated */
++static int g_dead;         /* the code after this point is never reached */
++static int g_failed;       /* why the region cannot be compiled, 0: it can */
++#define FAIL(why) (g_failed = (why))
++static uint64_t g_written; /* registers written since the loop started */
++static uint64_t g_need32, g_need64;
++
++static uint32_t field_rs(uint32_t w) { return (w >> 21) & 31; }
++static uint32_t field_rt(uint32_t w) { return (w >> 16) & 31; }
++static uint32_t field_rd(uint32_t w) { return (w >> 11) & 31; }
++static uint32_t field_sa(uint32_t w) { return (w >> 6) & 31; }
++static int32_t field_imm(uint32_t w) { return (int16_t) w; }
++
++static uint32_t addr_of(int i) { return g_page->start + 4 * i; }
++static uint32_t ptr_of(int i) { return (uint32_t) (uintptr_t) (g_page->block + i); }
++
++static enum kind kind_of(int opcode, uint32_t w)
++{
++    switch (opcode) {
++    case R4300_OP_NOP: case R4300_OP_SYNC: case R4300_OP_CACHE:
++    case R4300_OP_LB: case R4300_OP_LBU: case R4300_OP_LH: case R4300_OP_LHU:
++    case R4300_OP_LW: case R4300_OP_LWU: case R4300_OP_LD:
++    case R4300_OP_SB: case R4300_OP_SH: case R4300_OP_SW: case R4300_OP_SD:
++    case R4300_OP_LWC1: case R4300_OP_LDC1: case R4300_OP_SWC1: case R4300_OP_SDC1:
++    case R4300_OP_ADD: case R4300_OP_ADDU: case R4300_OP_ADDI: case R4300_OP_ADDIU:
++    case R4300_OP_DADD: case R4300_OP_DADDU: case R4300_OP_DADDI: case R4300_OP_DADDIU:
++    case R4300_OP_SUB: case R4300_OP_SUBU: case R4300_OP_DSUB: case R4300_OP_DSUBU:
++    case R4300_OP_SLT: case R4300_OP_SLTU: case R4300_OP_SLTI: case R4300_OP_SLTIU:
++    case R4300_OP_AND: case R4300_OP_ANDI: case R4300_OP_OR: case R4300_OP_ORI:
++    case R4300_OP_XOR: case R4300_OP_XORI: case R4300_OP_NOR: case R4300_OP_LUI:
++    case R4300_OP_SLL: case R4300_OP_SLLV: case R4300_OP_SRL: case R4300_OP_SRLV:
++    case R4300_OP_SRA: case R4300_OP_SRAV:
++    case R4300_OP_DSLL: case R4300_OP_DSLLV: case R4300_OP_DSLL32:
++    case R4300_OP_DSRL: case R4300_OP_DSRLV: case R4300_OP_DSRL32:
++    case R4300_OP_DSRA: case R4300_OP_DSRAV: case R4300_OP_DSRA32:
++    case R4300_OP_MULT: case R4300_OP_MULTU: case R4300_OP_DIV: case R4300_OP_DIVU:
++    case R4300_OP_MFHI: case R4300_OP_MTHI: case R4300_OP_MFLO: case R4300_OP_MTLO:
++    case R4300_OP_MFC1: case R4300_OP_MTC1: case R4300_OP_DMFC1: case R4300_OP_DMTC1: case R4300_OP_CFC1:
++    case R4300_OP_CP1_ADD: case R4300_OP_CP1_SUB: case R4300_OP_CP1_MUL: case R4300_OP_CP1_DIV:
++    case R4300_OP_CP1_SQRT: case R4300_OP_CP1_ABS: case R4300_OP_CP1_NEG: case R4300_OP_CP1_MOV:
++    case R4300_OP_CP1_CVT_S: case R4300_OP_CP1_CVT_D: case R4300_OP_CP1_TRUNC_W:
++    case R4300_OP_CP1_C_F: case R4300_OP_CP1_C_UN: case R4300_OP_CP1_C_EQ: case R4300_OP_CP1_C_UEQ:
++    case R4300_OP_CP1_C_OLT: case R4300_OP_CP1_C_ULT: case R4300_OP_CP1_C_OLE: case R4300_OP_CP1_C_ULE:
++    case R4300_OP_CP1_C_SF: case R4300_OP_CP1_C_NGLE: case R4300_OP_CP1_C_SEQ: case R4300_OP_CP1_C_NGL:
++    case R4300_OP_CP1_C_LT: case R4300_OP_CP1_C_NGE: case R4300_OP_CP1_C_LE: case R4300_OP_CP1_C_NGT:
++    case R4300_OP_TEQ: case R4300_OP_TNE: case R4300_OP_TGE: case R4300_OP_TGEU:
++    case R4300_OP_TLT: case R4300_OP_TLTU:
++    case R4300_OP_TEQI: case R4300_OP_TNEI: case R4300_OP_TGEI: case R4300_OP_TGEIU:
++    case R4300_OP_TLTI: case R4300_OP_TLTIU:
++        return PLAIN;
++
++    case R4300_OP_MFC0:
++        return field_rd(w) == CP0_RANDOM_REG ? HAND_OVER : PLAIN;
++
++    case R4300_OP_DMULT: case R4300_OP_DMULTU: case R4300_OP_DDIV: case R4300_OP_DDIVU:
++    case R4300_OP_CTC1:
++    case R4300_OP_CP1_ROUND_W: case R4300_OP_CP1_ROUND_L: case R4300_OP_CP1_TRUNC_L:
++    case R4300_OP_CP1_CEIL_W: case R4300_OP_CP1_CEIL_L: case R4300_OP_CP1_FLOOR_W: case R4300_OP_CP1_FLOOR_L:
++    case R4300_OP_CP1_CVT_W: case R4300_OP_CP1_CVT_L:
++    case R4300_OP_LWL: case R4300_OP_LWR: case R4300_OP_LDL: case R4300_OP_LDR:
++    case R4300_OP_SWL: case R4300_OP_SWR: case R4300_OP_SDL: case R4300_OP_SDR:
++        return CALL_OP;
++
++#define BOTH(name) case R4300_OP_##name: case R4300_OP_##name##_OUT:
++    BOTH(BEQ) BOTH(BNE) BOTH(BLEZ) BOTH(BGTZ) BOTH(BLTZ) BOTH(BGEZ)
++    BOTH(BEQL) BOTH(BNEL) BOTH(BLEZL) BOTH(BGTZL) BOTH(BLTZL) BOTH(BGEZL)
++    BOTH(BLTZAL) BOTH(BGEZAL) BOTH(BLTZALL) BOTH(BGEZALL)
++    BOTH(BC1F) BOTH(BC1T) BOTH(BC1FL) BOTH(BC1TL)
++        return BRANCH;
++    BOTH(J)
++        return JUMP;
++    BOTH(JAL)
++        return CALL_FN;
++#undef BOTH
++    case R4300_OP_JR_OUT:
++        return JUMP_REG;
++    case R4300_OP_JALR_OUT:
++        return CALL_REG;
++
++    default:
++        return HAND_OVER;
++    }
++}
++
++static int is_cop1(uint32_t w)
++{
++    const uint32_t primary = w >> 26;
++    return primary == 0x11 || primary == 0x31 || primary == 0x35 || primary == 0x39 || primary == 0x3d;
++}
++
++/* The register that receives the return address, or 0. */
++static int link_of(int i)
++{
++    const uint32_t w = g_instr[i].word;
++    switch (g_instr[i].kind) {
++    case CALL_FN: return 31;
++    case CALL_REG: return field_rd(w);
++    case BRANCH: return (w >> 26) == 1 && (field_rt(w) & 0x10) ? 31 : 0;
++    default: return 0;
++    }
++}
++
++static int is_likely(int i)
++{
++    const uint32_t w = g_instr[i].word, primary = w >> 26;
++    if (primary == 1) { return (field_rt(w) & 2) != 0; }
++    if (primary == 0x11) { return (field_rt(w) & 2) != 0; }
++    return (primary & 0x10) != 0;
++}
++
++static int branch_target(int i) { return i + 1 + field_imm(g_instr[i].word); }
++
++static uint32_t jump_target(int i)
++{
++    return ((g_instr[i].word & UINT32_C(0x3ffffff)) << 2) | ((addr_of(i) + 4) & UINT32_C(0xf0000000));
++}
++
++/* Compares registers that make the branch unconditional. */
++static int always_taken(int i)
++{
++    const uint32_t w = g_instr[i].word, primary = w >> 26, rs = field_rs(w), rt = field_rt(w);
++    switch (primary) {
++    case 0x04: case 0x14: return rs == rt;
++    case 0x06: case 0x16: return rs == 0;
++    case 0x01: return rs == 0 && (rt & 1);
++    default: return 0;
++    }
++}
++
++/* Makes sure the interpreter has decoded instruction i: from now on it notices
++ * writes to that address. Returns 0 when nothing can be compiled there. */
++static int is_decoded(int i)
++{
++    struct precomp_instr* inst = g_page->block + i;
++    if (i >= g_limit) { return 0; }
++    if (i < PAGE_INSTR) {
++        if (inst->ops == cached_interp_NOTCOMPILED || inst->ops == cached_interp_NOTCOMPILED2) {
++            cached_interp_recompile_block(g_cpu, g_words, g_page, addr_of(i));
++        }
++        return 1;
++    }
++    /* Behind the page there is only what was decoded together with its end. */
++    return inst->ops != NULL && inst->ops != cached_interp_FIN_BLOCK && inst->ops != cached_interp_NOTCOMPILED
++        && inst->addr == addr_of(i);
++}
++
++static int decode(int i)
++{
++    if (!(g_flags[i] & DECODED)) {
++        struct precomp_instr copy;
++        const uint32_t w = g_words[i];
++
++        memset(&copy, 0, sizeof(copy));
++        copy.addr = addr_of(i);
++        const int opcode = r4300_decode(&copy, g_cpu, r4300_get_idec(w), w, g_words[i + 1], g_page);
++
++        g_instr[i].word = w;
++        g_instr[i].op = opcode;
++        g_instr[i].kind = kind_of(opcode, w);
++        g_flags[i] |= DECODED;
++        if (is_cop1(w)) { g_uses_cop1 = 1; }
++
++        /* A branch can only be compiled together with its delay slot. */
++        if (g_instr[i].kind >= BRANCH && g_instr[i].kind <= CALL_REG) {
++            const int link = link_of(i);
++            if (!is_decoded(i + 1) || decode(i + 1) > CALL_OP) {
++                g_instr[i].kind = HAND_OVER;
++            } else if (link) {
++                const uint32_t slot = g_words[i + 1];
++                if (slot != 0 && (field_rs(slot) == link || field_rt(slot) == link || field_rd(slot) == link)) {
++                    g_instr[i].kind = HAND_OVER;
++                }
++            }
++        }
++    }
++    return g_instr[i].kind;
++}
++
++static void add_leader(int i, int entry)
++{
++    if (!(g_flags[i] & LEADER)) {
++        g_flags[i] |= LEADER;
++        g_stack[g_stack_size++] = i;
++    }
++    if (entry) { g_flags[i] |= ENTRY; }
++}
++
++/* Reached by a jump. The part behind the page is only ever reached by running
++ * into it: a jump there goes to the next page's own instructions. */
++static void add_target(int i, int entry)
++{
++    if (i >= 0 && i < PAGE_INSTR) { add_leader(i, entry); }
++}
++
++/* Reached by going on. */
++static void add_next(int i, int entry)
++{
++    if (i < g_limit) { add_leader(i, entry); }
++}
++
++static int is_branch_word(uint32_t w)
++{
++    const uint32_t primary = w >> 26;
++    return primary == 1 || (primary >= 4 && primary <= 7) || (primary >= 0x14 && primary <= 0x17)
++        || (primary == 0x11 && field_rs(w) == 8);
++}
++
++static void find_code(int first)
++{
++    g_stack_size = 0;
++    g_count = 0;
++    add_leader(first, 1);
++    while (g_stack_size > 0) {
++        int i = g_stack[--g_stack_size];
++        for (; !(g_flags[i] & INSIDE) && g_count < MAX_REGION_INSTR && is_decoded(i); ++i) {
++            const int kind = decode(i);
++            g_flags[i] |= INSIDE;
++            ++g_count;
++            if (kind <= CALL_OP) { continue; }
++
++            if (kind == BRANCH) {
++                add_target(branch_target(i), 0);
++                if (!always_taken(i)) { add_next(i + 2, 0); }
++                else if (link_of(i)) { add_target(i + 2, 1); }
++            } else if (kind == JUMP) {
++                const uint32_t target = jump_target(i);
++                if (target >= g_page->start && target < g_page->end) { add_target((target & 0xfff) >> 2, 0); }
++            } else if (kind == CALL_FN || kind == CALL_REG) {
++                add_target(i + 2, 1);
++            } else if (kind == HAND_OVER) {
++                const uint32_t w = g_instr[i].word;
++                switch (g_instr[i].op) {
++                case R4300_OP_ERET: case R4300_OP_BREAK: case R4300_OP_SYSCALL: case R4300_OP_RESERVED:
++                case R4300_OP_J: case R4300_OP_J_OUT: case R4300_OP_J_IDLE:
++                case R4300_OP_JR_OUT:
++                    break;
++                case R4300_OP_JAL: case R4300_OP_JAL_OUT: case R4300_OP_JAL_IDLE: case R4300_OP_JALR_OUT:
++                    add_target(i + 2, 1);
++                    break;
++                default:
++                    if (is_branch_word(w)) {
++                        if (branch_target(i) != i) { add_target(branch_target(i), 1); }
++                        add_next(i + 2, 1);
++                    } else {
++                        add_next(i + 1, 1);
++                    }
++                    break;
++                }
++            }
++            break;
++        }
++    }
++}
++
++static int target_block(int i)
++{
++    return i >= 0 && i < PAGE_INSTR ? g_block_at[i] : -1;
++}
++
++static void make_blocks(void)
++{
++    int i, b;
++    g_block_count = 0;
++    for (i = 0; i < g_limit; ++i) {
++        g_block_at[i] = -1;
++        if ((g_flags[i] & (LEADER | INSIDE)) == (LEADER | INSIDE)) {
++            struct basic_block* block = &g_blocks[g_block_count];
++            memset(block, 0, sizeof(*block));
++            block->start = i;
++            block->target = block->next = block->loop_end = block->number = -1;
++            g_block_at[i] = g_block_count++;
++        }
++    }
++    for (b = 0; b < g_block_count; ++b) {
++        struct basic_block* block = &g_blocks[b];
++        for (i = block->start; ; ++i) {
++            if (i >= g_limit || !(g_flags[i] & INSIDE)) {
++                block->term = LEAVES;
++                break;
++            }
++            if (i > block->start && g_block_at[i] >= 0) {
++                block->term = FALLS;
++                block->next = g_block_at[i];
++                break;
++            }
++            const int kind = g_instr[i].kind;
++            if (kind == HAND_OVER) {
++                block->term = ENDS_IN_HAND_OVER;
++                break;
++            }
++            if (kind > CALL_OP) {
++                block->term = ENDS_IN_BRANCH;
++                if (kind == BRANCH) {
++                    block->target = target_block(branch_target(i));
++                    if (!always_taken(i) && i + 2 < g_limit) { block->next = g_block_at[i + 2]; }
++                } else if (kind == JUMP) {
++                    const uint32_t target = jump_target(i);
++                    if (target >= g_page->start && target < g_page->end) {
++                        block->target = target_block((target & 0xfff) >> 2);
++                    }
++                }
++                break;
++            }
++        }
++        block->end = i;
++    }
++}
++
++/* A closed loop is only entered at its start, so it can become a real
++ * WebAssembly loop. Other jumps back go through the dispatcher. */
++static int is_closed(int head)
++{
++    const int end = g_blocks[head].loop_end;
++    int b;
++    for (b = 0; b < g_block_count; ++b) {
++        const struct basic_block* block = &g_blocks[b];
++        if (b > head && b <= end) {
++            if ((g_flags[block->start] & ENTRY) || block->number >= 0) { return 0; }
++        } else {
++            if (block->target > head && block->target <= end) { return 0; }
++            if (block->next > head && block->next <= end) { return 0; }
++        }
++    }
++    return 1;
++}
++
++static void find_loops(void)
++{
++    int b, changed;
++    for (b = 0; b < g_block_count; ++b) {
++        const int target = g_blocks[b].target;
++        if (target >= 0 && target <= b && g_blocks[target].loop_end < b) { g_blocks[target].loop_end = b; }
++    }
++    g_needs_dispatch_loop = 0;
++    do {
++        changed = 0;
++        for (b = 0; b < g_block_count; ++b) {
++            if (g_blocks[b].loop_end >= 0 && !is_closed(b)) {
++                g_blocks[b].loop_end = -1;
++                g_blocks[b].number = 0;
++                g_needs_dispatch_loop = 1;
++                changed = 1;
++            }
++        }
++    } while (changed);
++
++    /* Loops are also good places to come back from the interpreter. */
++    for (b = 0; b < g_block_count; ++b) {
++        if (g_blocks[b].loop_end >= 0) {
++            g_flags[g_blocks[b].start] |= ENTRY;
++            b = g_blocks[b].loop_end;
++        }
++    }
++
++    g_dispatch_count = 0;
++    for (b = 0; b < g_block_count; ++b) {
++        struct basic_block* block = &g_blocks[b];
++        if ((g_flags[block->start] & ENTRY) || block->number >= 0) {
++            block->number = g_dispatch_count++;
++            block->labelled = 1;
++        }
++        if (block->target > b) { g_blocks[block->target].labelled = 1; }
++        /* A delay slot that is itself jumped to lies in between. */
++        if (block->next > b + 1) { g_blocks[block->next].labelled = 1; }
++    }
++}
++
++/* ------------------------------------------------------------------------
++ * Locals and labels
++ * ------------------------------------------------------------------------ */
++
++enum { CYCLES, STEP, ADDRESS, VALUE, TAKEN, FLAG, FIRST_REG32 };
++
++static uint64_t g_used;
++static uint8_t g_index[GUEST_REGS];
++static int g_used_count;
++
++static uint32_t local32(int r) { return FIRST_REG32 + g_index[r]; }
++static uint32_t wide_scratch(void) { return FIRST_REG32 + g_used_count; }
++static uint32_t local64(int r) { return FIRST_REG32 + g_used_count + 1 + g_index[r]; }
++static uint32_t f32_scratch(void) { return FIRST_REG32 + 2 * g_used_count + 1; }
++static uint32_t f64_scratch(void) { return FIRST_REG32 + 2 * g_used_count + 2; }
++
++static void find_used_registers(void)
++{
++    int i, r;
++    g_used = 0;
++    for (i = 0; i < g_limit; ++i) {
++        if (!(g_flags[i] & DECODED)) { continue; }
++        const uint32_t w = g_instr[i].word, primary = w >> 26;
++        if (primary == 0) {
++            g_used |= BIT(field_rs(w)) | BIT(field_rt(w)) | BIT(field_rd(w)) | BIT(REG_HI) | BIT(REG_LO);
++        } else if (primary == 1 || primary == 3) {
++            g_used |= BIT(field_rs(w)) | BIT(31);
++        } else if (primary == 0x10 || primary == 0x11) {
++            g_used |= BIT(field_rt(w));
++        } else if (primary != 2) {
++            g_used |= BIT(field_rs(w)) | BIT(field_rt(w));
++        }
++    }
++    g_used_count = 0;
++    for (r = 0; r < GUEST_REGS; ++r) {
++        if (g_used & BIT(r)) { g_index[r] = g_used_count++; }
++    }
++}
++
++enum label_kind { FORWARD, LOOP_START, DISPATCH, OTHER };
++static struct { uint8_t kind; int16_t block; } g_labels[ROOM_INSTR + 64];
++static int g_label_count;
++
++static void open(uint8_t code, enum label_kind kind, int block)
++{
++    op(code);
++    op(W_VOID);
++    if (g_label_count >= ROOM_INSTR + 64) { FAIL(1); return; }
++    g_labels[g_label_count].kind = kind;
++    g_labels[g_label_count++].block = block;
++}
++
++static void close(void)
++{
++    op(W_END);
++    --g_label_count;
++}
++
++static void br(uint8_t code, enum label_kind kind, int block)
++{
++    int depth;
++    for (depth = 0; depth < g_label_count; ++depth) {
++        const int at_depth = g_label_count - 1 - depth;
++        if (g_labels[at_depth].kind == kind && g_labels[at_depth].block == block) {
++            op(code);
++            num(depth);
++            return;
++        }
++    }
++    FAIL(2);
++}
++
++/* ------------------------------------------------------------------------
++ * Guest registers
++ * ------------------------------------------------------------------------ */
++
++static const void* reg_ptr(int r) { return r4300_regs(g_cpu) + r; } /* HI and LO follow the 32 registers */
++
++static void push32(int r)
++{
++    if (r == 0) { i32c(0); return; }
++    if (S.known & BIT(r)) { i32c(S.value[r]); return; }
++    if (S.v.v32 & BIT(r)) { get(local32(r)); return; }
++    if (S.v.v64 & BIT(r)) {
++        get(local64(r));
++        op(W_I32_WRAP);
++    } else {
++        load_at(W_I32_LOAD, 2, reg_ptr(r));
++        if (!(g_written & BIT(r))) { g_need32 |= BIT(r); }
++    }
++    tee(local32(r));
++    S.v.v32 |= BIT(r);
++}
++
++static void push64(int r)
++{
++    if (r == 0) { i64c(0); return; }
++    if (S.known & BIT(r)) { i64c(S.value[r]); return; }
++    if (S.v.v64 & BIT(r)) { get(local64(r)); return; }
++    if (S.v.v32 & S.v.sx & BIT(r)) {
++        get(local32(r));
++        op(W_I64_EXTEND_S);
++    } else {
++        load_at(W_I64_LOAD, 3, reg_ptr(r));
++        if (!(g_written & BIT(r))) { g_need64 |= BIT(r); }
++    }
++    tee(local64(r));
++    S.v.v64 |= BIT(r);
++}
++
++/* Fetch into the local, for code that must not change what is valid. */
++static void ensure32(int r)
++{
++    if (r != 0 && !((S.known | S.v.v32) & BIT(r))) { push32(r); op(W_DROP); }
++}
++
++static void ensure64(int r)
++{
++    if (r != 0 && !((S.known | S.v.v64) & BIT(r))) { push64(r); op(W_DROP); }
++}
++
++/* The loop at the other end of a jump back wants the value in the local, even
++ * when it is a constant here. */
++static void put_in_locals(const struct valid* wanted)
++{
++    int r;
++    for (r = 1; r < GUEST_REGS; ++r) {
++        if (S.known & BIT(r)) {
++            if (wanted->v32 & BIT(r)) { i32c(S.value[r]); set(local32(r)); }
++            if (wanted->v64 & BIT(r)) { i64c(S.value[r]); set(local64(r)); }
++        } else {
++            if (wanted->v32 & BIT(r)) { ensure32(r); }
++            if (wanted->v64 & BIT(r)) { ensure64(r); }
++        }
++    }
++}
++
++static int is_sx(int r) { return r == 0 || ((S.v.sx | S.known) & BIT(r)); }
++
++/* The i32 on the stack, sign-extended, becomes the register. */
++static void pop32(int r)
++{
++    if (r == 0) { op(W_DROP); return; }
++    set(local32(r));
++    S.v.v32 |= BIT(r);
++    S.v.sx |= BIT(r);
++    S.v.v64 &= ~BIT(r);
++    S.known &= ~BIT(r);
++    S.dirty |= BIT(r);
++    g_written |= BIT(r);
++}
++
++static void pop64(int r)
++{
++    if (r == 0) { op(W_DROP); return; }
++    set(local64(r));
++    S.v.v64 |= BIT(r);
++    S.v.v32 &= ~BIT(r);
++    S.v.sx &= ~BIT(r);
++    S.known &= ~BIT(r);
++    S.dirty |= BIT(r);
++    g_written |= BIT(r);
++}
++
++static void set_known(int r, int32_t value)
++{
++    if (r == 0) { return; }
++    S.known |= BIT(r);
++    S.value[r] = value;
++    S.v.sx |= BIT(r);
++    S.v.v32 &= ~BIT(r);
++    S.v.v64 &= ~BIT(r);
++    S.dirty |= BIT(r);
++    g_written |= BIT(r);
++}
++
++/* Something else wrote the register in memory. */
++static void forget(int r)
++{
++    const uint64_t keep = ~BIT(r);
++    S.v.v32 &= keep;
++    S.v.v64 &= keep;
++    S.v.sx &= keep;
++    S.known &= keep;
++    S.dirty &= keep;
++    g_written |= BIT(r);
++}
++
++static void copy_reg(int to, int from)
++{
++    if (from == 0 || (S.known & BIT(from))) { set_known(to, from == 0 ? 0 : S.value[from]); }
++    else if (is_sx(from)) { push32(from); pop32(to); }
++    else { push64(from); pop64(to); }
++}
++
++static void write_back(void)
++{
++    int r;
++    for (r = 1; r < GUEST_REGS; ++r) {
++        if (!(S.dirty & BIT(r))) { continue; }
++        at();
++        if (S.known & BIT(r)) { i64c(S.value[r]); }
++        else if (S.v.v64 & BIT(r)) { get(local64(r)); }
++        else { get(local32(r)); op(W_I64_EXTEND_S); }
++        store_at(W_I64_STORE, 3, reg_ptr(r));
++    }
++}
++
++static void flush(void)
++{
++    write_back();
++    S.dirty = 0;
++}
++
++/* ------------------------------------------------------------------------
++ * Time, and leaving
++ * ------------------------------------------------------------------------ */
++
++/* Count the instructions up to (not including) `next`. The interpreter only
++ * counts at jumps, but whatever looks at the count adds the instructions since
++ * then itself, so counting earlier makes no difference. */
++static void count_to(int next, int keep_on_stack)
++{
++    get(CYCLES);
++    i32c((next - S.last) * g_cpo);
++    op(W_I32_ADD);
++    if (keep_on_stack) { tee(CYCLES); } else { set(CYCLES); }
++}
++
++/* `at_branch` >= 0: the instruction is the delay slot of that branch, and the
++ * branch has had no effect yet, so both are left to the interpreter. */
++static void hand_over(int i, int at_branch)
++{
++    write_back();
++    i32c(ptr_of(at_branch >= 0 ? at_branch : i));
++    i32c(addr_of(S.last));
++    get(CYCLES);
++    call(FN_HAND_OVER);
++    op(W_RETURN);
++}
++
++static void hand_over_if(int i, int at_branch)
++{
++    open(W_IF, OTHER, 0);
++    hand_over(i, at_branch);
++    close();
++}
++
++/* Going on outside the region; registers are written back already. */
++static void leave_at(int i)
++{
++    i32c(ptr_of(i));
++    get(CYCLES);
++    call(FN_LEAVE);
++    op(W_RETURN);
++}
++
++/* A jump that leaves the region. */
++static void leave_to(uint32_t target)
++{
++    if (target >= g_page->start && target < g_page->end) {
++        i32c(ptr_of((target & 0xfff) >> 2));
++        get(CYCLES);
++        call(FN_LEAVE);
++    } else {
++        i32c(target);
++        get(CYCLES);
++        call(FN_JUMP);
++    }
++    op(W_RETURN);
++}
++
++/* ------------------------------------------------------------------------
++ * Memory
++ * ------------------------------------------------------------------------ */
++
++enum { DYNAMIC, FIXED, NEVER };
++
++/* Works out the RDRAM address of an access. DYNAMIC: in the local ADDRESS.
++ * FIXED: known now, in *fixed. NEVER: not RDRAM; the code has already left. */
++static int rdram_address(int i, int at_branch, int base, int32_t offset, uint32_t align, int size, uint32_t* fixed)
++{
++    if (base == 0 || (S.known & BIT(base))) {
++        const uint32_t address = (base ? S.value[base] : 0) + offset;
++        const uint32_t phys = (address & UINT32_C(0x1fffffff)) & ~(align - 1);
++        if ((address & UINT32_C(0xc0000000)) == UINT32_C(0x80000000) && phys + size <= g_dram_size) {
++            *fixed = phys;
++            return FIXED;
++        }
++        hand_over(i, at_branch);
++        g_dead = 1;
++        return NEVER;
++    }
++    push32(base);
++    if (offset) { i32c(offset); op(W_I32_ADD); }
++    i32c(UINT32_C(0xdfffffff) & ~(align - 1));
++    op(W_I32_AND);
++    i32c(UINT32_C(0x80000000));
++    op(W_I32_XOR);
++    tee(ADDRESS);
++    i32c(g_dram_size - (size > (int) align ? size - align : 0));
++    op(W_I32_GE_U);
++    hand_over_if(i, at_branch);
++    return DYNAMIC;
++}
++
++static void push_address(int mode, uint32_t fixed, uint32_t flip)
++{
++    if (mode == FIXED) { i32c(fixed ^ flip); return; }
++    get(ADDRESS);
++    if (flip) { i32c(flip); op(W_I32_XOR); }
++}
++
++static void gen_load(int i, int at_branch)
++{
++    const uint32_t w = g_instr[i].word;
++    const int rt = field_rt(w), base = field_rs(w);
++    uint32_t align = 4, flip = 0, fixed = 0;
++    uint8_t code = W_I32_LOAD;
++    int size = 4, align_log = 2, mode;
++
++    switch (g_instr[i].op) {
++    case R4300_OP_LB: code = W_I32_LOAD8_S; align = size = 1; flip = 3; align_log = 0; break;
++    case R4300_OP_LBU: code = W_I32_LOAD8_U; align = size = 1; flip = 3; align_log = 0; break;
++    case R4300_OP_LH: code = W_I32_LOAD16_S; align = size = 2; flip = 2; align_log = 1; break;
++    case R4300_OP_LHU: code = W_I32_LOAD16_U; align = size = 2; flip = 2; align_log = 1; break;
++    case R4300_OP_LWU: code = W_I64_LOAD32_U; break;
++    case R4300_OP_LD: code = W_I64_LOAD; size = 8; break;
++    }
++    mode = rdram_address(i, at_branch, base, field_imm(w), align, size, &fixed);
++    if (mode == NEVER) { return; }
++    push_address(mode, fixed, flip);
++    mem(code, align_log, g_dram);
++    if (code == W_I64_LOAD) { i64c(32); op(W_I64_ROTL); }
++    if (code == W_I64_LOAD || code == W_I64_LOAD32_U) { pop64(rt); } else { pop32(rt); }
++}
++
++/* Runs the plain store when the page holds no decoded code. */
++static void open_page_check(int mode, uint32_t fixed)
++{
++    if (mode == FIXED) {
++        load_at(W_I32_LOAD8_U, 0, g_page_free + (fixed >> 12));
++    } else {
++        get(ADDRESS);
++        i32c(12);
++        op(W_I32_SHR_U);
++        mem(W_I32_LOAD8_U, 0, (uint32_t) (uintptr_t) g_page_free);
++    }
++    open(W_IF, OTHER, 0);
++}
++
++static void gen_store(int i, int at_branch)
++{
++    const uint32_t w = g_instr[i].word;
++    const int rt = field_rt(w), base = field_rs(w);
++    uint32_t align = 4, flip = 0, fixed = 0;
++    uint8_t code = W_I32_STORE;
++    int align_log = 2, mode, kind = STORE_WORD;
++
++    switch (g_instr[i].op) {
++    case R4300_OP_SB: code = W_I32_STORE8; align = 1; flip = 3; align_log = 0; kind = STORE_BYTE; break;
++    case R4300_OP_SH: code = W_I32_STORE16; align = 2; flip = 2; align_log = 1; kind = STORE_HALF; break;
++    }
++    mode = rdram_address(i, at_branch, base, field_imm(w), align, align, &fixed);
++    if (mode == NEVER) { return; }
++    ensure32(rt);
++    open_page_check(mode, fixed);
++    push_address(mode, fixed, flip);
++    push32(rt);
++    mem(code, align_log, g_dram);
++    op(W_ELSE);
++    push_address(mode, fixed, 0);
++    push32(rt);
++    i32c(kind);
++    call(FN_STORE);
++    close();
++}
++
++/* The 64-bit value is in the wide scratch local. */
++static void gen_store64(int mode, uint32_t fixed)
++{
++    open_page_check(mode, fixed);
++    push_address(mode, fixed, 0);
++    get(wide_scratch());
++    i64c(32);
++    op(W_I64_ROTL);
++    mem(W_I64_STORE, 2, g_dram);
++    op(W_ELSE);
++    push_address(mode, fixed, 0);
++    get(wide_scratch());
++    call(FN_STORE64);
++    close();
++}
++
++/* ------------------------------------------------------------------------
++ * FPU
++ * ------------------------------------------------------------------------ */
++
++static const void* single(int r) { return r4300_cp1_regs_simple(&g_cpu->cp1)[r]; }
++static const void* pair(int r) { return r4300_cp1_regs_double(&g_cpu->cp1)[r]; }
++static const void* fcr31(void) { return r4300_cp1_fcr31(&g_cpu->cp1); }
++
++static void check_cop1(int i, int at_branch)
++{
++    if (S.v.cop1) { return; }
++    load_at(W_I32_LOAD, 2, &r4300_cp0_regs(&g_cpu->cp0)[CP0_STATUS_REG]);
++    i32c(CP0_STATUS_CU1);
++    op(W_I32_AND);
++    op(W_I32_EQZ);
++    hand_over_if(i, at_branch);
++    S.v.cop1 = 1;
++}
++
++static void load_single(int r) { load_at(W_F32_LOAD, 2, single(r)); }
++static void load_pair(int r) { load_at(W_F64_LOAD, 3, pair(r)); }
++static void store_single(int r) { store_at(W_F32_STORE, 2, single(r)); }
++static void store_pair(int r) { store_at(W_F64_STORE, 3, pair(r)); }
++
++static void gen_fpu_memory(int i, int at_branch)
++{
++    const uint32_t w = g_instr[i].word;
++    const int ft = field_rt(w), base = field_rs(w), opcode = g_instr[i].op;
++    const int wide = opcode == R4300_OP_LDC1 || opcode == R4300_OP_SDC1;
++    uint32_t fixed = 0;
++    int mode;
++
++    check_cop1(i, at_branch);
++    mode = rdram_address(i, at_branch, base, field_imm(w), 4, wide ? 8 : 4, &fixed);
++    if (mode == NEVER) { return; }
++    switch (opcode) {
++    case R4300_OP_LWC1:
++        at();
++        push_address(mode, fixed, 0);
++        mem(W_I32_LOAD, 2, g_dram);
++        store_at(W_I32_STORE, 2, single(ft));
++        break;
++    case R4300_OP_LDC1:
++        at();
++        push_address(mode, fixed, 0);
++        mem(W_I64_LOAD, 2, g_dram);
++        i64c(32);
++        op(W_I64_ROTL);
++        store_at(W_I64_STORE, 3, pair(ft));
++        break;
++    case R4300_OP_SWC1:
++        load_at(W_I32_LOAD, 2, single(ft));
++        set(VALUE);
++        open_page_check(mode, fixed);
++        push_address(mode, fixed, 0);
++        get(VALUE);
++        mem(W_I32_STORE, 2, g_dram);
++        op(W_ELSE);
++        push_address(mode, fixed, 0);
++        get(VALUE);
++        i32c(STORE_WORD);
++        call(FN_STORE);
++        close();
++        break;
++    case R4300_OP_SDC1:
++        load_at(W_I64_LOAD, 3, pair(ft));
++        set(wide_scratch());
++        gen_store64(mode, fixed);
++        break;
++    }
++}
++
++/* C.cond.fmt: leaves 0 or 1 in FLAG and updates FCR31. */
++static void gen_compare(int opcode, int wide, int fs, int ft)
++{
++    /* unordered: result when an operand is NaN */
++    int test = 0, unordered = 0;
++    switch (opcode) {
++    case R4300_OP_CP1_C_F: case R4300_OP_CP1_C_SF: case R4300_OP_CP1_C_NGLE: break;
++    case R4300_OP_CP1_C_UN: unordered = 1; break;
++    case R4300_OP_CP1_C_EQ: case R4300_OP_CP1_C_SEQ: case R4300_OP_CP1_C_NGL: test = 1; break;
++    case R4300_OP_CP1_C_UEQ: test = 1; unordered = 1; break;
++    case R4300_OP_CP1_C_OLT: case R4300_OP_CP1_C_LT: case R4300_OP_CP1_C_NGE: test = 2; break;
++    case R4300_OP_CP1_C_ULT: test = 2; unordered = 1; break;
++    case R4300_OP_CP1_C_OLE: case R4300_OP_CP1_C_LE: case R4300_OP_CP1_C_NGT: test = 3; break;
++    case R4300_OP_CP1_C_ULE: test = 3; unordered = 1; break;
++    }
++#define LOAD(r) do { if (wide) { load_pair(r); } else { load_single(r); } } while (0)
++    if (test == 0) {
++        i32c(0);
++    } else {
++        LOAD(fs);
++        LOAD(ft);
++        op(test == 1 ? (wide ? W_F64_EQ : W_F32_EQ) : test == 2 ? (wide ? W_F64_LT : W_F32_LT) : (wide ? W_F64_LE : W_F32_LE));
++    }
++    if (unordered) {
++        LOAD(fs); LOAD(fs); op(wide ? W_F64_NE : W_F32_NE); op(W_I32_OR);
++        LOAD(ft); LOAD(ft); op(wide ? W_F64_NE : W_F32_NE); op(W_I32_OR);
++    }
++#undef LOAD
++    set(FLAG);
++    at();
++    load_at(W_I32_LOAD, 2, fcr31());
++    i32c(~UINT32_C(0x800000));
++    op(W_I32_AND);
++    get(FLAG);
++    i32c(23);
++    op(W_I32_SHL);
++    op(W_I32_OR);
++    store_at(W_I32_STORE, 2, fcr31());
++    S.flag = 1;
++}
++
++static void gen_fpu(int i, int at_branch)
++{
++    const uint32_t w = g_instr[i].word;
++    const int opcode = g_instr[i].op, format = field_rs(w);
++    const int ft = field_rt(w), fs = field_rd(w), fd = field_sa(w);
++    const int wide = format == 0x11;
++
++    check_cop1(i, at_branch);
++    switch (opcode) {
++    case R4300_OP_MFC1:
++        load_at(W_I32_LOAD, 2, single(fs));
++        pop32(ft);
++        return;
++    case R4300_OP_MTC1:
++        at();
++        push32(ft);
++        store_at(W_I32_STORE, 2, single(fs));
++        return;
++    case R4300_OP_DMFC1:
++        load_at(W_I64_LOAD, 3, pair(fs));
++        pop64(ft);
++        return;
++    case R4300_OP_DMTC1:
++        at();
++        push64(ft);
++        store_at(W_I64_STORE, 3, pair(fs));
++        return;
++    case R4300_OP_CFC1:
++        if (fs == 31) { load_at(W_I32_LOAD, 2, fcr31()); pop32(ft); }
++        else if (fs == 0) { load_at(W_I32_LOAD, 2, r4300_cp1_fcr0(&g_cpu->cp1)); pop32(ft); }
++        return;
++
++    case R4300_OP_CP1_ADD: case R4300_OP_CP1_SUB: case R4300_OP_CP1_MUL: case R4300_OP_CP1_DIV: {
++        const int which = opcode == R4300_OP_CP1_ADD ? 0 : opcode == R4300_OP_CP1_SUB ? 1 : opcode == R4300_OP_CP1_MUL ? 2 : 3;
++        at();
++        if (wide) { load_pair(fs); load_pair(ft); op(W_F64_ADD + which); store_pair(fd); }
++        else { load_single(fs); load_single(ft); op(W_F32_ADD + which); store_single(fd); }
++        return;
++    }
++    case R4300_OP_CP1_SQRT: case R4300_OP_CP1_ABS: case R4300_OP_CP1_NEG: {
++        const uint8_t code = opcode == R4300_OP_CP1_SQRT ? W_F32_SQRT : opcode == R4300_OP_CP1_ABS ? W_F32_ABS : W_F32_NEG;
++        at();
++        if (wide) { load_pair(fs); op(code + (W_F64_ABS - W_F32_ABS)); store_pair(fd); }
++        else { load_single(fs); op(code); store_single(fd); }
++        return;
++    }
++    case R4300_OP_CP1_MOV:
++        at();
++        if (wide) { load_at(W_I64_LOAD, 3, pair(fs)); store_at(W_I64_STORE, 3, pair(fd)); }
++        else { load_at(W_I32_LOAD, 2, single(fs)); store_at(W_I32_STORE, 2, single(fd)); }
++        return;
++
++    case R4300_OP_CP1_CVT_S:
++        at();
++        if (format == 0x11) { load_pair(fs); op(W_F32_FROM_F64); }
++        else if (format == 0x14) { load_at(W_I32_LOAD, 2, single(fs)); op(W_F32_FROM_I32); }
++        else { load_at(W_I64_LOAD, 3, pair(fs)); op(W_F32_FROM_I64); }
++        store_single(fd);
++        return;
++    case R4300_OP_CP1_CVT_D:
++        at();
++        if (format == 0x10) { load_single(fs); op(W_F64_FROM_F32); }
++        else if (format == 0x14) { load_at(W_I32_LOAD, 2, single(fs)); op(W_F64_FROM_I32); }
++        else { load_at(W_I64_LOAD, 3, pair(fs)); op(W_F64_FROM_I64); }
++        store_pair(fd);
++        return;
++
++    case R4300_OP_CP1_TRUNC_W: {
++        /* Same result as the interpreter for values that do not fit. */
++        const float limit32 = 2147483648.0f;
++        const double limit64 = 2147483648.0;
++        at();
++        if (wide) {
++            load_pair(fs); op(W_TEE); num(f64_scratch());
++            op(W_F64_ABS); op(W_F64_CONST); if (!g_dry) { add_bytes(&g_body, &limit64, 8); } op(W_F64_LT);
++            op(W_IF); op(W_I32); get(f64_scratch()); op(W_I32_TRUNC_F64_S);
++        } else {
++            load_single(fs); op(W_TEE); num(f32_scratch());
++            op(W_F32_ABS); op(W_F32_CONST); if (!g_dry) { add_bytes(&g_body, &limit32, 4); } op(W_F32_LT);
++            op(W_IF); op(W_I32); get(f32_scratch()); op(W_I32_TRUNC_F32_S);
++        }
++        op(W_ELSE); i32c(INT32_MIN); op(W_END);
++        store_at(W_I32_STORE, 2, single(fd));
++        return;
++    }
++    default:
++        gen_compare(opcode, wide, fs, ft);
++        return;
++    }
++}
++
++/* ------------------------------------------------------------------------
++ * Other instructions
++ * ------------------------------------------------------------------------ */
++
++static void compare(uint8_t code32, int rs, int rt)
++{
++    if (is_sx(rs) && is_sx(rt)) { push32(rs); push32(rt); op(code32); }
++    else { push64(rs); push64(rt); op(code32 + (W_I64_EQ - W_I32_EQ)); }
++}
++
++static void compare_imm(uint8_t code32, int rs, int32_t imm)
++{
++    if (is_sx(rs)) { push32(rs); i32c(imm); op(code32); }
++    else { push64(rs); i64c(imm); op(code32 + (W_I64_EQ - W_I32_EQ)); }
++}
++
++static void bitwise(uint8_t code32, int rd, int rs, int rt)
++{
++    if (is_sx(rs) && is_sx(rt)) { push32(rs); push32(rt); op(code32); }
++    else { push64(rs); push64(rt); op(code32 + (W_I64_AND - W_I32_AND)); }
++}
++
++static void shift64(uint8_t code, int rd, int rt, int amount)
++{
++    push64(rt);
++    i64c(amount);
++    op(code);
++    pop64(rd);
++}
++
++static void shift64_by(uint8_t code, int rd, int rt, int rs)
++{
++    push64(rt);
++    push32(rs);
++    op(W_I64_EXTEND_U);
++    op(code);
++    pop64(rd);
++}
++
++static void gen_call_op(int i, int at_branch)
++{
++    const uint32_t w = g_instr[i].word;
++    const int opcode = g_instr[i].op, rt = field_rt(w);
++    const int memory = (w >> 26) >= 0x1a;
++    uint32_t fixed;
++
++    if (is_cop1(w)) { check_cop1(i, at_branch); }
++    if (memory) {
++        const uint32_t align = opcode == R4300_OP_LDL || opcode == R4300_OP_LDR || opcode == R4300_OP_SDL || opcode == R4300_OP_SDR ? 8 : 4;
++        if (rdram_address(i, at_branch, field_rs(w), field_imm(w), align, align, &fixed) == NEVER) { return; }
++    }
++    flush();
++    at();
++    i32c(ptr_of(i));
++    store_at(W_I32_STORE, 2, &g_cpu->pc);
++    i32c((uint32_t) (uintptr_t) wasm_jit_single_op(g_page->block + i));
++    op(W_CALL_INDIRECT);
++    num(TY_V);
++    num(0);
++    switch (opcode) {
++    case R4300_OP_LWL: case R4300_OP_LWR: case R4300_OP_LDL: case R4300_OP_LDR:
++        forget(rt);
++        break;
++    case R4300_OP_DMULT: case R4300_OP_DMULTU: case R4300_OP_DDIV: case R4300_OP_DDIVU:
++        forget(REG_HI);
++        forget(REG_LO);
++        break;
++    case R4300_OP_CTC1:
++        S.flag = 0;
++        break;
++    }
++}
++
++static void gen_instr(int i, int at_branch)
++{
++    const uint32_t w = g_instr[i].word;
++    const int opcode = g_instr[i].op, rs = field_rs(w), rt = field_rt(w), rd = field_rd(w), sa = field_sa(w);
++    const int32_t imm = field_imm(w);
++
++    if (g_instr[i].kind == CALL_OP) {
++        gen_call_op(i, at_branch);
++        return;
++    }
++
++    switch (opcode) {
++    case R4300_OP_NOP: case R4300_OP_SYNC: case R4300_OP_CACHE:
++        break;
++
++    case R4300_OP_LB: case R4300_OP_LBU: case R4300_OP_LH: case R4300_OP_LHU:
++    case R4300_OP_LW: case R4300_OP_LWU: case R4300_OP_LD:
++        gen_load(i, at_branch);
++        break;
++    case R4300_OP_SB: case R4300_OP_SH: case R4300_OP_SW:
++        gen_store(i, at_branch);
++        break;
++    case R4300_OP_SD: {
++        uint32_t fixed = 0;
++        const int mode = rdram_address(i, at_branch, rs, imm, 4, 8, &fixed);
++        if (mode == NEVER) { break; }
++        push64(rt);
++        set(wide_scratch());
++        gen_store64(mode, fixed);
++        break;
++    }
++    case R4300_OP_LWC1: case R4300_OP_LDC1: case R4300_OP_SWC1: case R4300_OP_SDC1:
++        gen_fpu_memory(i, at_branch);
++        break;
++
++    case R4300_OP_LUI:
++        set_known(rt, (int32_t) ((uint32_t) imm << 16));
++        break;
++    case R4300_OP_ADDI: case R4300_OP_ADDIU:
++        if (rs == 0) { set_known(rt, imm); }
++        else if (S.known & BIT(rs)) { set_known(rt, (int32_t) ((uint32_t) S.value[rs] + (uint32_t) imm)); }
++        else { push32(rs); if (imm) { i32c(imm); op(W_I32_ADD); } pop32(rt); }
++        break;
++    case R4300_OP_ADD: case R4300_OP_ADDU:
++        push32(rs);
++        if (rt) { push32(rt); op(W_I32_ADD); }
++        pop32(rd);
++        break;
++    case R4300_OP_SUB: case R4300_OP_SUBU:
++        push32(rs); push32(rt); op(W_I32_SUB); pop32(rd);
++        break;
++    case R4300_OP_DADD: case R4300_OP_DADDU:
++        if (rt == 0) { copy_reg(rd, rs); }
++        else if (rs == 0) { copy_reg(rd, rt); }
++        else { push64(rs); push64(rt); op(W_I64_ADD); pop64(rd); }
++        break;
++    case R4300_OP_DADDI: case R4300_OP_DADDIU:
++        if (rs == 0) { set_known(rt, imm); }
++        else { push64(rs); i64c(imm); op(W_I64_ADD); pop64(rt); }
++        break;
++    case R4300_OP_DSUB: case R4300_OP_DSUBU:
++        push64(rs); push64(rt); op(W_I64_SUB); pop64(rd);
++        break;
++
++    case R4300_OP_SLT: compare(W_I32_LT_S, rs, rt); pop32(rd); break;
++    case R4300_OP_SLTU: compare(W_I32_LT_U, rs, rt); pop32(rd); break;
++    case R4300_OP_SLTI: compare_imm(W_I32_LT_S, rs, imm); pop32(rt); break;
++    case R4300_OP_SLTIU: compare_imm(W_I32_LT_U, rs, imm); pop32(rt); break;
++
++    case R4300_OP_OR:
++        if (rt == 0) { copy_reg(rd, rs); break; }
++        if (rs == 0) { copy_reg(rd, rt); break; }
++        /* fall through */
++    case R4300_OP_AND: case R4300_OP_XOR: {
++        const int narrow = is_sx(rs) && is_sx(rt);
++        bitwise(opcode == R4300_OP_AND ? W_I32_AND : opcode == R4300_OP_OR ? W_I32_OR : W_I32_XOR, rd, rs, rt);
++        if (narrow) { pop32(rd); } else { pop64(rd); }
++        break;
++    }
++    case R4300_OP_NOR: {
++        const int narrow = is_sx(rs) && is_sx(rt);
++        bitwise(W_I32_OR, rd, rs, rt);
++        if (narrow) { i32c(-1); op(W_I32_XOR); pop32(rd); } else { i64c(-1); op(W_I64_XOR); pop64(rd); }
++        break;
++    }
++    case R4300_OP_ANDI:
++        push32(rs); i32c(imm & 0xffff); op(W_I32_AND); pop32(rt);
++        break;
++    case R4300_OP_ORI:
++        if (rs == 0) { set_known(rt, imm & 0xffff); }
++        else if (S.known & BIT(rs)) { set_known(rt, S.value[rs] | (imm & 0xffff)); }
++        else if (is_sx(rs)) { push32(rs); i32c(imm & 0xffff); op(W_I32_OR); pop32(rt); }
++        else { push64(rs); i64c(imm & 0xffff); op(W_I64_OR); pop64(rt); }
++        break;
++    case R4300_OP_XORI:
++        if (is_sx(rs)) { push32(rs); i32c(imm & 0xffff); op(W_I32_XOR); pop32(rt); }
++        else { push64(rs); i64c(imm & 0xffff); op(W_I64_XOR); pop64(rt); }
++        break;
++
++    case R4300_OP_SLL: push32(rt); if (sa) { i32c(sa); op(W_I32_SHL); } pop32(rd); break;
++    case R4300_OP_SRL: push32(rt); if (sa) { i32c(sa); op(W_I32_SHR_U); } pop32(rd); break;
++    case R4300_OP_SRA: push32(rt); if (sa) { i32c(sa); op(W_I32_SHR_S); } pop32(rd); break;
++    case R4300_OP_SLLV: push32(rt); push32(rs); op(W_I32_SHL); pop32(rd); break;
++    case R4300_OP_SRLV: push32(rt); push32(rs); op(W_I32_SHR_U); pop32(rd); break;
++    case R4300_OP_SRAV: push32(rt); push32(rs); op(W_I32_SHR_S); pop32(rd); break;
++    case R4300_OP_DSLL: shift64(W_I64_SHL, rd, rt, sa); break;
++    case R4300_OP_DSRL: shift64(W_I64_SHR_U, rd, rt, sa); break;
++    case R4300_OP_DSRA: shift64(W_I64_SHR_S, rd, rt, sa); break;
++    case R4300_OP_DSLL32: shift64(W_I64_SHL, rd, rt, sa + 32); break;
++    case R4300_OP_DSRL32: shift64(W_I64_SHR_U, rd, rt, sa + 32); break;
++    case R4300_OP_DSRA32:
++        /* The high half, sign-extended: ends as a plain 32-bit value. */
++        push64(rt); i64c(sa + 32); op(W_I64_SHR_S); op(W_I32_WRAP); pop32(rd);
++        break;
++    case R4300_OP_DSLLV: shift64_by(W_I64_SHL, rd, rt, rs); break;
++    case R4300_OP_DSRLV: shift64_by(W_I64_SHR_U, rd, rt, rs); break;
++    case R4300_OP_DSRAV: shift64_by(W_I64_SHR_S, rd, rt, rs); break;
++
++    case R4300_OP_MULT: case R4300_OP_MULTU: {
++        const uint8_t extend = opcode == R4300_OP_MULT ? W_I64_EXTEND_S : W_I64_EXTEND_U;
++        push32(rs); op(extend); push32(rt); op(extend); op(W_I64_MUL); set(wide_scratch());
++        get(wide_scratch()); op(W_I32_WRAP); pop32(REG_LO);
++        get(wide_scratch()); i64c(32); op(W_I64_SHR_U); op(W_I32_WRAP); pop32(REG_HI);
++        break;
++    }
++    case R4300_OP_DIV: case R4300_OP_DIVU:
++        push32(rs); push32(rt); call(opcode == R4300_OP_DIV ? FN_DIV : FN_DIVU); set(wide_scratch());
++        get(wide_scratch()); op(W_I32_WRAP); pop32(REG_LO);
++        get(wide_scratch()); i64c(32); op(W_I64_SHR_U); op(W_I32_WRAP); pop32(REG_HI);
++        break;
++    case R4300_OP_MFHI: copy_reg(rd, REG_HI); break;
++    case R4300_OP_MFLO: copy_reg(rd, REG_LO); break;
++    case R4300_OP_MTHI: copy_reg(REG_HI, rs); break;
++    case R4300_OP_MTLO: copy_reg(REG_LO, rs); break;
++
++    case R4300_OP_MFC0:
++        if (rd == CP0_COUNT_REG) {
++            count_to(i, 1);
++            i32c(addr_of(i));
++            call(FN_COUNT);
++            S.last = i;
++        } else {
++            load_at(W_I32_LOAD, 2, &r4300_cp0_regs(&g_cpu->cp0)[rd]);
++        }
++        pop32(rt);
++        break;
++
++    case R4300_OP_TEQ: compare(W_I32_EQ, rs, rt); hand_over_if(i, at_branch); break;
++    case R4300_OP_TNE: compare(W_I32_NE, rs, rt); hand_over_if(i, at_branch); break;
++    case R4300_OP_TGE: compare(W_I32_GE_S, rs, rt); hand_over_if(i, at_branch); break;
++    case R4300_OP_TGEU: compare(W_I32_GE_U, rs, rt); hand_over_if(i, at_branch); break;
++    case R4300_OP_TLT: compare(W_I32_LT_S, rs, rt); hand_over_if(i, at_branch); break;
++    case R4300_OP_TLTU: compare(W_I32_LT_U, rs, rt); hand_over_if(i, at_branch); break;
++    case R4300_OP_TEQI: compare_imm(W_I32_EQ, rs, imm); hand_over_if(i, at_branch); break;
++    case R4300_OP_TNEI: compare_imm(W_I32_NE, rs, imm); hand_over_if(i, at_branch); break;
++    case R4300_OP_TGEI: compare_imm(W_I32_GE_S, rs, imm); hand_over_if(i, at_branch); break;
++    case R4300_OP_TGEIU: compare_imm(W_I32_GE_U, rs, imm); hand_over_if(i, at_branch); break;
++    case R4300_OP_TLTI: compare_imm(W_I32_LT_S, rs, imm); hand_over_if(i, at_branch); break;
++    case R4300_OP_TLTIU: compare_imm(W_I32_LT_U, rs, imm); hand_over_if(i, at_branch); break;
++
++    default:
++        gen_fpu(i, at_branch);
++        break;
++    }
++}
++
++/* ------------------------------------------------------------------------
++ * Blocks
++ * ------------------------------------------------------------------------ */
++
++static void meet(struct valid* a, const struct valid* b)
++{
++    a->v32 &= b->v32;
++    a->v64 &= b->v64;
++    a->sx &= b->sx;
++    a->cop1 &= b->cop1;
++}
++
++static const struct valid k_everything = { ALL_REGS, ALL_REGS, ALL_REGS, 1 };
++
++/* The current state reaches the start of `block` from above. */
++static void arrives_at(int block)
++{
++    struct basic_block* to = &g_blocks[block];
++    if (!to->reached) { to->reached = 1; to->in = S.v; }
++    else { meet(&to->in, &S.v); }
++}
++
++/* Code that every jump to `block` needs first; 1 when there is any. */
++static int jump_needs_code(int block)
++{
++    const struct basic_block* to = &g_blocks[block];
++    if (block > g_current) { return 0; }
++    if (to->loop_end < g_current) { return 1; }
++    return ((to->loop.v32 & ~S.v.v32) | (to->loop.v64 & ~S.v.v64)) != 0;
++}
++
++/* Jump to a block of the region. Registers are written back already. */
++static void jump_to(int block)
++{
++    struct basic_block* to = &g_blocks[block];
++
++    if (block > g_current) {
++        arrives_at(block);
++        br(W_BR, FORWARD, block);
++    } else if (to->loop_end >= g_current) {
++        const struct valid before = S.v;
++        meet(&to->back, &S.v);
++        put_in_locals(&to->loop);
++        if (!g_dry && (to->loop.sx & ~S.v.sx)) { FAIL(3); }
++        br(W_BR, LOOP_START, block);
++        S.v = before;
++    } else {
++        i32c(to->number);
++        set(STEP);
++        br(W_BR, DISPATCH, 0);
++    }
++}
++
++/* Go on at instruction `next` after a branch that was not taken. */
++static void go_on_at(int next, int block)
++{
++    if (block >= 0) {
++        arrives_at(block);
++        if (block != g_current + 1) { br(W_BR, FORWARD, block); }
++    } else {
++        leave_at(next);
++    }
++}
++
++static void push_condition(int i)
++{
++    const uint32_t w = g_instr[i].word, primary = w >> 26;
++    const int rs = field_rs(w), rt = field_rt(w);
++    switch (primary) {
++    case 0x04: case 0x14: compare(W_I32_EQ, rs, rt); break;
++    case 0x05: case 0x15: compare(W_I32_NE, rs, rt); break;
++    case 0x06: case 0x16: compare_imm(W_I32_LE_S, rs, 0); break;
++    case 0x07: case 0x17: compare_imm(W_I32_GT_S, rs, 0); break;
++    case 0x01: compare_imm(rt & 1 ? W_I32_GE_S : W_I32_LT_S, rs, 0); break;
++    default:
++        if (S.flag) {
++            get(FLAG);
++        } else {
++            load_at(W_I32_LOAD, 2, fcr31());
++            i32c(23);
++            op(W_I32_SHR_U);
++            i32c(1);
++            op(W_I32_AND);
++        }
++        if (!(rt & 1)) { op(W_I32_EQZ); }
++        break;
++    }
++}
++
++static void gen_link(int i)
++{
++    const int link = link_of(i);
++    if (link) { set_known(link, (int32_t) (addr_of(i) + 8)); }
++}
++
++static void open_if_interrupt_due(void)
++{
++    /* the new cycle count is on the stack */
++    i32c(0);
++    op(W_I32_GE_S);
++    open(W_IF, OTHER, 0);
++}
++
++static void take_jump(uint32_t target, int block)
++{
++    if (block >= 0) { jump_to(block); } else { leave_to(target); }
++}
++
++static void gen_branch(int i, int target_block, int next_block)
++{
++    const struct guest_instr* g = &g_instr[i];
++    const int always = g->kind == JUMP || g->kind == CALL_FN || (g->kind == BRANCH && always_taken(i));
++    const uint32_t target = g->kind == BRANCH ? addr_of(branch_target(i)) : jump_target(i);
++
++    if (g->kind == BRANCH && (g->word >> 26) == 0x11) { check_cop1(i, -1); }
++
++    if (g->kind == JUMP_REG || g->kind == CALL_REG) {
++        push32(field_rs(g->word));
++        set(TAKEN); /* here: where to go */
++        gen_instr(i + 1, i);
++        if (g_dead) { return; }
++        gen_link(i);
++        flush();
++        count_to(i + 2, 0);
++        get(TAKEN);
++        get(CYCLES);
++        call(FN_JUMP);
++        op(W_RETURN);
++        return;
++    }
++
++    if (always) {
++        gen_instr(i + 1, i);
++        if (g_dead) { return; }
++        gen_link(i);
++        flush();
++        if (target_block >= 0) {
++            count_to(i + 2, 1);
++            open_if_interrupt_due();
++            leave_to(target);
++            close();
++        } else {
++            count_to(i + 2, 0);
++        }
++        take_jump(target, target_block);
++        return;
++    }
++
++    push_condition(i);
++    set(TAKEN);
++
++    if (is_likely(i)) {
++        struct state before;
++        const uint64_t written = g_written;
++        int dead;
++
++        /* The link register is written whether or not the branch is taken; the
++         * delay slot does not use it. */
++        flush();
++        before = S;
++        get(TAKEN);
++        open(W_IF, OTHER, 0);
++        gen_instr(i + 1, i);
++        dead = g_dead;
++        if (!dead) {
++            gen_link(i);
++            flush();
++            if (target_block >= 0) {
++                count_to(i + 2, 1);
++                open_if_interrupt_due();
++                leave_to(target);
++                close();
++            } else {
++                count_to(i + 2, 0);
++            }
++            take_jump(target, target_block);
++        }
++        close();
++        S = before;
++        g_dead = 0;
++        g_written = written;
++        gen_link(i);
++        flush();
++    } else {
++        gen_instr(i + 1, i);
++        if (g_dead) { return; }
++        gen_link(i);
++        flush();
++    }
++
++    /* Not taken (likely), or both ways still open (ordinary). */
++    if (is_likely(i)) {
++        if (next_block >= 0) {
++            count_to(i + 2, 1);
++            open_if_interrupt_due();
++            leave_at(i + 2);
++            close();
++        } else {
++            count_to(i + 2, 0);
++        }
++        go_on_at(i + 2, next_block);
++        return;
++    }
++
++    count_to(i + 2, 1);
++    open_if_interrupt_due();
++    get(TAKEN);
++    open(W_IF, OTHER, 0);
++    leave_to(target);
++    close();
++    leave_at(i + 2);
++    close();
++
++    get(TAKEN);
++    if (target_block > g_current && !jump_needs_code(target_block)) {
++        arrives_at(target_block);
++        br(W_BR_IF, FORWARD, target_block);
++    } else if (target_block >= 0 && !jump_needs_code(target_block)) {
++        meet(&g_blocks[target_block].back, &S.v);
++        if (!g_dry && (g_blocks[target_block].loop.sx & ~S.v.sx)) { FAIL(4); }
++        br(W_BR_IF, LOOP_START, target_block);
++    } else {
++        open(W_IF, OTHER, 0);
++        take_jump(target, target_block);
++        close();
++    }
++    go_on_at(i + 2, next_block);
++}
++
++/* `in`: what is valid when the block starts. */
++static void gen_block(int b, const struct valid* in)
++{
++    const struct basic_block* block = &g_blocks[b];
++    int i;
++
++    g_current = b;
++    g_dead = 0;
++    S.v = *in;
++    S.dirty = S.known = 0;
++    S.flag = 0;
++    S.last = block->start;
++
++    for (i = block->start; i < block->end; ++i) {
++        gen_instr(i, -1);
++        if (g_dead) { return; }
++    }
++
++    switch (block->term) {
++    case FALLS:
++        flush();
++        count_to(block->end, 0);
++        arrives_at(block->next);
++        break;
++    case LEAVES:
++    case ENDS_IN_HAND_OVER:
++        hand_over(block->end, -1);
++        break;
++    case ENDS_IN_BRANCH:
++        gen_branch(block->end, block->target, block->next);
++        break;
++    }
++}
++
++static void gen_loop(int head);
++
++static int g_order[ROOM_INSTR * 4];
++static int g_order_size;
++
++/* Blocks first..last, in order. `head` >= 0: they are the body of the closed
++ * loop that starts at `first`. */
++static void gen_blocks(int first, int last, int inside_loop)
++{
++    const int base = g_order_size;
++    int b, n = 0, j;
++
++    for (b = first; b <= last; ) {
++        const int is_loop = g_blocks[b].loop_end >= 0 && !(inside_loop && b == first);
++        if (g_order_size >= ROOM_INSTR * 4) { FAIL(5); return; }
++        g_order[g_order_size++] = b;
++        ++n;
++        b = is_loop ? g_blocks[b].loop_end + 1 : b + 1;
++    }
++    for (j = n - 1; j >= 0; --j) {
++        b = g_order[base + j];
++        if (g_blocks[b].labelled && !(inside_loop && b == first)) { open(W_BLOCK, FORWARD, b); }
++    }
++    if (!inside_loop) {
++        if (g_dispatch_count == 1) {
++            for (b = first; g_blocks[b].number < 0; ++b) { }
++            br(W_BR, FORWARD, b);
++        } else {
++            get(STEP);
++            op(W_BR_TABLE);
++            num(g_dispatch_count - 1);
++            for (b = first; b <= last; ++b) {
++                if (g_blocks[b].number >= 0) {
++                    int depth = 0;
++                    while (g_labels[g_label_count - 1 - depth].block != b) { ++depth; }
++                    num(depth);
++                }
++            }
++        }
++    }
++    for (j = 0; j < n; ++j) {
++        b = g_order[base + j];
++        if (inside_loop && b == first) {
++            gen_block(b, &g_blocks[b].loop);
++            continue;
++        }
++        if (g_blocks[b].labelled) { close(); }
++        if (!g_blocks[b].reached || g_blocks[b].number >= 0) { memset(&g_blocks[b].in, 0, sizeof(struct valid)); }
++        if (g_blocks[b].loop_end >= 0) { gen_loop(b); }
++        else { gen_block(b, &g_blocks[b].in); }
++    }
++    g_order_size = base;
++}
++
++/* Which registers the loop wants in locals is found by generating it without
++ * output first. They are fetched once before the loop. */
++static void gen_loop(int head)
++{
++    struct basic_block* block = &g_blocks[head];
++    const int end = block->loop_end;
++    const struct valid in = block->in;
++    const uint64_t outer32 = g_need32, outer64 = g_need64, outer_written = g_written;
++    uint64_t sx = in.sx, need32, need64;
++    int pass, b, r;
++    /* what the blocks after the loop had been promised */
++    struct { uint8_t reached; struct valid in; } *saved = malloc(sizeof(*saved) * (g_block_count - head));
++
++    ++g_dry;
++    for (pass = 0; ; ++pass) {
++        for (b = head + 1; b < g_block_count; ++b) {
++            if (pass == 0) { saved[b - head].reached = g_blocks[b].reached; saved[b - head].in = g_blocks[b].in; }
++            if (b <= end) { g_blocks[b].reached = 0; }
++        }
++        g_need32 = g_need64 = g_written = 0;
++        block->loop = in;
++        block->loop.sx = sx;
++        block->back = k_everything;
++        open(W_LOOP, LOOP_START, head);
++        gen_blocks(head, end, 1);
++        close();
++        for (b = head + 1; b < g_block_count; ++b) { g_blocks[b].reached = saved[b - head].reached; g_blocks[b].in = saved[b - head].in; }
++        if ((sx & block->back.sx) == sx) { break; }
++        sx = pass >= 3 || g_dry > 2 ? 0 : sx & block->back.sx;
++    }
++    --g_dry;
++    need32 = g_need32;
++    need64 = g_need64;
++    g_need32 = outer32;
++    g_need64 = outer64;
++    g_written = outer_written;
++    free(saved);
++
++    /* before the loop */
++    S.v = in;
++    S.dirty = S.known = 0;
++    for (r = 1; r < GUEST_REGS; ++r) {
++        if (need32 & BIT(r)) { ensure32(r); }
++        if (need64 & BIT(r)) { ensure64(r); }
++    }
++    block->loop.v32 = need32 | (in.v32 & block->back.v32);
++    block->loop.v64 = need64 | (in.v64 & block->back.v64);
++    block->loop.sx = sx;
++    block->loop.cop1 = in.cop1;
++    block->back = k_everything;
++    for (b = head + 1; b <= end; ++b) { g_blocks[b].reached = 0; }
++
++    open(W_LOOP, LOOP_START, head);
++    gen_blocks(head, end, 1);
++    close();
++}
++
++static void gen_prologue(void)
++{
++    if (g_uses_cop1) {
++        /* Which FPU register a number means depends on this bit of Status. */
++        const uint32_t* status = &r4300_cp0_regs(&g_cpu->cp0)[CP0_STATUS_REG];
++        load_at(W_I32_LOAD, 2, status);
++        i32c(CP0_STATUS_FR);
++        op(W_I32_AND);
++        i32c(*status & CP0_STATUS_FR);
++        op(W_I32_NE);
++        open(W_IF, OTHER, 0);
++        call(FN_REFUSE);
++        op(W_RETURN);
++        close();
++    }
++    load_at(W_I32_LOAD, 2, r4300_cp0_cycle_count(&g_cpu->cp0));
++    load_at(W_I32_LOAD, 2, &g_cpu->pc);
++    tee(ADDRESS);
++    mem(W_I32_LOAD, 2, offsetof(struct precomp_instr, addr));
++    load_at(W_I32_LOAD, 2, &g_cpu->cp0.last_addr);
++    op(W_I32_SUB);
++    i32c(2);
++    op(W_I32_SHR_U);
++    i32c(g_cpo);
++    op(W_I32_MUL);
++    op(W_I32_ADD);
++    set(CYCLES);
++    if (g_dispatch_count > 1) {
++        get(ADDRESS);
++        mem(W_I32_LOAD16_U, 1, offsetof(struct precomp_instr, entry));
++        set(STEP);
++    }
++}
++
++/* Appends the function to the code section. Returns 0 when this code cannot
++ * be compiled. */
++static int gen_region(void)
++{
++    struct bytes head = { 0, 0, 0 };
++
++    g_body.size = 0;
++    g_dry = g_failed = g_label_count = g_order_size = 0;
++    g_written = g_need32 = g_need64 = 0;
++    memset(&S, 0, sizeof(S));
++
++    gen_prologue();
++    if (g_needs_dispatch_loop) { open(W_LOOP, DISPATCH, 0); }
++    gen_blocks(0, g_block_count - 1, 0);
++    if (g_needs_dispatch_loop) { close(); }
++    op(W_UNREACHABLE);
++    op(W_END);
++    if (g_failed || g_label_count != 0) { return 0; }
++
++    add_unsigned(&head, 4);
++    add_unsigned(&head, FIRST_REG32 + g_used_count);
++    add_byte(&head, W_I32);
++    add_unsigned(&head, 1 + g_used_count);
++    add_byte(&head, W_I64);
++    add_unsigned(&head, 1);
++    add_byte(&head, W_F32);
++    add_unsigned(&head, 1);
++    add_byte(&head, W_F64);
++    add_unsigned(&g_code, head.size + g_body.size);
++    add_bytes(&g_code, head.data, head.size);
++    add_bytes(&g_code, g_body.data, g_body.size);
++    free(head.data);
++    return 1;
++}
++
++/* ------------------------------------------------------------------------
++ * Batches
++ * ------------------------------------------------------------------------ */
++
++struct region { uint32_t page, generation, slot; int first_entry, entry_count; };
++
++static struct precomp_instr* g_queue[MAX_QUEUE];
++static int g_queue_size;
++static struct region g_regions[MAX_BATCH];
++static int g_region_count;
++static struct { uint16_t instr, number; } *g_entries;
++static int g_entry_count, g_entry_room;
++static volatile int g_browser_state; /* 0 idle, 1 compiling, 2 ready, 3 failed */
++
++/* Table slots of a page, linked. */
++static uint32_t* g_page_slots;      /* by page; slot + 1, 0: none */
++static uint32_t* g_page_generation;
++static uint32_t* g_slot_next;       /* by slot - g_slot_base */
++static uint32_t* g_free_slots;
++static uint32_t g_slot_base, g_slot_count, g_free_count;
++
++static uint32_t g_stat_regions, g_stat_batches, g_stat_bytes, g_stat_instrs, g_stat_failed;
++
++EM_JS(uint32_t, wasm_jit_grow_table, (uint32_t count), {
++    var table = Module['asm']['__indirect_function_table'];
++    var base = table.length;
++    table.grow(count);
++    return base;
++});
++
++EM_JS(void, wasm_jit_clear_slot, (uint32_t slot), {
++    Module['asm']['__indirect_function_table'].set(slot, null);
++});
++
++/* The module fills its own table slots, so nothing is left to do but tell the
++ * core. `functions` are the imported functions, as table numbers. */
++EM_JS(void, wasm_jit_compile, (const uint8_t* bytes, uint32_t size, const uint32_t* functions, uint32_t count, volatile int* state), {
++    var table = Module['asm']['__indirect_function_table'];
++    var env = { m: Module['asm']['memory'], t: table };
++    for (var i = 0; i < count; i++) env[i] = table.get(HEAPU32[(functions >> 2) + i]);
++    HEAP32[state >> 2] = 1;
++    WebAssembly.instantiate(HEAPU8.slice(bytes, bytes + size), { e: env }).then(function() {
++        HEAP32[state >> 2] = 2;
++    }, function(error) {
++        console.error('N64 recompiler: ', error);
++        HEAP32[state >> 2] = 3;
++    });
++});
++
++static uint32_t take_slot(void)
++{
++    if (g_free_count == 0) {
++        uint32_t i;
++        const uint32_t base = wasm_jit_grow_table(SLOT_CHUNK);
++        if (g_slot_count == 0) { g_slot_base = base; }
++        /* Nobody else grows the table while a game runs. */
++        g_slot_next = realloc(g_slot_next, (base - g_slot_base + SLOT_CHUNK) * sizeof(*g_slot_next));
++        g_free_slots = realloc(g_free_slots, (base - g_slot_base + SLOT_CHUNK) * sizeof(*g_free_slots));
++        for (i = SLOT_CHUNK; i > 0; --i) { g_free_slots[g_free_count++] = base + i - 1; }
++        g_slot_count = base - g_slot_base + SLOT_CHUNK;
++    }
++    return g_free_slots[--g_free_count];
++}
++
++static void release_slot(uint32_t slot)
++{
++    wasm_jit_clear_slot(slot);
++    g_free_slots[g_free_count++] = slot;
++}
++
++void wasm_jit_drop_page(uint32_t page)
++{
++    uint32_t link;
++    if (!g_enabled) { return; }
++    ++g_page_generation[page];
++    if ((page & 0xc0000) == 0x80000 && (page & 0x1ffff) < (RDRAM_MAX_SIZE >> 12)) { g_page_free[page & 0x1ffff] = 0; }
++    for (link = g_page_slots[page]; link != 0; ) {
++        const uint32_t slot = link - 1;
++        link = g_slot_next[slot - g_slot_base];
++        release_slot(slot);
++    }
++    g_page_slots[page] = 0;
++}
++
++void wasm_jit_code_invalidated(void)
++{
++    if (g_enabled) { memset(g_page_free, 1, sizeof(g_page_free)); }
++}
++
++#ifdef WASM_JIT_TEST
++EMSCRIPTEN_KEEPALIVE int wasm_jit_mode;
++
++static void start_batch(void);
++static void finish_batch(int usable);
++
++EM_JS(void, wasm_jit_compile_now, (const uint8_t* bytes, uint32_t size, const uint32_t* functions, uint32_t count), {
++    var table = Module['asm']['__indirect_function_table'];
++    var env = { m: Module['asm']['memory'], t: table };
++    for (var i = 0; i < count; i++) env[i] = table.get(HEAPU32[(functions >> 2) + i]);
++    new WebAssembly.Instance(new WebAssembly.Module(HEAPU8.slice(bytes, bytes + size)), { e: env });
++});
++#endif
++
++void wasm_jit_request(struct precomp_instr* inst)
++{
++    if (!g_enabled) { return; }
++#ifdef WASM_JIT_TEST
++    if (wasm_jit_mode == WASM_JIT_NEVER) { return; }
++    if (wasm_jit_mode == WASM_JIT_AT_ONCE) {
++        g_queue[0] = inst;
++        g_queue_size = 1;
++        start_batch();
++        finish_batch(1);
++        return;
++    }
++#endif
++    if (g_queue_size < MAX_QUEUE) { g_queue[g_queue_size++] = inst; }
++    else { inst->heat = 0; }
++}
++
++static int compile_region(struct precomp_instr* inst)
++{
++    const uint32_t page = inst->addr >> 12;
++    const struct cached_interp* cinterp = &g_cpu->cached_interp;
++    struct region* region;
++    int b;
++
++    if (inst->heat != WASM_JIT_HOT || (inst->addr & UINT32_C(0xc0000000)) != UINT32_C(0x80000000)
++        || (inst->addr & UINT32_C(0x1fffffff)) >= g_dram_size || cinterp->invalid_code[page]) {
++        return 0;
++    }
++    g_page = cinterp->blocks[page];
++    if (inst < g_page->block || inst >= g_page->block + PAGE_INSTR) { return 0; }
++    g_words = fast_mem_access(g_cpu, g_page->start);
++    memset(g_flags, 0, sizeof(g_flags));
++    g_limit = (g_page->end & UINT32_C(0x1fffffff)) + 0x1000 <= g_dram_size ? ROOM_INSTR - 2 : PAGE_INSTR;
++    g_uses_cop1 = 0;
++    find_code(inst - g_page->block);
++    make_blocks();
++    find_loops();
++    find_used_registers();
++    if (g_block_count == 0 || !gen_region()) {
++        ++g_stat_failed;
++        return 0;
++    }
++
++    region = &g_regions[g_region_count++];
++    region->page = page;
++    region->generation = g_page_generation[page];
++    region->slot = take_slot();
++    region->first_entry = g_entry_count;
++    for (b = 0; b < g_block_count; ++b) {
++        if (!(g_flags[g_blocks[b].start] & ENTRY)) { continue; }
++        if (g_entry_count == g_entry_room) {
++            g_entry_room = g_entry_room * 2 + 256;
++            g_entries = realloc(g_entries, g_entry_room * sizeof(*g_entries));
++        }
++        g_entries[g_entry_count].instr = g_blocks[b].start;
++        g_entries[g_entry_count++].number = g_blocks[b].number;
++    }
++    region->entry_count = g_entry_count - region->first_entry;
++    ++g_stat_regions;
++    g_stat_instrs += g_count;
++    return 1;
++}
++
++static void add_section(uint8_t id, const struct bytes* content)
++{
++    add_byte(&g_module, id);
++    add_unsigned(&g_module, content->size);
++    add_bytes(&g_module, content->data, content->size);
++}
++
++static void add_name(struct bytes* b, char c)
++{
++    add_byte(b, 1);
++    add_byte(b, c);
++}
++
++static void start_batch(void)
++{
++    static const uint8_t header[] = { 0, 'a', 's', 'm', 1, 0, 0, 0 };
++    void* const functions[FN_IMPORTS] = {
++        jit_jump, jit_leave, jit_hand_over, jit_refuse, jit_count, jit_store, jit_store64, jit_div, jit_divu,
++    };
++    struct bytes section = { 0, 0, 0 };
++    int i, taken = 0, instrs = 0;
++
++    g_region_count = g_entry_count = 0;
++    g_code.size = g_module.size = 0;
++    for (; taken < g_queue_size && g_region_count < MAX_BATCH && instrs < MAX_BATCH_INSTR; ++taken) {
++        if (compile_region(g_queue[taken])) { instrs += g_count; }
++    }
++    g_queue_size -= taken;
++    memmove(g_queue, g_queue + taken, g_queue_size * sizeof(*g_queue));
++    if (g_region_count == 0) { return; }
++
++    add_bytes(&g_module, header, sizeof(header));
++
++    add_unsigned(&section, TY_TYPES);
++    add_bytes(&section, k_types, sizeof(k_types));
++    add_section(1, &section);
++
++    section.size = 0;
++    add_unsigned(&section, 2 + FN_IMPORTS);
++    add_name(&section, 'e'); add_name(&section, 'm'); add_byte(&section, 2); add_byte(&section, 0); add_unsigned(&section, 1);
++    add_name(&section, 'e'); add_name(&section, 't'); add_byte(&section, 1); add_byte(&section, 0x70); add_byte(&section, 0); add_unsigned(&section, 1);
++    for (i = 0; i < FN_IMPORTS; ++i) {
++        add_name(&section, 'e'); add_name(&section, '0' + i); add_byte(&section, 0); add_unsigned(&section, k_import_type[i]);
++    }
++    add_section(2, &section);
++
++    section.size = 0;
++    add_unsigned(&section, g_region_count);
++    for (i = 0; i < g_region_count; ++i) { add_unsigned(&section, TY_V); }
++    add_section(3, &section);
++
++    section.size = 0;
++    add_unsigned(&section, g_region_count);
++    for (i = 0; i < g_region_count; ++i) {
++        add_byte(&section, 0);
++        add_byte(&section, W_I32_CONST);
++        add_signed(&section, g_regions[i].slot);
++        add_byte(&section, W_END);
++        add_unsigned(&section, 1);
++        add_unsigned(&section, FN_IMPORTS + i);
++    }
++    add_section(9, &section);
++
++    section.size = 0;
++    add_unsigned(&section, g_region_count);
++    add_bytes(&section, g_code.data, g_code.size);
++    add_section(10, &section);
++    free(section.data);
++
++    ++g_stat_batches;
++    g_stat_bytes += g_module.size;
++#ifdef WASM_JIT_TEST
++    if (wasm_jit_mode == WASM_JIT_AT_ONCE) {
++        wasm_jit_compile_now(g_module.data, g_module.size, (const uint32_t*) functions, FN_IMPORTS);
++        return;
++    }
++#endif
++    wasm_jit_compile(g_module.data, g_module.size, (const uint32_t*) functions, FN_IMPORTS, &g_browser_state);
++}
++
++static void finish_batch(int usable)
++{
++    int i, j;
++    for (i = 0; i < g_region_count; ++i) {
++        const struct region* region = &g_regions[i];
++        struct precomp_instr* code;
++        int used = 0;
++        if (usable && region->generation == g_page_generation[region->page]) {
++            code = g_cpu->cached_interp.blocks[region->page]->block;
++            for (j = 0; j < region->entry_count; ++j) {
++                struct precomp_instr* inst = code + g_entries[region->first_entry + j].instr;
++                if (inst->heat == WASM_JIT_ENTRY) { continue; }
++                inst->orig = inst->ops;
++                inst->ops = (void (*)(void)) (uintptr_t) region->slot;
++                inst->entry = g_entries[region->first_entry + j].number;
++                inst->heat = WASM_JIT_ENTRY;
++                used = 1;
++            }
++        }
++        if (used) {
++            g_slot_next[region->slot - g_slot_base] = g_page_slots[region->page];
++            g_page_slots[region->page] = region->slot + 1;
++        } else {
++            release_slot(region->slot);
++        }
++    }
++    g_region_count = 0;
++}
++
++void wasm_jit_tick(struct r4300_core* r4300)
++{
++    if (!g_enabled || g_browser_state == 1) { return; }
++    g_cpu = r4300;
++    if (g_browser_state != 0) {
++        finish_batch(g_browser_state == 2);
++        g_browser_state = 0;
++    }
++    if (g_queue_size > 0) { start_batch(); }
++}
++
++void wasm_jit_init(struct r4300_core* r4300, int enabled)
++{
++    g_cpu = r4300;
++    g_run_original.ops = op_run_original;
++    g_take_interrupt.ops = op_take_interrupt;
++    g_run_original.heat = g_take_interrupt.heat = WASM_JIT_HOT;
++    g_cpo = r4300->cp0.count_per_op;
++    g_dram = (uint32_t) (uintptr_t) r4300->rdram->dram;
++    g_dram_size = r4300->rdram->dram_size;
++    g_queue_size = 0;
++    /* A fraction of a count per instruction cannot be added up in advance. */
++    g_enabled = enabled && r4300->cp0.count_per_op_denom_pot == 0;
++    if (g_enabled && !g_page_slots) {
++        g_page_slots = calloc(0x100000, sizeof(*g_page_slots));
++        g_page_generation = calloc(0x100000, sizeof(*g_page_generation));
++    }
++    memset(g_page_free, 1, sizeof(g_page_free));
++}
++
++/* For measurements and tests: regions, batches, bytes, instructions, failures. */
++EMSCRIPTEN_KEEPALIVE const uint32_t* wasm_jit_stats(void)
++{
++    static uint32_t stats[5];
++    stats[0] = g_stat_regions;
++    stats[1] = g_stat_batches;
++    stats[2] = g_stat_bytes;
++    stats[3] = g_stat_instrs;
++    stats[4] = g_stat_failed;
++    return stats;
++}
++
++#ifdef WASM_JIT_TEST
++#include "wasm_jit_test.h"
++#endif
+diff --git a/src/device/r4300/wasm_jit.h b/src/device/r4300/wasm_jit.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c276db6c1714bb621fbad02e3cacf406784ec58
+--- /dev/null
++++ b/src/device/r4300/wasm_jit.h
+@@ -0,0 +1,60 @@
++/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
++ *   Mupen64plus - wasm_jit.h                                              *
++ *   Whole-function recompiler for the web build.                          *
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
++
++#ifndef M64P_DEVICE_R4300_WASM_JIT_H
++#define M64P_DEVICE_R4300_WASM_JIT_H
++
++#include <stdint.h>
++
++#include "recomp_types.h"
++
++struct r4300_core;
++
++/* precomp_instr.heat: how often a jump landed here, up to WASM_JIT_HOT;
++ * WASM_JIT_ENTRY once `ops` is a compiled function (`orig` then keeps the
++ * interpreter's own function). */
++enum { WASM_JIT_ENTRY = 255 };
++#ifdef WASM_JIT_TEST /* see wasm_jit_test.h */
++enum { WASM_JIT_AS_USUAL, WASM_JIT_NEVER, WASM_JIT_AT_ONCE };
++extern int wasm_jit_mode;
++#define WASM_JIT_HOT (wasm_jit_mode == WASM_JIT_AT_ONCE ? 1 : 120)
++#else
++#define WASM_JIT_HOT 120
++#endif
++
++void wasm_jit_init(struct r4300_core* r4300, int enabled);
++
++/* Between two pictures: install what the browser has finished compiling and
++ * hand it the next batch. */
++void wasm_jit_tick(struct r4300_core* r4300);
++
++void wasm_jit_request(struct precomp_instr* inst);
++
++/* The decoded instructions of a 4 KB page are being reset. */
++void wasm_jit_drop_page(uint32_t page);
++
++/* All decoded code is being marked as out of date. */
++void wasm_jit_code_invalidated(void);
++
++static inline void wasm_jit_heat(struct precomp_instr* inst)
++{
++    if (inst->heat < WASM_JIT_HOT && ++inst->heat == WASM_JIT_HOT) {
++        wasm_jit_request(inst);
++    }
++}
++
++/* What the interpreter must run for this instruction when it wants exactly
++ * one instruction (a delay slot), even if compiled code starts here. */
++static inline void (*wasm_jit_single_op(const struct precomp_instr* inst))(void)
++{
++    return inst->heat == WASM_JIT_ENTRY ? inst->orig : inst->ops;
++}
++
++#endif /* M64P_DEVICE_R4300_WASM_JIT_H */
+diff --git a/src/device/r4300/wasm_jit_test.h b/src/device/r4300/wasm_jit_test.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037b5bff0e7
+--- /dev/null
++++ b/src/device/r4300/wasm_jit_test.h
+@@ -0,0 +1,299 @@
++/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
++ *   Mupen64plus - wasm_jit_test.h                                         *
++ *   Checks of the recompiler.                                             *
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
++
++/* The end of wasm_jit.c in a build with WASM_JIT_TEST=1. The page chooses with
++ * wasm_jit_mode what gets compiled, and checks that it makes no difference:
++ *
++ * - wasm_jit_state() sums up everything a game can see. Two runs of a game with
++ *   the same input must agree at every picture.
++ * - wasm_jit_random_programs() makes up programs and runs each of them twice
++ *   from the same state, interpreted and compiled.
++ */
++
++#include <math.h>
++
++#include "device/rcp/rsp/rsp_core.h"
++#include "tlb.h"
++
++static uint32_t hash_bytes(uint32_t h, const void* data, size_t size)
++{
++    const uint32_t* p = data;
++    size_t i;
++    for (i = 0; i < size / 4; ++i) { h = (h ^ p[i]) * UINT32_C(0x01000193); h ^= h >> 15; }
++    return h;
++}
++
++/* One number each for memory, registers, CP0, CP1; then PC and cycle count. */
++EMSCRIPTEN_KEEPALIVE const uint32_t* wasm_jit_state(void)
++{
++    static uint32_t out[6];
++    struct r4300_core* r = &g_dev.r4300;
++    out[0] = hash_bytes(1, g_dev.rdram.dram, g_dev.rdram.dram_size);
++    out[1] = hash_bytes(1, r4300_regs(r), GUEST_REGS * 8);
++    out[2] = hash_bytes(1, r4300_cp0_regs(&r->cp0), CP0_REGS_COUNT * 4);
++    out[3] = hash_bytes(hash_bytes(1, r4300_cp1_regs(&r->cp1), 32 * 8), r4300_cp1_fcr31(&r->cp1), 4);
++    out[4] = r->pc->addr;
++    out[5] = *r4300_cp0_cycle_count(&r->cp0);
++    return out;
++}
++
++/* ------------------------------------------------------------------------
++ * Random programs
++ * ------------------------------------------------------------------------ */
++
++enum { T_CODE = 0x80300000, T_STOP = 0x80310000, T_DATA = 0x80320000, T_DATA_SIZE = 0x2000, T_MAX = 1200 };
++
++static uint32_t t_seed;
++static uint32_t rnd(void)
++{
++    uint32_t x = (t_seed += UINT32_C(0x6d2b79f5));
++    x = (x ^ (x >> 15)) * (x | 1);
++    x ^= x + (x ^ (x >> 7)) * (x | 61);
++    return x ^ (x >> 14);
++}
++static uint32_t below(uint32_t n) { return rnd() % n; }
++
++struct t_state {
++    int64_t regs[34];
++    uint32_t cp0[CP0_REGS_COUNT];
++    uint64_t fpr[32];
++    uint32_t fcr31, last_addr, pc, llbit;
++    int cycles;
++    uint8_t data[T_DATA_SIZE];
++    uint8_t sp[SP_MEM_SIZE];
++};
++
++static uint8_t* t_dram(uint32_t address) { return (uint8_t*) g_dev.rdram.dram + (address & 0x1fffffff); }
++
++static void t_save(struct t_state* s)
++{
++    struct r4300_core* r = &g_dev.r4300;
++    memcpy(s->regs, r4300_regs(r), sizeof(s->regs));
++    memcpy(s->cp0, r4300_cp0_regs(&r->cp0), sizeof(s->cp0));
++    memcpy(s->fpr, r4300_cp1_regs(&r->cp1), sizeof(s->fpr));
++    s->fcr31 = *r4300_cp1_fcr31(&r->cp1);
++    s->last_addr = r->cp0.last_addr;
++    s->pc = r->pc->addr;
++    s->llbit = *r4300_llbit(r);
++    s->cycles = *r4300_cp0_cycle_count(&r->cp0);
++    memcpy(s->data, t_dram(T_DATA), T_DATA_SIZE);
++    memcpy(s->sp, g_dev.sp.mem, SP_MEM_SIZE);
++}
++
++static void t_load(const struct t_state* s)
++{
++    struct r4300_core* r = &g_dev.r4300;
++    memcpy(r4300_regs(r), s->regs, sizeof(s->regs));
++    memcpy(r4300_cp0_regs(&r->cp0), s->cp0, sizeof(s->cp0));
++    memcpy(r4300_cp1_regs(&r->cp1), s->fpr, sizeof(s->fpr));
++    *r4300_cp1_fcr31(&r->cp1) = s->fcr31;
++    *r4300_llbit(r) = s->llbit;
++    *r4300_cp0_cycle_count(&r->cp0) = s->cycles;
++    set_fpr_pointers(&r->cp1, s->cp0[CP0_STATUS_REG]);
++    memcpy(t_dram(T_DATA), s->data, T_DATA_SIZE);
++    memcpy(g_dev.sp.mem, s->sp, SP_MEM_SIZE);
++}
++
++static int64_t t_value(void)
++{
++    static const int64_t k[] = { 0, 1, -1, 2, 31, 32, 63, 0x7fffffff, -0x7fffffff - 1LL, 0x80000000LL, 0xffffffffLL, 0x100000000LL,
++        0x7fffffffffffffffLL, -0x7fffffffffffffffLL - 1, 0x8000, -0x8000, 0xffff, 0x7fff };
++    switch (below(6)) {
++    case 0: case 1: return k[below(sizeof(k) / sizeof(k[0]))];
++    case 2: return ((int64_t) rnd() << 32) | rnd();
++    case 3: return (int32_t) (below(200)) - 100;
++    default: return (int32_t) rnd();
++    }
++}
++
++static uint64_t t_float(void)
++{
++    static const float f[] = { 0.0f, -0.0f, 1.0f, -1.0f, 0.5f, 1.5f, 2.5f, -2.5f, 3.4e38f, 1e-40f, 2147483648.0f, -2147483648.0f, 2147483520.0f, 4294967296.0f, 9.3e18f, -9.3e18f, 123456.789f };
++    static const double d[] = { 0.0, -0.0, 1.0, -1.0, 0.5, 1.5, 2.5, -2.5, 1.7e308, 5e-324, 2147483647.0, 2147483647.5, -2147483648.5, 2147483648.0, 9223372036854775807.0, 1e19, -1e19, 3.4e39, 1e-46 };
++    union { uint64_t u; double d; struct { float lo, hi; } f; } v;
++    switch (below(6)) {
++    case 0: v.f.lo = f[below(17)]; v.f.hi = f[below(17)]; break;
++    case 1: v.d = d[below(19)]; break;
++    case 2: v.f.lo = below(2) ? INFINITY : NAN; v.f.hi = below(2) ? -INFINITY : 1.0f; break;
++    case 3: v.d = below(2) ? INFINITY : NAN; break;
++    case 4: v.f.lo = (int32_t) rnd() / 65536.0f; v.f.hi = (int32_t) rnd() / 256.0f; break;
++    default: v.d = (int32_t) rnd() / 1024.0; break;
++    }
++    return v.u;
++}
++
++/* r16..r19 point at data, r26 counts loops, r27 and r28 are left alone. */
++static uint32_t t_src(void) { return below(8) ? 1 + below(15) : below(26); }
++static uint32_t t_dst(void) { return below(20) ? 1 + below(15) : below(2) ? 0 : 20 + below(6); }
++static uint32_t r_type(uint32_t f, uint32_t rs, uint32_t rt, uint32_t rd, uint32_t sa) { return (rs << 21) | (rt << 16) | (rd << 11) | (sa << 6) | f; }
++static uint32_t i_type(uint32_t o, uint32_t rs, uint32_t rt, uint32_t imm) { return (o << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff); }
++static uint32_t f_type(uint32_t fmt, uint32_t ft, uint32_t fs, uint32_t fd, uint32_t f) { return (0x11u << 26) | (fmt << 21) | (ft << 16) | (fs << 11) | (fd << 6) | f; }
++
++static uint32_t t_offset(int align) { const uint32_t v = below(0x700); return below(12) ? v & ~(align - 1) : v; }
++
++static uint32_t t_plain(int fpu)
++{
++    static const uint8_t r3[] = { 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x04, 0x06, 0x07, 0x14, 0x16, 0x17 };
++    static const uint8_t sh[] = { 0x00, 0x02, 0x03, 0x38, 0x3a, 0x3b, 0x3c, 0x3e, 0x3f };
++    static const uint8_t im[] = { 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x18, 0x19 };
++    static const uint8_t md[] = { 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f };
++    static const uint8_t mem_op[] = { 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2e, 0x37, 0x3f, 0x1a, 0x1b, 0x2c, 0x2d, 0x30, 0x38 };
++    const uint32_t kind = below(fpu ? 24 : 12);
++    switch (kind) {
++    case 0: case 1: case 2: return r_type(r3[below(sizeof(r3))], t_src(), t_src(), t_dst(), 0);
++    case 3: case 4: return r_type(sh[below(sizeof(sh))], 0, t_src(), t_dst(), below(32));
++    case 5: case 6: return i_type(im[below(sizeof(im))], t_src(), t_dst(), rnd());
++    case 7: return i_type(0x0f, 0, t_dst(), rnd());
++    case 8: { const uint32_t w = below(3); return w == 0 ? r_type(md[below(sizeof(md))], t_src(), t_src(), 0, 0) : w == 1 ? r_type(0x10 + 2 * below(2), 0, 0, t_dst(), 0) : r_type(0x11 + 2 * below(2), t_src(), 0, 0, 0); }
++    case 9: case 10: {
++        const uint32_t o = mem_op[below(sizeof(mem_op))];
++        const int align = o == 0x20 || o == 0x24 || o == 0x28 ? 1 : o == 0x21 || o == 0x25 || o == 0x29 ? 2 : o == 0x37 || o == 0x3f || o == 0x34 || o == 0x3c ? 8 : (o == 0x22 || o == 0x26 || o == 0x2a || o == 0x2e || o == 0x1a || o == 0x1b || o == 0x2c || o == 0x2d) ? 1 : 4;
++        const int store = (o >= 0x28 && o <= 0x2e) || o == 0x38 || o == 0x3c || o == 0x3f;
++        return i_type(o, 16 + below(4), store ? t_src() : t_dst(), t_offset(align));
++    }
++    case 11: return below(3) ? i_type(0x23, 16 + below(4), t_dst(), t_offset(4))
++        : below(2) ? (0x10u << 26) | (t_dst() << 16) | ((below(2) ? CP0_COUNT_REG : CP0_STATUS_REG + below(4)) << 11) /* MFC0 */
++        : below(4) ? 0 /* a trap now and then */
++        : below(2) ? r_type("\x30\x31\x32\x33\x34\x36"[below(6)], t_src(), t_src(), 0, 0) : i_type(1, t_src(), "\x08\x09\x0a\x0b\x0c\x0e"[below(6)], t_value());
++    default: {
++        const uint32_t fmt = below(2) ? 0x10 : 0x11, even = below(8) ? ~1u : ~0u;
++        const uint32_t a = below(32) & even, b = below(32) & even, c = below(32) & even;
++        static const uint8_t f[] = { 0, 0, 1, 2, 2, 3, 4, 5, 6, 7, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0d, 0x0e, 0x0f, 0x24, 0x25 };
++        switch (below(10)) {
++        case 0: case 1: case 2: return f_type(fmt, a, b, c, f[below(sizeof(f))]);
++        case 3: return f_type(fmt, 0, b, c, fmt == 0x10 ? 0x21 : 0x20);
++        case 4: return f_type(0x14 + below(2), 0, b, c, 0x20 + below(2));
++        case 5: return f_type(fmt, a, b, 0, 0x30 + below(16));
++        case 6: { static const uint8_t m[] = { 0, 1, 2, 4, 5 }; const uint32_t x = m[below(5)]; return f_type(x, x == 2 ? t_dst() : x < 4 ? t_dst() : t_src(), x == 2 ? (below(2) ? 31 : 0) : a, 0, 0); }
++        case 7: return i_type(below(2) ? 0x31 : 0x39, 16 + below(4), a, t_offset(4));
++        case 8: return i_type(below(2) ? 0x35 : 0x3d, 16 + below(4), a, t_offset(8));
++        default: return f_type(6, t_src(), 31, 0, 0); /* CTC1 */
++        }
++    }
++    }
++}
++
++static int t_is_branch(uint32_t w) { const uint32_t p = w >> 26; return (p >= 1 && p <= 7) || (p >= 0x14 && p <= 0x17) || (p == 0x11 && field_rs(w) == 8) || (p == 0 && ((w & 63) == 8 || (w & 63) == 9)); }
++
++static uint32_t t_branch(int from, int to, int fpu)
++{
++    const uint32_t off = to - from - 1, rs = t_src(), rt = t_src();
++    switch (below(fpu ? 16 : 13)) {
++    case 0: case 1: return i_type(4 + (below(2) ? 0x10 : 0), rs, rt, off);
++    case 2: case 3: return i_type(5 + (below(2) ? 0x10 : 0), rs, rt, off);
++    case 4: return i_type(6 + (below(2) ? 0x10 : 0), rs, 0, off);
++    case 5: return i_type(7 + (below(2) ? 0x10 : 0), rs, 0, off);
++    case 6: case 7: return i_type(1, rs, below(4), off);
++    case 8: return i_type(1, rs, 0x10 + below(4), off);
++    case 9: return i_type(4, 0, 0, off);
++    case 10: case 11: return ((2 + below(2)) << 26) | (((T_CODE >> 2) + to) & 0x3ffffff);
++    case 12: return i_type(5, rs, 0, off);
++    default: return (0x11u << 26) | (8 << 21) | (below(4) << 16) | (off & 0xffff);
++    }
++}
++
++static void t_make(uint32_t* code, int first, int size, int fpu)
++{
++    int i = first, loops = 0;
++    const int end = first + size;
++    while (i < end - 4) {
++        const uint32_t what = below(20);
++        if (what < 3) {
++            const int to = i + 2 + below(end - i - 2 > 30 ? 30 : end - i - 2);
++            uint32_t slot;
++            code[i] = t_branch(i, to, fpu);
++            do { slot = t_plain(fpu); } while (t_is_branch(slot));
++            code[i + 1] = below(4) ? slot : 0;
++            i += 2;
++        } else if (what == 3 && i > first + 6 && loops < 3) {
++            /* counted loop back to an earlier place; r26 only ever falls */
++            const int back = i - 3 - below(i - first - 3 > 40 ? 40 : i - first - 3);
++            code[i] = i_type(below(2) ? 7 : 0x17, 26, 0, back - i - 1);
++            code[i + 1] = i_type(9, 26, 26, -1);
++            i += 2;
++            ++loops;
++        } else {
++            code[i++] = t_plain(fpu);
++        }
++    }
++    while (i < end) { code[i++] = 0; }
++    code[end] = (2u << 26) | ((T_STOP >> 2) & 0x3ffffff);
++    code[end + 1] = 0;
++}
++
++static struct {
++    uint32_t ran, left_early, endless, different;
++    uint32_t seed;             /* of the first program with a difference */
++    const struct t_state* end; /* how the last program ended: interpreted, compiled */
++} t_report;
++
++EMSCRIPTEN_KEEPALIVE const uint32_t* wasm_jit_random_programs(uint32_t seed, int count)
++{
++    static struct t_state start, end[2];
++    static uint32_t code[T_MAX + 64];
++    struct r4300_core* r = &g_dev.r4300;
++    const int mode = wasm_jit_mode;
++    uint32_t last;
++    int i;
++
++    g_cpu = r;
++    memset(&t_report, 0, sizeof(t_report));
++    for (last = seed + count; seed != last; ++seed) {
++        int pass, first, fpu, size = 10;
++        t_seed = seed * 7919;
++        fpu = below(4) != 0;
++        size += below(90);
++        /* now and then a program that runs on over the end of the page */
++        first = below(4) ? below(200) : 1024 - below(size);
++        memset(code, 0, sizeof(code));
++        t_make(code, first, size, fpu);
++        memcpy(t_dram(T_CODE), code, sizeof(code));
++
++        for (i = 0; i < 34; ++i) { start.regs[i] = t_value(); }
++        start.regs[0] = 0;
++        for (i = 16; i < 20; ++i) { start.regs[i] = (int32_t) ((below(3) ? T_DATA : T_DATA | 0x20000000) + below(0x100) * 8 + 0x800); }
++        if (below(6) == 0) { start.regs[16 + below(4)] = (int32_t) (below(2) ? 0x00001000 : 0xa4000000); } /* no mapping, or RSP memory */
++        start.regs[26] = 1 + below(40);
++        for (i = 0; i < 32; ++i) { start.fpr[i] = t_float(); }
++        memcpy(start.cp0, r4300_cp0_regs(&r->cp0), sizeof(start.cp0));
++        start.cp0[CP0_STATUS_REG] = (start.cp0[CP0_STATUS_REG] & ~(CP0_STATUS_CU1 | CP0_STATUS_FR | CP0_STATUS_EXL | CP0_STATUS_ERL)) | (below(15) ? CP0_STATUS_CU1 : 0) | (below(3) ? CP0_STATUS_FR : 0);
++        start.cp0[CP0_COUNT_REG] = 0x10000000;
++        start.fcr31 = below(2) ? 0 : 0x800000 | below(4);
++        start.llbit = 0;
++        start.cycles = -100000000;
++        for (i = 0; i < T_DATA_SIZE; i += 8) { const uint64_t v = below(2) ? t_float() : (uint64_t) t_value(); memcpy(start.data + i, &v, 8); }
++        for (i = 0; i < SP_MEM_SIZE; ++i) { start.sp[i] = rnd(); }
++
++        for (pass = 0; pass < 2; ++pass) {
++            int steps = 0;
++            t_load(&start);
++            invalidate_r4300_cached_code(r, 0, 0);
++            if (seed & 1) { /* the data page also holds decoded code */
++                generic_jump_to(r, T_DATA + 4 * (seed / 2 % 1024));
++                cached_interp_recompile_block(r, (uint32_t*) t_dram(T_DATA), r->cached_interp.actual, r->pc->addr);
++            }
++            wasm_jit_mode = pass ? WASM_JIT_AT_ONCE : WASM_JIT_NEVER;
++            r->delay_slot = 0;
++            r->skip_jump = 0;
++            generic_jump_to(r, T_CODE + 4 * first);
++            r->cp0.last_addr = T_CODE + 4 * first;
++            while (steps < 200000 && (r->pc->addr >> 13) == (T_CODE >> 13)) { ++steps; r->pc->ops(); }
++            wasm_jit_mode = WASM_JIT_NEVER;
++            t_save(&end[pass]);
++            if (steps >= 200000) { ++t_report.endless; }
++        }
++        ++t_report.ran;
++        if (end[0].pc != T_STOP) { ++t_report.left_early; }
++        if (memcmp(&end[0], &end[1], sizeof(end[0])) != 0 && ++t_report.different == 1) { t_report.seed = seed; }
++    }
++    wasm_jit_mode = mode;
++    t_report.end = end;
++    return (const uint32_t*) &t_report;
++}
+diff --git a/src/device/rcp/rdp/fb.c b/src/device/rcp/rdp/fb.c
+index 1215f69aac28a6acba656d68dad429da53cf43da..ff49106248e2dc53667242bc51acd03f05f6b0bc 100644
+--- a/src/device/rcp/rdp/fb.c
++++ b/src/device/rcp/rdp/fb.c
+@@ -196,6 +196,9 @@ void protect_framebuffers(struct fb* fb)
+ 
+     /* check API support */
+     if (!(gfx.fBGetFrameBufferInfo && gfx.fBRead && gfx.fBWrite)
++#if EMSCRIPTEN
++        || fb->r4300->recompile
++#endif
+         || fb->r4300->emumode == EMUMODE_DYNAREC /* Dynarecs currently miss some of the read/writes needed for FBInfo */) {
+         return;
+     }
+diff --git a/src/device/rcp/rsp/rsp_core.c b/src/device/rcp/rsp/rsp_core.c
+index cbdfa32f0b4722fa052a59e43675e09bbdd71b36..6d7513a732407fa3e248d5914ea067b39f2cc994 100644
+--- a/src/device/rcp/rsp/rsp_core.c
++++ b/src/device/rcp/rsp/rsp_core.c
+@@ -36,6 +36,11 @@
+ #include "plugin/plugin.h"
+ #include "api/callbacks.h"
+ 
++#if EMSCRIPTEN
++extern void n64_web_timing_rsp_start(void);
++extern void n64_web_timing_rsp_end(void);
++#endif
++
+ static void do_sp_dma(struct rsp_core* sp, const struct sp_dma* dma)
+ {
+     unsigned int i,j;
+@@ -318,8 +323,14 @@ void do_SP_Task(struct rsp_core* sp)
+         sp->regs2[SP_PC_REG] &= 0xfff;
+ #if defined(PROFILE)
+         timed_section_start(TIMED_SECTION_GFX);
++#endif
++#if EMSCRIPTEN
++    n64_web_timing_rsp_start();
+ #endif
+         rsp.doRspCycles(0xffffffff);
++#if EMSCRIPTEN
++    n64_web_timing_rsp_end();
++#endif
+ #if defined(PROFILE)
+         timed_section_end(TIMED_SECTION_GFX);
+ #endif
+@@ -346,8 +357,14 @@ void do_SP_Task(struct rsp_core* sp)
+         sp->regs2[SP_PC_REG] &= 0xfff;
+ #if defined(PROFILE)
+         timed_section_start(TIMED_SECTION_AUDIO);
++#endif
++#if EMSCRIPTEN
++    n64_web_timing_rsp_start();
+ #endif
+         rsp.doRspCycles(0xffffffff);
++#if EMSCRIPTEN
++    n64_web_timing_rsp_end();
++#endif
+ #if defined(PROFILE)
+         timed_section_end(TIMED_SECTION_AUDIO);
+ #endif
+@@ -358,7 +375,13 @@ void do_SP_Task(struct rsp_core* sp)
+     else
+     {
+         sp->regs2[SP_PC_REG] &= 0xfff;
++    #if EMSCRIPTEN
++        n64_web_timing_rsp_start();
++    #endif
+         rsp.doRspCycles(0xffffffff);
++    #if EMSCRIPTEN
++        n64_web_timing_rsp_end();
++    #endif
+         sp->regs2[SP_PC_REG] |= save_pc;
+ 
+         sp_delay_time = 0;
+diff --git a/src/jslib/corelib.js b/src/jslib/corelib.js
+index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..41227d041a39805912fb74f24f63481f72917f3e 100644
+--- a/src/jslib/corelib.js
++++ b/src/jslib/corelib.js
+@@ -6,12 +6,37 @@ mergeInto(LibraryManager.library, {
+     }
+   },
+ 
+-  endStats: function(numberOfRecompiles) {
++  endStats: function(...values) {
+     if (Module.endStats) {
+-      Module.endStats(numberOfRecompiles);
++      Module.endStats(...values);
+     }
+   },
+ 
++  // Is it time for the next VI? `more`: for another one before the screen refreshes.
++  webViDue: function(rate, more) {
++    return Module.viDue ? Number(Module.viDue(rate, more !== 0)) : Number(more === 0);
++  },
++
++  // Is the game so late that this picture had better not be drawn?
++  webLeaveOutPicture: function() {
++    return Module.leaveOutPicture ? Number(Module.leaveOutPicture()) : 0;
++  },
++
++  // Take the next turn as soon as the browser has seen to its events, instead of
++  // at the next screen refresh. (setTimeout would wait at least 4 ms.)
++  webGoOnSoon__deps: ['$Browser'],
++  webGoOnSoon: function() {
++    const loop = Browser.mainLoop, runner = loop.runner, atRefresh = loop.scheduler;
++    if (!Module.turnChannel) {
++      Module.turnChannel = new MessageChannel();
++    }
++    Module.turnChannel.port1.onmessage = runner;
++    loop.scheduler = () => {
++      loop.scheduler = atRefresh;
++      Module.turnChannel.port2.postMessage(0);
++    };
++  },
++
+   // See https://emscripten.org/docs/porting/connecting_cpp_and_javascript/Interacting-with-code.html#javascript-limits-in-library-files
+   requestFileSync__postset: '_requestFileSync();',
+   requestFileSync: function() {
+@@ -146,152 +171,6 @@ mergeInto(LibraryManager.library, {
+     }
+   },
+ 
+-  initWasmRecompiler: function() {
+-
+-    console.log("initWasmRecompiler");
+-
+-    // TODO - Rename to "recompilingInstructions"
+-    Module.recompilingFunctionsByBlock = {};
+-    Module.recompiledFunctionsByBlock = {};
+-
+-    const initialNumberOfFunctionTableSlots = 15000;
+-    Module.numberOfFunctionTableSlotsToGrowBy = 15000;
+-
+-    const indirectFunctionTable = wasmExports['__indirect_function_table'];
+-    const tableLengthBefore = indirectFunctionTable.length;
+-    indirectFunctionTable.grow(initialNumberOfFunctionTableSlots);
+-
+-    Module.availableFunctionTableSlots = new Set();
+-    for (let i = 0; i < initialNumberOfFunctionTableSlots; i++) {
+-      Module.availableFunctionTableSlots.add(i + tableLengthBefore);
+-    }
+-
+-    console.log("maxTableLength: %o", indirectFunctionTable.length);
+-
+-    Module.moduleCount = 0;
+-    Module.blockToCompiledFunctionIndexes = {};
+-  },
+-
+-  compileAndPatchModule: function(block,
+-                                  modulePointer,
+-                                  moduleLength,
+-                                  usedFunctionsPointerArray,
+-                                  numberOfFunctionsUsed,
+-                                  recompTargetFunctionPointers,
+-                                  numRecompTargets) {
+-
+-    return Asyncify.handleAsync(function() {
+-
+-      //console.log("compileAndPatchModule! moduleLength=%d", moduleLength);
+-      
+-      const indirectFunctionTable = wasmExports['__indirect_function_table'];
+-      const memory = wasmExports['memory'];
+-
+-      const table = new WebAssembly.Table({
+-        element: 'anyfunc',
+-        initial: numberOfFunctionsUsed
+-      });
+-
+-      for (let i = 0; i < numberOfFunctionsUsed; i++) {
+-        const originalFunctionPointer = getValue(usedFunctionsPointerArray + i * 4, 'i32'); 
+-        //console.log('originalFunctionPointer: %o', originalFunctionPointer);
+-        table.set(i, indirectFunctionTable.get(originalFunctionPointer));
+-      }
+-
+-      const env = {
+-        funcref: table,
+-        mem: memory
+-      };
+-      const imports = {
+-        env
+-      };
+-
+-      const moduleBytes = HEAPU8.slice(modulePointer, modulePointer + moduleLength);
+-
+-      //console.log('moduleBytes: %o', moduleBytes);
+-
+-      //const before = performance.now();
+-
+-      return WebAssembly
+-        .instantiate(moduleBytes, imports)
+-        .then(function({ instance }) {
+-
+-          if (!Module.blockToCompiledFunctionIndexes[block]) {
+-            Module.blockToCompiledFunctionIndexes[block] = [];
+-          }
+-
+-          for (let i = 0; i < numRecompTargets; i++) {
+-
+-            const exportedFunction = instance.exports[`f${i}`];
+-
+-            if (Module.availableFunctionTableSlots.size < 1) {
+-
+-              const tableLengthBefore = indirectFunctionTable.length;
+-              const numberOfSlotsToAdd = Module.numberOfFunctionTableSlotsToGrowBy;
+-              indirectFunctionTable.grow(numberOfSlotsToAdd);
+-
+-              for (let i = 0; i < numberOfSlotsToAdd; i++) {
+-                Module.availableFunctionTableSlots.add(i + tableLengthBefore);
+-              }
+-            }
+-
+-            const functionIndex = Module.availableFunctionTableSlots.values().next().value;
+-
+-            if (!functionIndex) {
+-              throw "Unexpectedly ran out of function indexes!";
+-            }
+-
+-            Module.availableFunctionTableSlots.delete(functionIndex);
+-
+-            if (indirectFunctionTable.get(functionIndex) !== null) {
+-              throw "Entry in the function table is already set!";
+-            }
+-
+-            indirectFunctionTable.set(functionIndex, exportedFunction);
+-
+-            Module.blockToCompiledFunctionIndexes[block].push(functionIndex);
+-
+-            
+-            const instructionOpsPointer = recompTargetFunctionPointers + (i * 4);
+-
+-            setValue(instructionOpsPointer, functionIndex, 'i32');
+-          }
+-
+-//          const after = performance.now();
+-
+-/*          console.log("Finished compiling wasm module of size %d with %d functions after %f millis",
+-                      moduleBytes.length,
+-                      numRecompTargets,
+-                      after - before);*/
+-
+-/*          const now = performance.now();
+-          console.log('Finished recompiling block with %d functions in %f millis! Time spent instantiating wasm module=%f millis; Time spent assembling wasm=%f millis',
+-                      numRecompTargets,
+-                      now - Module._lastRecompileBlockStartTime,
+-                      now - before,
+-                      Module._recompTargetWasmGenerationEnd - Module._recompTargetWasmGenerationStart);*/
+-                      
+-                      
+-        }).catch((err) => {
+-          console.error('failed to instantiate module!: ', err);
+-        });
+-    });
+-  },
+-
+-  wasmReleaseBlock: function(block) {
+-    if (Module.blockToCompiledFunctionIndexes[block]) {
+-
+-      const indirectFunctionTable = wasmExports['__indirect_function_table'];
+-      const compiledFunctionIndexes = Module.blockToCompiledFunctionIndexes[block];
+-      
+-      while (compiledFunctionIndexes.length > 0) {
+-        const functionIndex = compiledFunctionIndexes.pop();
+-        indirectFunctionTable.set(functionIndex, null);
+-        Module.availableFunctionTableSlots.add(functionIndex);
+-      }
+-    }
+-  },
+-
+   notifyBlockAccess: function(address) {
+     if (!Module.blockAccesses) {
+       Module.blockAccesses = {};
+diff --git a/src/main/main.c b/src/main/main.c
+index 25cf8f8068140ae8d449b3956572770083ce15cb..74e884a0ddfbfa039a9be8a4828b9f3f8eb5b6e0 100644
+--- a/src/main/main.c
++++ b/src/main/main.c
+@@ -879,6 +879,7 @@ void new_frame(void)
+     }
+ }
+ 
++#if !EMSCRIPTEN /* the page keeps the time */
+ static void apply_speed_limiter(void)
+ {
+ 
+@@ -948,6 +949,7 @@ static void apply_speed_limiter(void)
+     timed_section_end(TIMED_SECTION_IDLE);
+ #endif
+ }
++#endif
+ 
+ /* TODO: make a GameShark module and move that there */
+ static void gs_apply_cheats(struct cheat_ctx* ctx)
+@@ -987,6 +989,51 @@ static void pause_loop(void)
+     }
+ }
+ 
++#if EMSCRIPTEN
++/* Publish the VI interrupt count, so that the page can keep the time. */
++EM_JS(void, web_count_vi, (unsigned int refresh_rate), {
++    var counters = globalThis.__n64WebCounters;
++    if (!counters) {
++        counters = globalThis.__n64WebCounters = { version: 2, viInterrupts: 0, viRefreshRate: 0 };
++    }
++    counters.viInterrupts++;
++    counters.viRefreshRate = refresh_rate;
++});
++
++/* The browser's frame loop runs one VI per turn. The page keeps the time: it
++ * says when the next VI is due, so nothing here ever has to wait. */
++extern uint32_t viArrived;
++extern uint32_t netplayPaused;
++extern int webViDue(double rate, int more);
++extern void webGoOnSoon(void);
++extern void beginStats(void);
++extern void endStats(uint32_t recompiles, double rsp_ms, double dlist_ms, double rdp_ms, double present_ms, double audio_ms,
++                     uint32_t pictures, uint32_t gl_calls, uint32_t sound_callbacks, uint32_t short_sound_callbacks,
++                     uint32_t sound_gaps, uint32_t max_sound_callback_gap_ms, uint32_t sound_buffered_ms);
++
++static double web_rate(void)
++{
++    return g_dev.vi.expected_refresh_rate * l_SpeedFactor / 100.0;
++}
++
++int web_turn_begin(void)
++{
++    if (netplayPaused || !webViDue(web_rate(), 0)) { return 0; }
++    n64_web_timing_reset();
++    beginStats();
++    return 1;
++}
++
++void web_turn_end(uint32_t recompiles)
++{
++    const struct n64_web_timing* t = n64_web_timing_get();
++    endStats(recompiles, t->rsp_ms, t->dlist_ms, t->rdp_ms, t->present_ms, t->audio_ms, t->pictures, t->gl_calls,
++             t->sound[0], t->sound[1], t->sound[2], t->sound[3], t->sound[4]);
++    /* Behind: go on as soon as the browser has seen to its events. */
++    if (webViDue(web_rate(), 1)) { webGoOnSoon(); }
++}
++#endif
++
+ /* called on vertical interrupt.
+  * Allow the core to perform various things */
+ void new_vi(void)
+@@ -995,14 +1042,24 @@ void new_vi(void)
+     timed_sections_refresh();
+ #endif
+ 
++#if EMSCRIPTEN
++    web_count_vi(g_dev.vi.expected_refresh_rate);
++#endif
++
+     gs_apply_cheats(&g_cheat_ctx);
+ 
++#if !EMSCRIPTEN
+     apply_speed_limiter();
++#endif
+     main_check_inputs();
+ 
+     pause_loop();
+ 
+     netplay_check_sync(&g_dev.r4300.cp0);
++
++#if EMSCRIPTEN
++    viArrived++; /* ends the turn */
++#endif
+ }
+ 
+ static void main_switch_pak(int control_id)
+diff --git a/src/plugin/plugin.c b/src/plugin/plugin.c
+index 3d7ef0a8cea3fecf88ddb986942781bb131bea43..c155b2f96248101b9a14dbaef1d16dcbe60444c2 100644
+--- a/src/plugin/plugin.c
++++ b/src/plugin/plugin.c
+@@ -33,6 +33,10 @@
+ #include "../../../mupen64plus-input-sdl/src/input_static.h"
+ #endif
+ 
++#if EMSCRIPTEN
++#include "emscripten.h"
++#endif
++
+ #include "api/callbacks.h"
+ #include "api/m64p_common.h"
+ #include "api/m64p_plugin.h"
+@@ -132,6 +136,71 @@ static int l_GfxAttached = 0;
+ 
+ static unsigned int dummy;
+ 
++#if EMSCRIPTEN && M64P_STATIC_PLUGINS
++static struct n64_web_timing web_timing;
++static double web_rsp_start;
++
++extern void rice_web_take_counts(uint32_t* pictures, uint32_t* gl_calls);
++extern const uint32_t* audio_web_stats(void);
++
++void n64_web_timing_reset(void)
++{
++    memset(&web_timing, 0, sizeof(web_timing));
++}
++
++const struct n64_web_timing* n64_web_timing_get(void)
++{
++    rice_web_take_counts(&web_timing.pictures, &web_timing.gl_calls);
++    web_timing.sound = audio_web_stats();
++    return &web_timing;
++}
++
++void n64_web_timing_rsp_start(void)
++{
++    web_rsp_start = emscripten_get_now();
++}
++
++void n64_web_timing_rsp_end(void)
++{
++    web_timing.rsp_ms += emscripten_get_now() - web_rsp_start;
++}
++
++static void web_ProcessDList(void)
++{
++    double start = emscripten_get_now();
++    ProcessDList();
++    web_timing.dlist_ms += emscripten_get_now() - start;
++}
++
++static void web_ProcessRDPList(void)
++{
++    double start = emscripten_get_now();
++    ProcessRDPList();
++    web_timing.rdp_ms += emscripten_get_now() - start;
++}
++
++static void web_UpdateScreen(void)
++{
++    double start = emscripten_get_now();
++    UpdateScreen();
++    web_timing.present_ms += emscripten_get_now() - start;
++}
++
++static void web_AiLenChanged(void)
++{
++    double start = emscripten_get_now();
++    AiLenChanged();
++    web_timing.audio_ms += emscripten_get_now() - start;
++}
++
++static void web_ProcessAList(void)
++{
++    double start = emscripten_get_now();
++    ProcessAList();
++    web_timing.audio_ms += emscripten_get_now() - start;
++}
++#endif
++
+ /* local functions */
+ static void EmptyFunc(void)
+ {
+@@ -210,12 +279,18 @@ static m64p_error plugin_connect_gfx(m64p_dynlib_handle plugin_handle)
+         gfx.changeWindow = &ChangeWindow;
+         gfx.initiateGFX = &InitiateGFX;
+         gfx.moveScreen =  &MoveScreen;
++    #if EMSCRIPTEN
++        gfx.processDList = &web_ProcessDList;
++        gfx.processRDPList = &web_ProcessRDPList;
++        gfx.updateScreen = &web_UpdateScreen;
++    #else
+         gfx.processDList =  &ProcessDList;
+         gfx.processRDPList = ProcessRDPList;
++        gfx.updateScreen = &UpdateScreen;
++    #endif
+         gfx.romClosed = &RomClosedVideo;
+         gfx.romOpen = &RomOpenVideo;
+         gfx.showCFB = &ShowCFB;
+-        gfx.updateScreen = &UpdateScreen;
+         gfx.viStatusChanged = &ViStatusChanged;
+         gfx.viWidthChanged = &ViWidthChanged;
+         gfx.readScreen = &ReadScreen2;
+@@ -363,9 +438,14 @@ static m64p_error plugin_connect_audio(m64p_dynlib_handle plugin_handle)
+ #else
+ 	audio.getVersion = &PluginGetVersionAudio;
+         audio.aiDacrateChanged = &AiDacrateChanged;
++#if EMSCRIPTEN
++    audio.aiLenChanged = &web_AiLenChanged;
++    audio.processAList = &web_ProcessAList;
++#else
+         audio.aiLenChanged = &AiLenChanged;
++    audio.processAList = &ProcessAList;
++#endif
+         audio.initiateAudio = &InitiateAudio;
+-        audio.processAList = &ProcessAList;
+         audio.romOpen = &RomOpenAudio;
+         audio.romClosed = &RomClosedAudio;
+         audio.setSpeedFactor = &SetSpeedFactor;
+diff --git a/src/plugin/plugin.h b/src/plugin/plugin.h
+index c5be095bd72b80d434d607676fa782607c650657..73123ff45b1a78fbf1dd90d7e5d9dad0957ad641 100644
+--- a/src/plugin/plugin.h
++++ b/src/plugin/plugin.h
+@@ -31,6 +31,19 @@ extern m64p_error plugin_connect(m64p_plugin_type, m64p_dynlib_handle plugin_han
+ extern m64p_error plugin_start(m64p_plugin_type);
+ extern m64p_error plugin_check(void);
+ 
++#if EMSCRIPTEN
++/* What one turn of the browser's frame loop spent its time on. */
++struct n64_web_timing
++{
++    double rsp_ms, dlist_ms, rdp_ms, present_ms, audio_ms;
++    uint32_t pictures, gl_calls;
++    const uint32_t* sound; /* since it was opened, see sdl_web_stats in the audio plugin */
++};
++
++extern void n64_web_timing_reset(void);
++extern const struct n64_web_timing* n64_web_timing_get(void);
++#endif
++
+ enum { NUM_CONTROLLER = 4 };
+ extern CONTROL Controls[NUM_CONTROLLER];
+ 

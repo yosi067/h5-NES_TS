@@ -1,0 +1,31 @@
+diff --git a/Makefile b/Makefile
+index fdf3f89451d8c9f1eb8b3d11f0fbf6ce86f87c02..46cc5158b52561aeb42cd5d911ea435be0689edd 100644
+--- a/Makefile
++++ b/Makefile
+@@ -108,7 +108,7 @@ DEBUG_LEVEL ?=
+ 
+ 
+ STACK_SIZE = 5MB
+-INITIAL_HEAP = 16MB
++INITIAL_MEMORY = 64MB
+ 
+ NATIVE_BIN := bin
+ NATIVE_PLUGINS := \
+@@ -477,14 +477,14 @@ $(BIN_DIR)/$(TARGET_JS): $(INDEX_TEMPLATE) $(REQUIRED_PLUGINS) $(INPUT_FILES)
+ 			--shell-file $(INDEX_TEMPLATE) \
+ 			--js-library ../../../mupen64plus-core-web-netplay/src/jslib/corelib.js \
+ 			--js-library ../../../mupen64plus-input-sdl/src/jslib/input-lib.js \
+-			-s INITIAL_HEAP=$(INITIAL_HEAP) \
+-			-s STACK_SIZE=$(STACK_SIZE) \
++			-s INITIAL_MEMORY=$(INITIAL_MEMORY) \
++			-s TOTAL_STACK=$(STACK_SIZE) \
+ 			-s ALLOW_MEMORY_GROWTH=1 \
+ 			-s DEMANGLE_SUPPORT=1 -s MODULARIZE=1 -s EXPORT_NAME=\"createModule\" \
+ 			-s ENVIRONMENT='web,worker' -s EXPORT_ES6=0 \
+ 			-s NO_EXIT_RUNTIME=1 -s USE_ZLIB=1 \
+ 			-s USE_SDL=2 -s USE_LIBPNG=1 -s USE_FREETYPE=1 -s FULL_ES3=1 -s MAX_WEBGL_VERSION=2 \
+-			-s ASYNCIFY=1 -s 'ASYNCIFY_IMPORTS=[\"waitForReliableMessage\",\"waitForAsyncAction\",\"findAutoInputConfigName\", \"sdl_init_audio_device\", \"initIDBFS\", \"writeROM\", \"copyInputAutoConfig\", \"startCore\", \"compileAndPatchModule\"]' \
++			-s ASYNCIFY=1 -s 'ASYNCIFY_IMPORTS=[\"waitForReliableMessage\",\"waitForAsyncAction\",\"findAutoInputConfigName\", \"sdl_init_audio_device\", \"initIDBFS\", \"writeROM\", \"copyInputAutoConfig\", \"startCore\"]' \
+ 			-s USE_BOOST_HEADERS=1 \
+ 			-DEMSCRIPTEN=1 --pre-js $(PRE_JS) --post-js $(POST_JS)" \
+ 			all
