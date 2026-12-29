@@ -1,6 +1,7 @@
 import { AutoFireClock, buildChordZones, composeMask, hitTestButtons, type HitButton } from './buttons';
 import { DirectionTracker } from './direction';
 import { CommandHistory, InputRibbon, directionSymbol, triggerHaptic } from './feedback';
+import { createMeasured } from './measured';
 import { bindSurface, type SurfacePoint } from './pointer-surface';
 import { directionToMask, type ButtonConfig, type DirectionState, type DPadConfig } from './types';
 
@@ -52,18 +53,25 @@ export class TouchControlsEngine {
       container.appendChild(floatEl);
     }
     const ribbon = spec.trail ? new InputRibbon(container) : null;
+    // 只有搖桿有會跟著手指的頭；十字鍵沒有，手指移動時就什麼都不用重算。
+    const stickKnob = visual.querySelector<HTMLElement>('.n64-stick-knob, .arcade-stick-knob');
+    const floatKnob = floatEl?.querySelector<HTMLElement>('.pad-float-knob') ?? null;
+    const ownLayer = [visual, ...(stickKnob ? [stickKnob] : [])];
+    for (const el of ownLayer) el.classList.add('pad-part');
 
     const applyVisualState = (state: DirectionState) => {
       for (const direction of DIRECTIONS) spec.directionEls?.[direction]?.classList.toggle('pressed', state[direction]);
     };
 
+    const center = createMeasured(() => {
+      const rect = visual.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, radius: rect.width / 2 };
+    });
+
     const tracker = new DirectionTracker({
       config,
       floatingRadius: spec.floatingRadius,
-      getFixedCenter: () => {
-        const rect = visual.getBoundingClientRect();
-        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, radius: rect.width / 2 };
-      },
+      getFixedCenter: center.read,
       getZoneRect: () => container.getBoundingClientRect(),
       onState: (state) => {
         spec.sink(directionToMask(state));
@@ -86,17 +94,16 @@ export class TouchControlsEngine {
         container.classList.add('is-floating');
       },
       onKnob: (dx, dy, engaged) => {
-        const target = floatEl && container.classList.contains('is-floating') ? floatEl : visual;
-        target.style.setProperty('--stick-x', `${dx}px`);
-        target.style.setProperty('--stick-y', `${dy}px`);
-        target.style.setProperty('--kx', `${dx}px`);
-        target.style.setProperty('--ky', `${dy}px`);
-        visual.classList.toggle('engaged', engaged);
+        const knob = container.classList.contains('is-floating') ? floatKnob : stickKnob;
+        knob?.style.setProperty('--stick-x', `${dx.toFixed(1)}px`);
+        knob?.style.setProperty('--stick-y', `${dy.toFixed(1)}px`);
+        if (stickKnob) visual.classList.toggle('engaged', engaged);
       },
     });
 
     const disposeSurface = bindSurface(container, {
       down: (point) => {
+        center.forget();
         const started = tracker.begin(point.id, point.x, point.y);
         if (started) ribbon?.push(point.x, point.y);
         return started;
@@ -120,8 +127,9 @@ export class TouchControlsEngine {
       container.classList.remove('pad-zone', 'is-floating');
       delete container.dataset.padMode;
       visual.classList.remove('engaged');
-      visual.style.removeProperty('--stick-x');
-      visual.style.removeProperty('--stick-y');
+      stickKnob?.style.removeProperty('--stick-x');
+      stickKnob?.style.removeProperty('--stick-y');
+      for (const el of ownLayer) el.classList.remove('pad-part');
       applyVisualState({ up: false, down: false, left: false, right: false });
     });
   }
@@ -136,9 +144,12 @@ export class TouchControlsEngine {
     let previousIds = new Set<string>();
     let tickHandle: number | null = null;
     container.classList.add('pad-zone');
-    for (const el of managed) el.dataset.padManaged = '1';
+    for (const el of managed) {
+      el.dataset.padManaged = '1';
+      el.classList.add('pad-part');
+    }
 
-    const layout = (): { buttons: HitButton[]; chordZones: ReturnType<typeof buildChordZones> } => {
+    const layout = createMeasured((): { buttons: HitButton[]; chordZones: ReturnType<typeof buildChordZones> } => {
       const buttons: HitButton[] = spec.buttons.map(({ el, config }) => {
         const rect = el.getBoundingClientRect();
         return {
@@ -154,10 +165,10 @@ export class TouchControlsEngine {
         ? buildChordZones(buttons, spec.chordPairs ?? [], Math.max(14, ...buttons.map((button) => button.radius)) * 0.6)
         : [];
       return { buttons, chordZones };
-    };
+    });
 
     const emit = () => {
-      const { buttons, chordZones } = layout();
+      const { buttons, chordZones } = layout.read();
       const ids = hitTestButtons(Array.from(points.values()).map((point) => ({
         x: point.x,
         y: point.y,
@@ -197,6 +208,7 @@ export class TouchControlsEngine {
       down: (point, event) => {
         const target = event.target instanceof Element ? event.target.closest('button') : null;
         if (target && !managed.has(target as HTMLElement)) return false;
+        if (points.size === 0) layout.forget();
         points.set(point.id, point);
         emit();
         return true;
@@ -223,7 +235,7 @@ export class TouchControlsEngine {
       if (tickHandle !== null) cancelAnimationFrame(tickHandle);
       for (const el of managed) {
         delete el.dataset.padManaged;
-        el.classList.remove('pressed');
+        el.classList.remove('pressed', 'pad-part');
       }
       container.classList.remove('pad-zone');
     });
