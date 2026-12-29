@@ -40,7 +40,7 @@ function prepare({ mode, frames: last, seed: start }) {
   const wrap = (name) => {
     const original = WebAssembly[name];
     WebAssembly[name] = async (source, imports, ...rest) => {
-      for (const group of Object.values(imports ?? {})) if (group?.webViDue) Object.assign(group, { webViDue: () => 1, webLeaveOutPicture: () => 0 });
+      for (const group of Object.values(imports ?? {})) if (group?.webTurn) Object.assign(group, { webTurn: () => 1, webTurnEnded: () => 1, webHoldPicture: () => 0, webLeaveOutPicture: () => 0 });
       const result = await original.call(WebAssembly, source, imports, ...rest), found = (result.instance ?? result).exports;
       if (found.wasm_jit_mode) {
         exports = window.core = found;
@@ -107,7 +107,7 @@ async function open(game, mode, last) {
 }
 
 /** wasm_jit_test.h 的 t_state：依序是什麼、各有幾個 32 位元的數字。 */
-const STATE = [['暫存器', 68], ['CP0', 32], ['浮點', 64], ['FCR31', 1], ['上次跳到', 1], ['PC', 1], ['LL', 1], ['時間', 1], ['記憶體', 2048], ['RSP 記憶體', 2048]];
+const STATE = [['暫存器', 68], ['CP0', 32], ['浮點', 64], ['FCR31', 1], ['上次跳到', 1], ['PC', 1], ['LL', 1], ['時間', 1], ['記憶體', 8192], ['RSP 記憶體', 2048], ['RDRAM 開頭', 4096], ['RDRAM 結尾', 4096]];
 
 /**
  * 在網頁裡跑隨機程式，結果不同的各列出哪些數字不同。

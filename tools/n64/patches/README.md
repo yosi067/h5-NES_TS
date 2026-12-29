@@ -4,9 +4,9 @@
 
 | 補丁 | 內容 |
 | --- | --- |
-| `mupen64plus-core-web-netplay` | 把常跑的程式編譯成 WebAssembly（`wasm_jit.c`，檢查用的部分在 `wasm_jit_test.h`）、一次跑一格並由網頁決定時間、給網頁的數字 |
-| `mupen64plus-video-rice-web-netplay` | WebGL 的中間層（`RiceGLState.cpp`）：頂點一次送、不重複設定、不等顯示晶片 |
-| `mupen64plus-audio-sdl` | 用瀏覽器自己的取樣率，把聲音的延遲維持在固定長度 |
+| `mupen64plus-core-web-netplay` | 把常跑的程式編譯成 WebAssembly（`wasm_jit.c`，檢查用的部分在 `wasm_jit_test.h`）、一次跑一格並由網頁決定什麼時候跑和什麼時候交出畫面、給網頁的數字 |
+| `mupen64plus-video-rice-web-netplay` | WebGL 的中間層（`RiceGLState.cpp`）：頂點一次送、不重複設定、不等顯示晶片、畫好的畫面可以先留著；著色器還沒編好時先用通用的那一支 |
+| `mupen64plus-audio-sdl` | 把原始取樣直接送給網頁的播放端；沒有 AudioWorklet 時才由核心換取樣率、維持固定的延遲 |
 | `mupen64plus-ui-console-web-netplay` | 聲音改走 AudioWorklet、可以不接畫面（測速用） |
 | `mupen64plus-web` | 記憶體大小、建置參數 |
 

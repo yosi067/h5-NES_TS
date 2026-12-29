@@ -23,9 +23,9 @@ class Node {
 class Context extends EventTarget {
   state = 'running';
   sampleRate = 48000;
+  baseLatency = 0;
   destination = {};
   audioWorklet = { addModule: vi.fn(() => Promise.resolve()) };
-  createGain() { return Object.assign(new Node(), { gain: { value: 1 } }); }
   stateTo(state: string) { this.state = state; this.dispatchEvent(new Event('statechange')); }
 }
 function harness() {
@@ -61,12 +61,25 @@ describe('actual native-patch AudioWorklet lifecycle bridge', () => {
     expect(next.context.audioWorklet.addModule).toHaveBeenCalledWith('saved.js');
     h.controls.stop();
   });
-  it('restores direct routing if switching the producer to silent gain throws', async () => {
-    vi.useFakeTimers(); const h = harness();
-    const connect = h.script.connect.bind(h.script);
-    h.script.connect = target => { if (target !== h.context.destination) throw Error('gain connection failed'); connect(target); };
-    await h.controls.configureAudioWorklet('worklet.js'); h.ack();
+  it('silences SDL once the worklet renders, tells the worklet how much the device takes, and reports what was heard', async () => {
+    vi.useFakeTimers(); const h = harness(); h.context.baseLatency = 0.08;
+    await h.controls.configureAudioWorklet('worklet.js');
+    expect(h.nodes[0].port.sent).toEqual([{ type: 'lifecycle', generation: 1, batch: 0.08 }]);
+    expect(h.controls.getAudioOutputDiagnostics().playback).toBeNull();
+    h.ack();
+    expect(h.script.connections).toEqual([]);
+    expect(h.Module.n64AudioWorkletPort).toBe(h.nodes[0].port);
+    const playback = { breaks: 1, silentMs: 20, stretches: 2, skips: 3, leastMs: 12 };
+    h.nodes[0].port.receive({ type: 'n64-audio-heartbeat', generation: 1, playback });
+    expect(h.controls.getAudioOutputDiagnostics().playback).toEqual(playback);
+    h.controls.stop();
     expect(h.script.connections).toEqual([h.context.destination]);
+  });
+  it('restores direct routing if silencing SDL throws', async () => {
+    vi.useFakeTimers(); const h = harness();
+    h.script.disconnect = () => { throw Error('disconnect failed'); };
+    await h.controls.configureAudioWorklet('worklet.js'); h.ack();
+    expect(h.script.connections).toContain(h.context.destination);
     expect(h.Module.n64AudioWorkletPort).toBeUndefined();
     expect(h.nodes[0].connections).toEqual([]);
     expect(h.controls.getAudioOutputDiagnostics().routeState).toBe('fallback'); h.controls.stop();

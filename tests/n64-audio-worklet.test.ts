@@ -3,207 +3,235 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
-type WorkletProcessor = {
-  port: { onmessage?: (event: { data: unknown }) => void; postMessage: (data: unknown) => void };
+type Processor = {
+  port: { onmessage: (event: { data: unknown }) => void };
   process(inputs: unknown[], outputs: Float32Array[][]): boolean;
 };
 
-function createProcessor(reports: any[] = [], rate = 48000): WorkletProcessor {
-  let ProcessorClass: new () => WorkletProcessor;
-  class AudioWorkletProcessorMock {
-    port: WorkletProcessor['port'] = { postMessage: data => reports.push(data) };
-  }
-  const source = readFileSync(resolve(process.cwd(), 'public/n64-audio-worklet.js'), 'utf8');
+const source = readFileSync(resolve(process.cwd(), 'public/n64-audio-worklet.js'), 'utf8');
+const QUANTUM = 128;
+const RATE = 32006; // 《時之笛》的取樣率
+
+/** 一個播放端，外加照時間送聲音、拿聲音的假瀏覽器。時間單位是毫秒。 */
+function player({ outputRate = 48000, batch = 1, rate = RATE } = {}) {
+  const messages: any[] = [];
+  let Implementation!: new () => Processor;
   vm.runInNewContext(source, {
-    AudioWorkletProcessor: AudioWorkletProcessorMock,
-    Float32Array,
-    sampleRate: rate,
-    registerProcessor: (_name: string, implementation: new () => WorkletProcessor) => {
-      ProcessorClass = implementation;
-    },
+    AudioWorkletProcessor: class { port = { postMessage: (data: unknown) => messages.push(structuredClone(data)) }; },
+    Float32Array, sampleRate: outputRate,
+    registerProcessor: (_name: string, implementation: new () => Processor) => { Implementation = implementation; },
   });
-  return new ProcessorClass!();
-}
-
-function output(processor: WorkletProcessor, frames: number): Float32Array[][] {
-  const outputs = [[new Float32Array(frames), new Float32Array(frames)]];
-  processor.process([], outputs);
-  return outputs;
-}
-
-function postSamples(processor: WorkletProcessor, frames: number, value: number): void {
-  const samples = new Float32Array(frames * 2);
-  samples.fill(value);
-  processor.port.onmessage?.({ data: { type: 'samples', samples } });
-}
-
-/** 第一塊樣本，外加開始播放前多等的那 512 格。 */
-function startPlaying(processor: WorkletProcessor, frames: number, value: number): void {
-  postSamples(processor, frames, value);
-  output(processor, 512);
-}
-
-describe('N64 audio worklet', () => {
-  it('acknowledges lifecycle only on render and heartbeats independently of diagnostics at current rate', () => {
-    const reports: any[] = [];
-    const p = createProcessor(reports, 44100);
-    p.port.onmessage?.({ data: { type: 'lifecycle', generation: 7 } });
-    expect(reports).toEqual([]);
-    output(p, 128);
-    expect(reports).toEqual([{ type: 'n64-audio-heartbeat', generation: 7, sampleRate: 44100 }]);
-    p.port.onmessage?.({ data: { type: 'diagnostics', enabled: true } });
-    output(p, 44100);
-    expect(reports[1]).toMatchObject({ type: 'n64-audio-heartbeat', generation: 7 });
-    expect(reports[2]).toMatchObject({ type: 'n64-audio-output', sequence: 1, renderedFrames: 44100, sampleRate: 44100 });
-  });
-  it('excludes app pause intent without muting or changing PCM', () => {
-    const reports: any[] = [];
-    const p = createProcessor(reports);
-    p.port.onmessage?.({ data: { type: 'diagnostics', enabled: true } });
-    p.port.onmessage?.({ data: { type: 'diagnostics-state', running: false, muted: false } });
-    startPlaying(p, 1024, 0.5);
-    expect(output(p, 1024)[0][0][500]).toBe(0.5);
-    output(p, 48000 - 1536);
-    expect(reports[0]).toMatchObject({ pausedFrames: 48000, underflowFrames: 0 });
-    p.port.onmessage?.({ data: { type: 'diagnostics-state', running: true, muted: false } });
-    output(p, 48000);
-    expect(reports[1]).toMatchObject({ underflowFrames: 48000, underflowEvents: 1 });
-  });
-  it('is silent diagnostically by default and preserves identical PCM when enabled', () => {
-    const reports: any[] = [];
-    const normal = createProcessor(reports);
-    const diagnosed = createProcessor();
-    diagnosed.port.onmessage?.({ data: { type: 'diagnostics', enabled: true } });
-    for (const p of [normal, diagnosed]) postSamples(p, 1024, 0.5);
-    expect(output(diagnosed, 50000)).toEqual(output(normal, 50000));
-    expect(reports).toEqual([]);
-  });
-
-  it('counts missing source frames despite decay and preserves gaps across report boundaries', () => {
-    const reports: any[] = [];
-    const p = createProcessor(reports);
-    p.port.onmessage?.({ data: { type: 'diagnostics', enabled: true } });
-    startPlaying(p, 1024, 0.5);
-    for (let i = 0; i < 746; i++) output(p, 128);
-    expect(reports).toHaveLength(2);
-    expect(reports[1]).toMatchObject({ sampleRate: 48000, mode: 'audio-worklet',
-      renderedFrames: 96000, primingFrames: 512, underflowFrames: 94464, underflowEvents: 1,
-      longestGapFrames: 94464, queueMinFrames: 0, queueMaxFrames: 1024 });
-    postSamples(p, 64, 1);
-    output(p, 128);
-    output(p, 47872);
-    expect(reports[2].underflowEvents).toBe(2);
-    expect(reports[2].longestGapFrames).toBe(94464 + 128); // 再開始前多等的時間也算斷音
-  });
-
-  it('excludes initial priming, pause, mute, clear and subsequent re-priming', () => {
-    const reports: any[] = [];
-    const p = createProcessor(reports, 44100);
-    p.port.onmessage?.({ data: { type: 'diagnostics', enabled: true } });
-    output(p, 44100 - 512);
-    startPlaying(p, 1024, 1);
-    output(p, 1024);
-    for (const message of [
-      { type: 'state', running: false, muted: false },
-      { type: 'state', running: true, muted: true },
-      { type: 'state', running: true, muted: false },
-      { type: 'clear' },
-    ]) {
-      p.port.onmessage?.({ data: message });
-      output(p, 44100);
+  const processor = new Implementation();
+  const send = (data: unknown) => processor.port.onmessage({ data });
+  const render = (quanta = 1) => {
+    const left = new Float32Array(quanta * QUANTUM), right = new Float32Array(quanta * QUANTUM);
+    for (let index = 0; index < quanta; index++) {
+      const outputs = [[new Float32Array(QUANTUM), new Float32Array(QUANTUM)]];
+      processor.process([], outputs);
+      left.set(outputs[0][0], index * QUANTUM);
+      right.set(outputs[0][1], index * QUANTUM);
     }
-    expect(reports.at(-1)).toMatchObject({ sampleRate: 44100, underflowFrames: 0,
-      underflowEvents: 0, steadyFrames: 1024, excludedFrames: 220500,
-      pausedFrames: 44100, mutedFrames: 44100, primingFrames: 132300, clearEvents: 3 });
+    return { left, right };
+  };
+
+  let frame = 0;
+  /** 一個 VI 的聲音：左聲道 500 Hz，右聲道同一個音的一半大。核心記憶體裡右聲道在前。 */
+  const piece = (frames: number) => {
+    const samples = new Int16Array(frames * 2);
+    for (let index = 0; index < frames; index++, frame++) {
+      const value = 16000 * Math.sin(2 * Math.PI * 500 * frame / rate);
+      samples[2 * index] = Math.round(value / 2);
+      samples[2 * index + 1] = Math.round(value);
+    }
+    return samples;
+  };
+  const push = (frames = Math.round(rate / 60)) => send({ type: 'samples', samples: piece(frames), rate, gain: 0.5, swapped: true });
+
+  let time = 0, due = 0, taken = 0;
+  /**
+   * 跑一段時間：每 1/60 秒送一段，瀏覽器每次拿 batch 塊。
+   * stalled(時間)：網頁卡住，送不出來，之後一次補上。paused：主機停著，沒有聲音，之後也不會補。
+   */
+  const run = (seconds: number, options: { stalled?: (time: number) => boolean; paused?: boolean; speed?: number } = {}) => {
+    const { stalled = () => false, paused = false, speed = 1 } = options;
+    const left: Float32Array[] = [], end = time + seconds * 1000;
+    for (; time < end; time++) {
+      if (paused) due = time + 1;
+      while (!stalled(time) && due <= time) { push(); due += 1000 / 60 / speed; }
+      while (taken * batch * QUANTUM * 1000 / outputRate <= time) { left.push(render(batch).left); taken++; }
+    }
+    const all = new Float32Array(left.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const part of left) { all.set(part, at); at += part.length; }
+    return all;
+  };
+  send({ type: 'lifecycle', generation: 1, batch: batch * QUANTUM / outputRate });
+  /** 再正常跑一秒，拿最後一次的回報。 */
+  const playback = () => { run(1.1); return messages.filter((m) => m.type === 'n64-audio-heartbeat').at(-1).playback; };
+  return { send, render, push, run, messages, playback, rate, outputRate };
+}
+
+const loudest = (samples: Float32Array) => samples.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+
+/** 每 10 毫秒的音量，找最小聲的一段；聲音斷掉就會接近 0。 */
+function quietest(samples: Float32Array, outputRate = 48000): number {
+  let least = Infinity;
+  const size = outputRate / 100;
+  for (let at = 0; at + size <= samples.length; at += size) least = Math.min(least, loudest(samples.subarray(at, at + size)));
+  return least;
+}
+
+/** 相鄰兩點最大的落差。純音很平滑，接壞的地方會突然跳一下。 */
+const roughest = (samples: Float32Array) => samples.reduce((most, value, index) => index ? Math.max(most, Math.abs(value - samples[index - 1])) : 0, 0);
+
+/** 每次拿一塊的電腦，和一次拿 30 塊（80 毫秒）的 Android 手機。 */
+const DEVICES = [['每次拿 3 毫秒的裝置', 1], ['每次拿 80 毫秒的裝置', 30]] as const;
+const LOUD = 16000 / 32768 * 0.5;
+const SMOOTH = LOUD * 2 * Math.PI * 500 / 48000;
+
+describe('N64 播放端', () => {
+  it('真的播放之後才回報，每播放一秒報一次', () => {
+    const { send, render, messages } = player({ outputRate: 44100 });
+    messages.length = 0;
+    send({ type: 'lifecycle', generation: 7, batch: 0.01 });
+    expect(messages).toEqual([]);
+    render();
+    expect(messages).toEqual([{
+      type: 'n64-audio-heartbeat', generation: 7, sampleRate: 44100,
+      playback: { breaks: 0, silentMs: 0, stretches: 0, skips: 0, leastMs: null },
+    }]);
+    render(344);
+    expect(messages).toHaveLength(1);
+    render();
+    expect(messages).toHaveLength(2);
   });
 
-  it('counts only high-water steady drops, including partially consumed chunks', () => {
-    const reports: any[] = [];
-    const p = createProcessor(reports);
-    p.port.onmessage?.({ data: { type: 'diagnostics', enabled: true } });
-    postSamples(p, 4096, 1);
-    postSamples(p, 4096, 1); // pre-prime drop excluded
-    output(p, 128); // enough at once: starts without waiting
-    postSamples(p, 4096, 1); // drops remaining 3968
-    output(p, 47872);
-    expect(reports[0]).toMatchObject({ droppedFrames: 3968, dropEvents: 1 });
-    p.port.onmessage?.({ data: { type: 'diagnostics', enabled: false } });
-    output(p, 96000);
-    expect(reports).toHaveLength(1);
+  it.each(DEVICES)('%s：平常不斷、不重放、不跳過', (_name, batch) => {
+    const { run, playback } = player({ batch });
+    run(1);
+    const sound = run(10);
+    expect(quietest(sound)).toBeGreaterThan(LOUD * 0.95);
+    expect(loudest(sound)).toBeLessThan(LOUD * 1.01);
+    expect(roughest(sound)).toBeLessThan(SMOOTH * 1.05);
+    expect(playback()).toMatchObject({ breaks: 0, stretches: 0, skips: 0 });
   });
 
-  it('never posts per quantum or in response to state/sample messages', () => {
-    const reports: any[] = [];
-    const p = createProcessor(reports);
-    p.port.onmessage?.({ data: { type: 'diagnostics', enabled: true } });
-    for (let i = 0; i < 374; i++) output(p, 128);
-    expect(reports).toHaveLength(0);
-    output(p, 128);
-    expect(reports).toHaveLength(1);
-    p.port.onmessage?.({ data: { type: 'diagnostics', enabled: true } });
-    postSamples(p, 1024, 1);
-    expect(reports).toHaveLength(1);
-  });
-  it('第一塊到了以後多等 512 格才開始放，下一塊晚一點到也不會斷', () => {
-    const processor = createProcessor();
-    postSamples(processor, 1024, 0.5);
-    expect(output(processor, 512)[0][0].every((sample) => sample === 0)).toBe(true);
-    expect(output(processor, 512)[0][0].every((sample) => sample === 0.5)).toBe(true);
-    // 第二塊這時才到：離第一塊已經 1024 格，要是沒有多等就斷了。
-    postSamples(processor, 1024, 0.5);
-    expect(output(processor, 1536)[0][0].every((sample) => sample === 0.5)).toBe(true);
-  });
-  it('斷了一塊以上，再開始時也先多等 512 格', () => {
-    const processor = createProcessor();
-    startPlaying(processor, 1024, 0.5);
-    output(processor, 1024 + 2048);
-    postSamples(processor, 1024, 1);
-    const [[left]] = output(processor, 1024);
-    expect(left.slice(0, 512).every((sample) => sample < 0.01)).toBe(true);
-    expect(left[700]).toBe(1);
-  });
-  it('網頁卡住 100 毫秒後，晚到的聲音只留最近的，聲音不會從此比畫面慢', () => {
-    const reports: any[] = [];
-    const processor = createProcessor(reports);
-    processor.port.onmessage?.({ data: { type: 'diagnostics', enabled: true } });
-    startPlaying(processor, 1024, 0.1);
-    output(processor, 1024 + 4800);
-    for (const value of [0.2, 0.3, 0.4, 0.5, 0.6]) postSamples(processor, 1024, value);
-    // 前兩塊丟掉，從第三塊馬上接著放（開頭 64 格淡入）。
-    const [[left]] = output(processor, 3072);
-    expect([left[64], left[1023], left[1024], left[2048], left[3071]].map((sample) => +sample.toFixed(3))).toEqual([0.4, 0.4, 0.5, 0.6, 0.6]);
-    output(processor, 48000);
-    expect(reports.at(-1)).toMatchObject({ droppedFrames: 2048, dropEvents: 2 });
-  });
-  it('resumes a drained queue without waiting for another priming window', () => {
-    const processor = createProcessor();
-    processor.port.onmessage?.({ data: { type: 'state', running: true, muted: false } });
-    startPlaying(processor, 1024, 0.5);
-    output(processor, 1024);
-
-    output(processor, 64);
-    postSamples(processor, 128, 1);
-    const resumed = output(processor, 128);
-
-    expect(resumed[0][0][0]).toBeGreaterThan(0.2);
-    expect(resumed[0][0][80]).toBeGreaterThan(0.9);
-    expect(resumed[0][1][80]).toBeGreaterThan(0.9);
+  it('照取樣率換算，音高正確，左右聲道不顛倒', () => {
+    for (const [rate, outputRate] of [[32006, 48000], [22050, 44100], [48000, 44100]]) {
+      const { run, render, push } = player({ rate, outputRate });
+      const sound = run(4).subarray(outputRate * 2);
+      let crossings = 0;
+      for (let index = 1; index < sound.length; index++) if (sound[index - 1] < 0 && sound[index] >= 0) crossings++;
+      expect(crossings / (sound.length / outputRate) / 500).toBeCloseTo(1, 2);
+      push();
+      const { left, right } = render(2);
+      expect(loudest(left) / loudest(right)).toBeCloseTo(2, 1);
+    }
   });
 
-  it('smoothly recovers after a valid prefix is followed by a source gap', () => {
-    const processor = createProcessor();
-    processor.port.onmessage?.({ data: { type: 'state', running: true, muted: false } });
-    startPlaying(processor, 1024, 0.5);
-    output(processor, 1024);
+  it.each(DEVICES)('%s：網頁偶爾卡 60 毫秒，聲音不斷', (_name, batch) => {
+    const { run, playback } = player({ batch });
+    run(1);
+    const sound = run(20, { stalled: (time) => time % 3000 > 2940 });
+    expect(quietest(sound)).toBeGreaterThan(LOUD * 0.7);
+    expect(roughest(sound)).toBeLessThan(SMOOTH * 1.6); // 接起來的地方也沒有爆音
+    expect(playback()).toMatchObject({ breaks: 0 });
+  });
 
-    postSamples(processor, 128, 0.25);
-    const gapStart = output(processor, 192);
-    postSamples(processor, 128, 1);
-    const resumed = output(processor, 128);
+  it.each(DEVICES)('%s：卡 300 毫秒會斷一次，之後恢復正常，而且聲音不會從此比畫面慢', (_name, batch) => {
+    const { run, send, messages, playback } = player({ batch });
+    run(3, { stalled: (time) => time > 2000 && time < 2300 });
+    expect(playback().breaks).toBe(1);
+    run(6);
+    send({ type: 'diagnostics', enabled: true });
+    const sound = run(3);
+    expect(quietest(sound)).toBeGreaterThan(LOUD * 0.95);
+    const { queueMaxFrames } = messages.filter((m) => m.type === 'n64-audio-output').at(-1);
+    expect(queueMaxFrames / 48).toBeLessThan(batch * QUANTUM / 48 + 100);
+  });
 
-    expect(gapStart[0][0][127]).toBeCloseTo(0.25, 2);
-    expect(gapStart[0][0][191]).toBeGreaterThan(0.1);
-    expect(resumed[0][0][0]).toBeGreaterThan(0.1);
-    expect(resumed[0][0][80]).toBeGreaterThan(0.9);
+  it('遊戲一直慢 5%，聲音照樣接得上；一直快 5%，也不會越積越多', () => {
+    const slow = player();
+    slow.run(2);
+    expect(quietest(slow.run(10, { speed: 0.95 }))).toBeGreaterThan(LOUD * 0.7);
+    expect(slow.playback()).toMatchObject({ breaks: 0, skips: 0 });
+
+    const fast = player();
+    fast.run(2);
+    fast.send({ type: 'diagnostics', enabled: true });
+    expect(quietest(fast.run(10, { speed: 1.05 }))).toBeGreaterThan(LOUD * 0.7);
+    expect(fast.messages.filter((m) => m.type === 'n64-audio-output').at(-1).queueMaxFrames / 48).toBeLessThan(250);
+    expect(fast.playback()).toMatchObject({ breaks: 0, stretches: 0 });
+  });
+
+  it('遊戲暫停後安靜下來；繼續時重新開始，不算斷音', () => {
+    const { run, playback } = player();
+    run(2);
+    const quiet = run(5, { paused: true });
+    expect(loudest(quiet.subarray(quiet.length / 2))).toBe(0);
+    expect(roughest(quiet)).toBeLessThan(SMOOTH * 1.6); // 淡出，不是一刀切斷
+    run(0.5);
+    expect(quietest(run(2))).toBeGreaterThan(LOUD * 0.95);
+    expect(playback().breaks).toBe(0);
+  });
+
+  it('換取樣率時丟掉舊的，從新的開始', () => {
+    const { send, run, render } = player();
+    run(1);
+    send({ type: 'samples', samples: new Int16Array(2 * 2205).fill(8192), rate: 22050, gain: 1, swapped: false });
+    const { left } = render(20);
+    expect(left[2000]).toBeCloseTo(0.25, 3);
+  });
+
+  it('還不能播放時一直送來也沒關係，開始後從最新的接著放', () => {
+    const { push, render, send, messages } = player();
+    for (let index = 0; index < 600; index++) push(); // 十秒，遠超過存得下的量
+    send({ type: 'diagnostics', enabled: true });
+    push();
+    push();
+    push();
+    push();
+    expect(quietest(render(20).left.subarray(480))).toBeGreaterThan(LOUD * 0.9);
+    render(400);
+    expect(messages.find((m) => m.type === 'n64-audio-output').queueMaxFrames / 48).toBeLessThan(100);
+  });
+
+  it('clear 丟掉還沒放的；暫停或靜音時不收', () => {
+    const { push, render, send } = player();
+    for (const message of [{ type: 'clear' }, { type: 'state', running: false, muted: false }]) {
+      for (let index = 0; index < 6; index++) push();
+      send(message);
+      expect(loudest(render(20).left)).toBe(0);
+    }
+    for (let index = 0; index < 6; index++) push();
+    expect(loudest(render(20).left)).toBe(0);
+    send({ type: 'state', running: true, muted: false });
+    for (let index = 0; index < 6; index++) push();
+    expect(loudest(render(4).left)).toBeGreaterThan(LOUD * 0.9);
+  });
+
+  it('詳細統計：開始前、暫停、靜音不算；斷音、重放、跳過都算，每秒報一次', () => {
+    const { send, run, messages } = player();
+    const reports = () => messages.filter((m) => m.type === 'n64-audio-output');
+    run(1);
+    expect(reports()).toHaveLength(0);
+    send({ type: 'diagnostics', enabled: true });
+    run(3);
+    expect(reports()).toHaveLength(3);
+    expect(reports()[2]).toMatchObject({ sequence: 3, sampleRate: 48000, underflowEvents: 0, underflowFrames: 0, pausedFrames: 0, stretchEvents: 0, dropEvents: 0 });
+    run(2, { stalled: (time) => time > 4500 && time < 5200 });
+    const broken = reports().at(-1);
+    expect(broken).toMatchObject({ underflowEvents: 1 });
+    expect(broken.longestGapFrames / 48).toBeGreaterThan(550);
+    expect(broken.longestGapFrames / 48).toBeLessThan(700);
+    expect(broken.stretchEvents).toBeGreaterThan(0);
+    send({ type: 'diagnostics-state', running: false, muted: false });
+    run(3, { stalled: () => true });
+    expect(reports().at(-1).underflowEvents).toBe(1);
+    expect(reports().at(-1).pausedFrames).toBeGreaterThan(48000);
+    send({ type: 'diagnostics', enabled: false });
+    messages.length = 0;
+    run(2);
+    expect(reports()).toHaveLength(0);
   });
 });
