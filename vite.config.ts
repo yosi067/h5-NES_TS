@@ -26,55 +26,41 @@ function copyDirectory(sourceDir: string, destinationDir: string): void {
   }
 }
 
-function getMupen64AssetFiles(sourceDir: string): string[] {
-  // mupen64plus-web 的 wasm/data 檔名含有版本 hash，因此用目錄掃描避免升降版後失效。
-  const runtimeFiles = existsSync(sourceDir)
-    ? readdirSync(sourceDir).filter(file => /^index\..*\.(wasm|data)$/.test(file))
-    : [];
-  return [...runtimeFiles, 'mupen64plus.cfg'];
-}
+const N64_CORE_DIR = resolve(__dirname, 'artifacts/n64/mupen64plus-web-1.5.7-baseline');
+const N64_NPM_DIR = resolve(__dirname, 'node_modules/mupen64plus-web/bin/web');
 
-function getVersionedRebuiltRuntimeFiles(sourceDir: string): Array<{
-  sourceName: string;
-  publishedName: string;
-}> {
-  if (!existsSync(sourceDir)) return [];
-  return readdirSync(sourceDir)
-    .filter(file => file === 'main.bundle.js' || /^index\..*\.(wasm|data)$/.test(file))
-    .map(sourceName => ({
-      sourceName,
-      publishedName: getN64RebuiltAssetFileName(sourceName),
-    }));
-}
-
-function assertRebuiltMupenAssets(sourceDir: string): void {
-  const files = existsSync(sourceDir) ? readdirSync(sourceDir) : [];
-  const manifestPath = resolve(sourceDir, 'h5-nes-build.json');
-  const missing = [
-    ...(!files.includes('main.bundle.js') ? ['main.bundle.js'] : []),
-    ...(!files.some(file => /^index\..*\.wasm$/.test(file)) ? ['index.<hash>.wasm'] : []),
-    ...(!files.some(file => /^index\..*\.data$/.test(file)) ? ['index.<hash>.data'] : []),
-    ...(!existsSync(manifestPath) ? ['h5-nes-build.json'] : []),
+/**
+ * N64 核心要放上網站的檔案。`n64-fork` 是自己建的，三個檔案的檔名都帶版本，才會一起更新。
+ * `n64-mupen` 是備用的 npm 版，它的 JS 由 Vite 打包。
+ */
+function n64Assets(): Array<{ url: string; file: string }> {
+  const list = (dir: string, pattern: RegExp, url: (name: string) => string) =>
+    (existsSync(dir) ? readdirSync(dir) : []).filter(name => pattern.test(name)).map(name => ({ url: url(name), file: resolve(dir, name) }));
+  return [
+    ...list(N64_CORE_DIR, /^(main\.bundle\.js|index\..*\.(wasm|data))$/, name => `n64-fork/${getN64RebuiltAssetFileName(name)}`),
+    ...list(N64_NPM_DIR, /^index\..*\.(wasm|data)$/, name => `n64-mupen/${name}`),
   ];
-  if (missing.length > 0) {
-    throw new Error(
-      `Rebuilt N64 runtime is incomplete (${missing.join(', ')}). ` +
-      'Restore artifacts/n64/mupen64plus-web-1.5.7-baseline or run npm run n64:build.',
-    );
-  }
+}
 
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8').replace(/^\uFEFF/, '')) as {
-    initialMemoryBytes?: number;
-    assetVersion?: string;
+/** 自己建的 N64 核心要齊全，而且正好是現在這個版本、用現在這些補丁建的。 */
+function assertN64Core(): void {
+  const again = 'Run npm run n64:build before creating a production build.';
+  const missing = ['h5-nes-build.json', 'main.bundle.js', /^index\..*\.wasm$/, /^index\..*\.data$/].filter(wanted =>
+    !(existsSync(N64_CORE_DIR) ? readdirSync(N64_CORE_DIR) : []).some(name => (typeof wanted === 'string' ? name === wanted : wanted.test(name))));
+  if (missing.length > 0) throw new Error(`The N64 core is incomplete (${missing.join(', ')}). Restore ${N64_CORE_DIR} or: ${again}`);
+
+  const manifest = JSON.parse(readFileSync(resolve(N64_CORE_DIR, 'h5-nes-build.json'), 'utf8')) as {
+    assetVersion: string;
+    patches: Array<{ name: string; sha256: string }>;
   };
   if (manifest.assetVersion !== N64_REBUILT_ASSET_VERSION) {
-    throw new Error('Rebuilt N64 runtime version is stale. Run npm run n64:build before creating a production build.');
+    throw new Error(`The N64 core is version ${manifest.assetVersion}, the site wants ${N64_REBUILT_ASSET_VERSION}. ${again}`);
   }
-  if (manifest.initialMemoryBytes !== 64 * 1024 * 1024) {
-    throw new Error(
-      'Rebuilt N64 runtime does not have the required 64 MiB initial memory. ' +
-      'Run npm run n64:build before creating a production build.',
-    );
+  const patchDir = resolve(__dirname, 'tools/n64/patches');
+  const patches = readdirSync(patchDir).filter(name => name.endsWith('.patch')).sort()
+    .map(name => ({ name, sha256: createHash('sha256').update(readFileSync(resolve(patchDir, name))).digest('hex') }));
+  if (JSON.stringify(patches) !== JSON.stringify(manifest.patches)) {
+    throw new Error(`tools/n64/patches has changed since the N64 core was built. ${again}`);
   }
 }
 
@@ -279,14 +265,7 @@ function serveRomBinaryPlugin() {
   };
 }
 
-// 提供 Mupen64Plus-web 的 Emscripten runtime assets。
-// JS 會由 Vite bundle；大型 .wasm/.data 則以靜態檔服務，避免被錯誤轉換。
 function mupen64AssetsPlugin() {
-  const sourceDir = resolve(__dirname, 'node_modules/mupen64plus-web/bin/web');
-  const publicPath = '/n64-mupen/';
-  const forkSourceDir = resolve(__dirname, 'artifacts/n64/mupen64plus-web-1.5.7-baseline');
-  const forkPublicPath = '/n64-fork/';
-
   return {
     name: 'mupen64-assets',
     configureServer(server: any) {
@@ -313,72 +292,24 @@ function mupen64AssetsPlugin() {
           return;
         }
 
-        if (url.startsWith(forkPublicPath)) {
-          const requestedName = url.slice(forkPublicPath.length);
-          const versionedFile = getVersionedRebuiltRuntimeFiles(forkSourceDir)
-            .find(file => file.publishedName === requestedName);
-          const filePath = resolve(forkSourceDir, versionedFile?.sourceName ?? requestedName);
-          if (filePath.startsWith(`${forkSourceDir}\\`) && existsSync(filePath) && statSync(filePath).isFile()) {
-            const stat = statSync(filePath);
-            const contentType = filePath.endsWith('.wasm')
-              ? 'application/wasm'
-              : filePath.endsWith('.js') ? 'text/javascript' : 'application/octet-stream';
-            res.setHeader('Content-Type', contentType);
-            res.setHeader('Content-Length', stat.size);
-            res.end(readFileSync(filePath));
-            return;
-          }
+        const asset = n64Assets().find(({ url: path }) => url === `/${path}`);
+        if (!asset) {
           next();
           return;
         }
-
-        if (!url.startsWith(publicPath)) {
-          next();
-          return;
-        }
-
-        const fileName = url.slice(publicPath.length);
-        if (!getMupen64AssetFiles(sourceDir).includes(fileName)) {
-          next();
-          return;
-        }
-
-        const filePath = resolve(fileName === 'mupen64plus.cfg' ? resolve(sourceDir, 'data') : sourceDir, fileName);
-        if (!existsSync(filePath)) {
-          next();
-          return;
-        }
-
-        const stat = statSync(filePath);
-        res.setHeader('Content-Type', fileName.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
-        res.setHeader('Content-Length', stat.size);
-        res.end(readFileSync(filePath));
+        const type = asset.url.endsWith('.wasm') ? 'application/wasm' : asset.url.endsWith('.js') ? 'text/javascript' : 'application/octet-stream';
+        res.setHeader('Content-Type', type);
+        res.setHeader('Content-Length', statSync(asset.file).size);
+        res.end(readFileSync(asset.file));
       });
     },
     writeBundle() {
-      assertRebuiltMupenAssets(forkSourceDir);
-      const distDir = resolve(DIST, 'n64-mupen');
-      if (!existsSync(distDir)) {
-        mkdirSync(distDir, { recursive: true });
+      assertN64Core();
+      for (const { url, file } of n64Assets()) {
+        mkdirSync(resolve(DIST, url, '..'), { recursive: true });
+        copyFileSync(file, resolve(DIST, url));
+        console.log(`Copied N64 core: ${url}`);
       }
-
-      for (const fileName of getMupen64AssetFiles(sourceDir)) {
-        const sourcePath = resolve(fileName === 'mupen64plus.cfg' ? resolve(sourceDir, 'data') : sourceDir, fileName);
-        if (existsSync(sourcePath)) {
-          copyFileSync(sourcePath, resolve(distDir, fileName));
-          console.log(`Copied N64 runtime: ${fileName}`);
-        }
-      }
-
-      const forkDistDir = resolve(DIST, 'n64-fork');
-      copyDirectory(forkSourceDir, forkDistDir);
-      for (const file of getVersionedRebuiltRuntimeFiles(forkSourceDir)) {
-        copyFileSync(
-          resolve(forkSourceDir, file.sourceName),
-          resolve(forkDistDir, file.publishedName),
-        );
-      }
-      console.log('Copied rebuilt N64 mobile runtime');
     },
   };
 }

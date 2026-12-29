@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const patch = readFileSync('tools/n64/patches/mupen64plus-ui-console-web-netplay/0004-web-audio-lifecycle.patch', 'utf8');
+const patch = readFileSync('tools/n64/patches/mupen64plus-ui-console-web-netplay.patch', 'utf8');
 const header = patch.split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++')).map(line => line.slice(1)).join('\n');
 const code = header.split('// BEGIN N64 AUDIO LIFECYCLE')[1].split('\n').slice(1).join('\n').split('// END N64 AUDIO LIFECYCLE')[0];
 
@@ -141,6 +141,17 @@ describe('actual native-patch AudioWorklet lifecycle bridge', () => {
     expect(h.controls.getAudioOutputDiagnostics().routeState).toBe('live');
     vi.advanceTimersByTime(1001);
     expect(h.controls.getAudioOutputDiagnostics().routeState).toBe('fallback'); h.controls.stop();
+  });
+  it('resumeAudio wakes a suspended context and drops what was queued before the pause', async () => {
+    vi.useFakeTimers(); const h = harness(); const resume = vi.fn(() => Promise.resolve());
+    Object.assign(h.context, { resume });
+    await h.controls.configureAudioWorklet('worklet.js'); h.ack();
+    await h.controls.resumeAudio(); expect(resume).not.toHaveBeenCalled();
+    h.context.state = 'suspended'; await h.controls.resumeAudio();
+    expect(resume).toHaveBeenCalledOnce();
+    expect(h.nodes[0].port.sent.at(-1)).toEqual({ type: 'clear' });
+    h.context.state = 'closed'; await h.controls.resumeAudio(); expect(resume).toHaveBeenCalledOnce();
+    delete h.Module.SDL2; await h.controls.resumeAudio(); h.controls.stop();
   });
   it('addModule failure leaves the original producer connected', async () => {
     vi.useFakeTimers(); const h = harness();

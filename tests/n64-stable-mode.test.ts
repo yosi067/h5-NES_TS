@@ -1,5 +1,3 @@
-import { readFileSync } from 'fs';
-import JSZip from 'jszip';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isCoreCrash, needsStableMode, readN64GameCode, rememberStableMode } from '../src/n64/stable-mode';
 
@@ -25,10 +23,9 @@ describe('N64 穩定模式', () => {
     expect(needsStableMode('')).toBe(false);
   });
 
-  it('遊戲庫裡的瑪利歐網球一開始就用穩定模式', async () => {
-    const archive = await JSZip.loadAsync(readFileSync('roms/Mario Tennis.zip'));
-    const rom = await Object.values(archive.files).find((entry) => entry.name.endsWith('.z64'))!.async('arraybuffer');
-    expect(needsStableMode(readN64GameCode(rom))).toBe(true);
+  it('沒停住過的遊戲都用快的方式，舊編譯器留下的紀錄不算', () => {
+    localStorage.setItem('h5emu.n64.stable-mode.v1', '["NM8E"]');
+    expect(needsStableMode('NM8E')).toBe(false);
   });
 
   it('停住過的遊戲會記住，其他遊戲不受影響', () => {
@@ -38,11 +35,11 @@ describe('N64 穩定模式', () => {
     rememberStableMode('');
     expect(needsStableMode('NSME')).toBe(true);
     expect(needsStableMode('NMKE')).toBe(false);
-    expect(localStorage.getItem('h5emu.n64.stable-mode.v1')).toBe('["NSME"]');
+    expect(localStorage.getItem('h5emu.n64.stable-mode.v2')).toBe('["NSME"]');
   });
 
   it('記錄壞掉時當作沒有記錄', () => {
-    localStorage.setItem('h5emu.n64.stable-mode.v1', '{oops');
+    localStorage.setItem('h5emu.n64.stable-mode.v2', '{oops');
     expect(needsStableMode('NSME')).toBe(false);
   });
 

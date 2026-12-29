@@ -28,10 +28,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// artifacts/n64/mupen64plus-web-1.5.7-baseline/index.7f0ebbf78c.cjs
+// ../../n64/fresh/mupen64plus-web/bin/web/index.7f0ebbf78c.js
 var require_index_7f0ebbf78c = __commonJS({
-  "artifacts/n64/mupen64plus-web-1.5.7-baseline/index.7f0ebbf78c.cjs"(exports, module) {
-    "use strict";
+  "../../n64/fresh/mupen64plus-web/bin/web/index.7f0ebbf78c.js"(exports, module) {
     var createModule2 = (() => {
       var _scriptDir = typeof document !== "undefined" && document.currentScript ? document.currentScript.src : void 0;
       return function(createModule3) {
@@ -183,7 +182,7 @@ var require_index_7f0ebbf78c = __commonJS({
               Module2["preRun"].push(runWithFS);
             }
           };
-          loadPackage({ "files": [{ "filename": "/data/InputAutoCfg.ini", "start": 0, "end": 41267 }, { "filename": "/data/RiceVideoLinux.ini", "start": 41267, "end": 66089 }, { "filename": "/data/mupen64plus.cfg", "start": 66089, "end": 82449 }, { "filename": "/data/mupen64plus.ini", "start": 82449, "end": 537524 }], "remote_package_size": 537524 });
+          loadPackage({ "files": [{ "filename": "/data/InputAutoCfg.ini", "start": 0, "end": 39365 }, { "filename": "/data/RiceVideoLinux.ini", "start": 39365, "end": 62610 }, { "filename": "/data/mupen64plus.cfg", "start": 62610, "end": 78566 }, { "filename": "/data/mupen64plus.ini", "start": 78566, "end": 515609 }], "remote_package_size": 515609 });
         })();
         var moduleOverrides = Object.assign({}, Module2);
         var arguments_ = [];
@@ -559,7 +558,7 @@ var require_index_7f0ebbf78c = __commonJS({
         }
         var tempDouble;
         var tempI64;
-        var ASM_CONSTS = { 1718772: () => {
+        var ASM_CONSTS = { 1712772: () => {
           window.addEventListener("keydown", function(e) {
             if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(e.code) > -1) {
               e.preventDefault();
@@ -583,20 +582,6 @@ var require_index_7f0ebbf78c = __commonJS({
             return doStartPromise;
           };
           const stop = function() {
-            if (Module2.n64AudioWorkletPort) {
-              Module2.n64AudioWorkletPort.postMessage({ type: "state", running: false, muted: true });
-              Module2.n64AudioWorkletPort.close();
-            }
-            if (Module2.n64AudioWorkletNode) {
-              Module2.n64AudioWorkletNode.disconnect();
-              Module2.n64AudioWorkletNode = void 0;
-            }
-            if (Module2.n64AudioWorkletSilentGain) {
-              Module2.n64AudioWorkletSilentGain.disconnect();
-              Module2.n64AudioWorkletSilentGain = void 0;
-            }
-            Module2.n64AudioWorkletPort = void 0;
-            Module2.n64AudioWorkletPromise = void 0;
             const doStop = Module2.cwrap("stopEmulator", null, null);
             doStop();
           };
@@ -672,81 +657,15 @@ var require_index_7f0ebbf78c = __commonJS({
               return asyncAction;
             }
           };
-          const configureAudioWorklet = function(workletUrl) {
-            if (Module2.n64AudioWorkletNode) return Promise.resolve(true);
-            if (Module2.n64AudioWorkletPromise) return Module2.n64AudioWorkletPromise;
-            Module2.n64AudioWorkletPromise = new Promise(function(resolve) {
-              let attempts = 0;
-              const waitForAudio = function() {
-                const SDL2 = Module2.SDL2;
-                const audio = SDL2 && SDL2.audio;
-                if (!SDL2 || !SDL2.audioContext || !audio || !audio.scriptProcessorNode) {
-                  if (++attempts >= 80) {
-                    Module2.n64AudioWorkletPromise = void 0;
-                    resolve(false);
-                  } else {
-                    setTimeout(waitForAudio, 25);
-                  }
-                  return;
-                }
-                if (!SDL2.audioContext.audioWorklet || typeof AudioWorkletNode === "undefined") {
-                  Module2.n64AudioWorkletPromise = void 0;
-                  resolve(false);
-                  return;
-                }
-                SDL2.audioContext.audioWorklet.addModule(workletUrl).then(function() {
-                  if (Module2.n64AudioWorkletNode) return true;
-                  if (!Module2.SDL2 || !Module2.SDL2.audio || !Module2.SDL2.audio.scriptProcessorNode) {
-                    return false;
-                  }
-                  const scriptProcessor = Module2.SDL2.audio.scriptProcessorNode;
-                  const workletNode = new AudioWorkletNode(SDL2.audioContext, "n64-audio-processor", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-                  const silentGain = SDL2.audioContext.createGain();
-                  silentGain.gain.value = 0;
-                  scriptProcessor.disconnect();
-                  scriptProcessor.connect(silentGain);
-                  silentGain.connect(SDL2.audioContext.destination);
-                  workletNode.connect(SDL2.audioContext.destination);
-                  Module2.n64AudioWorkletNode = workletNode;
-                  Module2.n64AudioWorkletSilentGain = silentGain;
-                  Module2.n64AudioWorkletPort = workletNode.port;
-                  return true;
-                }).then(resolve).catch(function(error) {
-                  Module2.n64AudioWorkletPromise = void 0;
-                  console.warn("[N64] AudioWorklet fallback to ScriptProcessor:", error);
-                  resolve(false);
-                });
-              };
-              waitForAudio();
-            });
-            return Module2.n64AudioWorkletPromise;
-          };
-          const resumeAudio = function() {
-            const SDL2 = Module2.SDL2;
-            const audioSuspended = SDL2 && SDL2.audioContext && SDL2.audioContext.state !== "running";
-            if (audioSuspended && Module2.n64AudioWorkletPort) {
-              Module2.n64AudioWorkletPort.postMessage({ type: "clear" });
-            }
-            if (audioSuspended) {
-              return SDL2.audioContext.resume();
-            }
-            return Promise.resolve();
-          };
           const emulatorControls = {};
           emulatorControls.start = start;
           emulatorControls.stop = stop;
           emulatorControls.pause = pause;
           emulatorControls.resume = resume;
           emulatorControls.forceDumpSaveFiles = forceDumpSaveFiles;
-          emulatorControls.configureAudioWorklet = configureAudioWorklet;
-          emulatorControls.resumeAudio = resumeAudio;
           Module2.emulatorControls = emulatorControls;
-          emulatorControls.getAudioOutputDiagnostics = function() {
-            const context = Module2.SDL2 && Module2.SDL2.audioContext;
-            return { port: Module2.n64AudioWorkletPort || null, sampleRate: context ? context.sampleRate : null, mode: Module2.n64AudioWorkletPort ? "audio-worklet" : "script-processor" };
-          };
           return 0;
-        }, 1725047: function() {
+        }, 1716003: function() {
           (function() {
             const controls = Module2.emulatorControls;
             let url = null, stopped = false, generation = 0, current = null;
@@ -906,45 +825,47 @@ var require_index_7f0ebbf78c = __commonJS({
               return originalStart.apply(this, arguments);
             };
             controls.configureAudioWorklet = configure;
+            controls.resumeAudio = function() {
+              const context = device()[0];
+              if (!context || context.state === "running" || context.state === "closed") return Promise.resolve();
+              if (Module2.n64AudioWorkletPort) Module2.n64AudioWorkletPort.postMessage({ type: "clear" });
+              return context.resume();
+            };
             controls.getAudioOutputDiagnostics = function() {
               const d = device(), s = current;
               const valid = s && matches(s), live = valid && s.routed && s.status === "live";
               return { port: live ? s.node.port : null, mode: live ? "audio-worklet" : "script-processor", sampleRate: d[0] ? d[0].sampleRate : null, contextState: d[0] ? d[0].state : "unavailable", contextId: identity(d[0]), scriptProcessorId: identity(d[1]), generation, routeState: valid ? s.status : stopped ? "stopped" : "awaiting-device", acknowledged: !!(valid && s.acknowledged), heartbeatAgeMs: valid && s.heartbeatAt !== null ? Date.now() - s.heartbeatAt : null, lastError, failures };
             };
           })();
-        }, 1730388: () => {
+        }, 1721629: () => {
           return Module2.canvas.width;
-        }, 1730420: () => {
+        }, 1721661: () => {
           return Module2.canvas.height;
-        }, 1730453: () => {
+        }, 1721694: () => {
           const emuMode = Module2.coreConfig.emuMode;
           if (emuMode == 2 && Module2.netplayConfig.player !== 0) {
             throw "Invalid parameters! Cannnot use dynarec when netplay is enabled!";
           }
           return emuMode;
-        }, 1730649: () => {
+        }, 1721890: () => {
           return Module2.netplayConfig.player;
-        }, 1730688: () => {
+        }, 1721929: () => {
           FS.mkdir("/mupen64plus");
           FS.mount(IDBFS, {}, "/mupen64plus");
           return 0;
-        }, 1730765: () => {
+        }, 1722006: () => {
           return Module2.netplayConfig.registrationId;
-        }, 1730813: () => {
+        }, 1722054: () => {
           if (Module2.n64AudioDeviceClosing) Module2.n64AudioDeviceClosing();
-        }, 1730883: () => {
+        }, 1722124: () => {
           if (Module2.n64AudioDeviceClosing) Module2.n64AudioDeviceClosing();
-        }, 1730953: () => {
+        }, 1722194: () => {
           if (Module2.n64AudioDeviceOpened) Module2.n64AudioDeviceOpened();
-        }, 1731021: ($0, $1) => {
+        }, 1722262: ($0, $1) => {
           console.error("BAiLING on alist command processing due to acmd index: ", $0 | 0, " with pointer ", $1 | 0);
-        }, 1731124: () => {
-          return Module2.coreConfig.mainLoopTimingMode;
-        }, 1731173: () => {
-          return Module2.coreConfig.mainLoopTimingMode;
-        }, 1731222: () => {
+        }, 1722365: () => {
           return Module2.netplayConfig.registrationId;
-        }, 1731270: ($0) => {
+        }, 1722413: ($0) => {
           const pauseCountsPtr = $0;
           const pauseCounts = [];
           for (let i2 = 0; i2 < 4; i2++) {
@@ -954,36 +875,28 @@ var require_index_7f0ebbf78c = __commonJS({
             Module2.netplay.pausePromiseResolve(pauseCounts);
           }
           return 0;
-        }, 1731527: () => {
-          return new URLSearchParams(globalThis.location.search).get("n64RectDiagnostics") === "1";
-        }, 1731621: () => {
-          const enabled = new URLSearchParams(globalThis.location.search).get("n64CullStateCache") === "1";
-          globalThis.__n64CullStateCacheEnabled = enabled;
-          return enabled;
-        }, 1731788: ($0) => {
-          globalThis.__n64RectPhases = { version: 1, recordedAtMs: performance.now(), values: Array.from(HEAPF64.subarray($0 >> 3, ($0 >> 3) + 32)) };
-        }, 1731935: ($0) => {
+        }, 1722670: ($0) => {
           var str = UTF8ToString($0) + "\n\nAbort/Retry/Ignore/AlwaysIgnore? [ariA] :";
           var reply = window.prompt(str, "i");
           if (reply === null) {
             reply = "i";
           }
           return allocate(intArrayFromString(reply), "i8", ALLOC_NORMAL);
-        }, 1732160: () => {
+        }, 1722895: () => {
           if (typeof AudioContext !== "undefined") {
             return true;
           } else if (typeof webkitAudioContext !== "undefined") {
             return true;
           }
           return false;
-        }, 1732307: () => {
+        }, 1723042: () => {
           if (typeof navigator.mediaDevices !== "undefined" && typeof navigator.mediaDevices.getUserMedia !== "undefined") {
             return true;
           } else if (typeof navigator.webkitGetUserMedia !== "undefined") {
             return true;
           }
           return false;
-        }, 1732541: ($0) => {
+        }, 1723276: ($0) => {
           if (typeof Module2["SDL2"] === "undefined") {
             Module2["SDL2"] = {};
           }
@@ -1004,10 +917,10 @@ var require_index_7f0ebbf78c = __commonJS({
             }
           }
           return SDL2.audioContext === void 0 ? -1 : 0;
-        }, 1733034: () => {
+        }, 1723769: () => {
           var SDL2 = Module2["SDL2"];
           return SDL2.audioContext.sampleRate;
-        }, 1733102: ($0, $1, $2, $3) => {
+        }, 1723837: ($0, $1, $2, $3) => {
           var SDL2 = Module2["SDL2"];
           var have_microphone = function(stream) {
             if (SDL2.capture.silenceTimer !== void 0) {
@@ -1042,7 +955,7 @@ var require_index_7f0ebbf78c = __commonJS({
           } else if (navigator.webkitGetUserMedia !== void 0) {
             navigator.webkitGetUserMedia({ audio: true, video: false }, have_microphone, no_microphone);
           }
-        }, 1734754: ($0, $1, $2, $3) => {
+        }, 1725489: ($0, $1, $2, $3) => {
           var SDL2 = Module2["SDL2"];
           SDL2.audio.scriptProcessorNode = SDL2.audioContext["createScriptProcessor"]($1, 0, $0);
           SDL2.audio.scriptProcessorNode["onaudioprocess"] = function(e) {
@@ -1053,7 +966,7 @@ var require_index_7f0ebbf78c = __commonJS({
             dynCall("vi", $2, [$3]);
           };
           SDL2.audio.scriptProcessorNode["connect"](SDL2.audioContext["destination"]);
-        }, 1735164: ($0, $1) => {
+        }, 1725899: ($0, $1) => {
           var SDL2 = Module2["SDL2"];
           var numChannels = SDL2.capture.currentCaptureBuffer.numberOfChannels;
           for (var c = 0; c < numChannels; ++c) {
@@ -1071,7 +984,7 @@ var require_index_7f0ebbf78c = __commonJS({
               }
             }
           }
-        }, 1735769: ($0, $1) => {
+        }, 1726504: ($0, $1) => {
           var SDL2 = Module2["SDL2"];
           var numChannels = SDL2.audio.currentOutputBuffer["numberOfChannels"];
           for (var c = 0; c < numChannels; ++c) {
@@ -1083,7 +996,7 @@ var require_index_7f0ebbf78c = __commonJS({
               channelData[j] = HEAPF32[$0 + (j * numChannels + c << 2) >> 2];
             }
           }
-        }, 1736249: ($0) => {
+        }, 1726984: ($0) => {
           var SDL2 = Module2["SDL2"];
           if ($0) {
             if (SDL2.capture.silenceTimer !== void 0) {
@@ -1121,7 +1034,7 @@ var require_index_7f0ebbf78c = __commonJS({
             SDL2.audioContext.close();
             SDL2.audioContext = void 0;
           }
-        }, 1737421: ($0, $1, $2) => {
+        }, 1728156: ($0, $1, $2) => {
           var w = $0;
           var h = $1;
           var pixels = $2;
@@ -1191,7 +1104,7 @@ var require_index_7f0ebbf78c = __commonJS({
             }
           }
           SDL2.ctx.putImageData(SDL2.image, 0, 0);
-        }, 1738890: ($0, $1, $2, $3, $4) => {
+        }, 1729625: ($0, $1, $2, $3, $4) => {
           var w = $0;
           var h = $1;
           var hot_x = $2;
@@ -1227,17 +1140,17 @@ var require_index_7f0ebbf78c = __commonJS({
           var urlBuf = _malloc(url.length + 1);
           stringToUTF8(url, urlBuf, url.length + 1);
           return urlBuf;
-        }, 1739879: ($0) => {
+        }, 1730614: ($0) => {
           if (Module2["canvas"]) {
             Module2["canvas"].style["cursor"] = UTF8ToString($0);
           }
-        }, 1739962: () => {
+        }, 1730697: () => {
           if (Module2["canvas"]) {
             Module2["canvas"].style["cursor"] = "none";
           }
-        }, 1740031: () => {
+        }, 1730766: () => {
           return window.innerWidth;
-        }, 1740061: () => {
+        }, 1730796: () => {
           return window.innerHeight;
         } };
         function initIDBFS() {
@@ -1310,27 +1223,34 @@ var require_index_7f0ebbf78c = __commonJS({
           for (let index = 0; index < sampleCount; ++index) samples[index] = HEAP16[source + index] / 32768;
           Module2.n64AudioWorkletPort.postMessage({ type: "samples", samples }, [samples.buffer]);
         }
-        function audio_web_sync_pause_changed(paused) {
-          var counters = globalThis.__n64WebCounters;
-          if (!counters) {
-            counters = globalThis.__n64WebCounters = { version: 1, viInterrupts: 0, viRefreshRate: 0, audioSyncPauses: 0, audioSyncPausedMs: 0, audioSyncPausedSince: null };
-          }
-          var now = performance.now();
-          if (paused) {
-            counters.audioSyncPauses++;
-            counters.audioSyncPausedSince = now;
-          } else if (counters.audioSyncPausedSince !== null) {
-            counters.audioSyncPausedMs += now - counters.audioSyncPausedSince;
-            counters.audioSyncPausedSince = null;
-          }
-        }
         function web_count_vi(refresh_rate) {
           var counters = globalThis.__n64WebCounters;
           if (!counters) {
-            counters = globalThis.__n64WebCounters = { version: 1, viInterrupts: 0, viRefreshRate: 0, audioSyncPauses: 0, audioSyncPausedMs: 0, audioSyncPausedSince: null };
+            counters = globalThis.__n64WebCounters = { version: 2, viInterrupts: 0, viRefreshRate: 0 };
           }
           counters.viInterrupts++;
           counters.viRefreshRate = refresh_rate;
+        }
+        function wasm_jit_grow_table(count) {
+          var table = Module2["asm"]["__indirect_function_table"];
+          var base = table.length;
+          table.grow(count);
+          return base;
+        }
+        function wasm_jit_clear_slot(slot) {
+          Module2["asm"]["__indirect_function_table"].set(slot, null);
+        }
+        function wasm_jit_compile(bytes, size, functions, count, state) {
+          var table = Module2["asm"]["__indirect_function_table"];
+          var env = { m: Module2["asm"]["memory"], t: table };
+          for (var i2 = 0; i2 < count; i2++) env[i2] = table.get(HEAPU32[(functions >> 2) + i2]);
+          HEAP32[state >> 2] = 1;
+          WebAssembly.instantiate(HEAPU8.slice(bytes, bytes + size), { e: env }).then(function() {
+            HEAP32[state >> 2] = 2;
+          }, function(error) {
+            console.error("N64 recompiler: ", error);
+            HEAP32[state >> 2] = 3;
+          });
         }
         function loadRomConfigOptionOverride(configKey) {
           const config = UTF8ToString(configKey);
@@ -1634,10 +1554,7 @@ var require_index_7f0ebbf78c = __commonJS({
         }
         Module2["alignMemory"] = alignMemory;
         function mmapAlloc(size) {
-          size = alignMemory(size, 65536);
-          var ptr = _emscripten_builtin_memalign(65536, size);
-          if (!ptr) return 0;
-          return zeroMemory(ptr, size);
+          abort();
         }
         Module2["mmapAlloc"] = mmapAlloc;
         var MEMFS = { ops_table: null, mount: function(mount) {
@@ -4603,33 +4520,6 @@ var require_index_7f0ebbf78c = __commonJS({
           HEAP32[tmPtr + 32 >> 2] = dst;
         }
         Module2["__localtime_js"] = __localtime_js;
-        function __mmap_js(len, prot, flags, fd, off, allocated, addr) {
-          try {
-            var stream = SYSCALLS.getStreamFromFD(fd);
-            var res = FS.mmap(stream, len, off, prot, flags);
-            var ptr = res.ptr;
-            HEAP32[allocated >> 2] = res.allocated;
-            HEAPU32[addr >> 2] = ptr;
-            return 0;
-          } catch (e) {
-            if (typeof FS == "undefined" || !(e instanceof FS.ErrnoError)) throw e;
-            return -e.errno;
-          }
-        }
-        Module2["__mmap_js"] = __mmap_js;
-        function __munmap_js(addr, len, prot, flags, fd, offset) {
-          try {
-            var stream = SYSCALLS.getStreamFromFD(fd);
-            if (prot & 2) {
-              SYSCALLS.doMsync(addr, stream, len, flags, offset);
-            }
-            FS.munmap(stream);
-          } catch (e) {
-            if (typeof FS == "undefined" || !(e instanceof FS.ErrnoError)) throw e;
-            return -e.errno;
-          }
-        }
-        Module2["__munmap_js"] = __munmap_js;
         function allocateUTF8(str) {
           var size = lengthBytesUTF8(str) + 1;
           var ret = _malloc(size);
@@ -4692,51 +4582,6 @@ var require_index_7f0ebbf78c = __commonJS({
           Module2.setValue(numberOfMessagesPresentPointer, numberOfMessages, "i32");
         }
         Module2["_checkForUnreliableMessages"] = _checkForUnreliableMessages;
-        function _compileAndPatchModule(block, modulePointer, moduleLength, usedFunctionsPointerArray, numberOfFunctionsUsed, recompTargetFunctionPointers, numRecompTargets) {
-          return Asyncify.handleAsync(function() {
-            const indirectFunctionTable = Module2["asm"]["__indirect_function_table"];
-            const memory = Module2["asm"]["memory"];
-            const table = new WebAssembly.Table({ element: "anyfunc", initial: numberOfFunctionsUsed });
-            for (let i2 = 0; i2 < numberOfFunctionsUsed; i2++) {
-              const originalFunctionPointer = getValue(usedFunctionsPointerArray + i2 * 4, "i32");
-              table.set(i2, indirectFunctionTable.get(originalFunctionPointer));
-            }
-            const env = { funcref: table, mem: memory };
-            const imports = { env };
-            const moduleBytes = HEAPU8.slice(modulePointer, modulePointer + moduleLength);
-            return WebAssembly.instantiate(moduleBytes, imports).then(function({ instance }) {
-              if (!Module2.blockToCompiledFunctionIndexes[block]) {
-                Module2.blockToCompiledFunctionIndexes[block] = [];
-              }
-              for (let i2 = 0; i2 < numRecompTargets; i2++) {
-                const exportedFunction = instance.exports[`f${i2}`];
-                if (Module2.availableFunctionTableSlots.size < 1) {
-                  const tableLengthBefore = indirectFunctionTable.length;
-                  const numberOfSlotsToAdd = Module2.numberOfFunctionTableSlotsToGrowBy;
-                  indirectFunctionTable.grow(numberOfSlotsToAdd);
-                  for (let i3 = 0; i3 < numberOfSlotsToAdd; i3++) {
-                    Module2.availableFunctionTableSlots.add(i3 + tableLengthBefore);
-                  }
-                }
-                const functionIndex = Module2.availableFunctionTableSlots.values().next().value;
-                if (!functionIndex) {
-                  throw "Unexpectedly ran out of function indexes!";
-                }
-                Module2.availableFunctionTableSlots.delete(functionIndex);
-                if (indirectFunctionTable.get(functionIndex) !== null) {
-                  throw "Entry in the function table is already set!";
-                }
-                indirectFunctionTable.set(functionIndex, exportedFunction);
-                Module2.blockToCompiledFunctionIndexes[block].push(functionIndex);
-                const instructionOpsPointer = recompTargetFunctionPointers + i2 * 4;
-                setValue(instructionOpsPointer, functionIndex, "i32");
-              }
-            }).catch((err2) => {
-              console.error("failed to instantiate module!: ", err2);
-            });
-          });
-        }
-        Module2["_compileAndPatchModule"] = _compileAndPatchModule;
         var EGL = { errorCode: 12288, defaultDisplayInitialized: false, currentContext: 0, currentReadSurface: 0, currentDrawSurface: 0, contextAttributes: { alpha: false, depth: false, stencil: false, antialias: false }, stringCache: {}, setErrorCode: function(code) {
           EGL.errorCode = code;
         }, chooseConfig: function(display, attribList, config, config_size, numConfigs) {
@@ -5400,19 +5245,6 @@ var require_index_7f0ebbf78c = __commonJS({
           return mainThreadEM_ASM(code, sigPtr, argbuf, 1);
         }
         Module2["_emscripten_asm_const_int_sync_on_main_thread"] = _emscripten_asm_const_int_sync_on_main_thread;
-        function _emscripten_async_call(func, arg, millis) {
-          function wrapper() {
-            (function(a1) {
-              dynCall_vi.apply(null, [func, a1]);
-            })(arg);
-          }
-          if (millis >= 0) {
-            safeSetTimeout(wrapper, millis);
-          } else {
-            Browser.safeRequestAnimationFrame(wrapper);
-          }
-        }
-        Module2["_emscripten_async_call"] = _emscripten_async_call;
         function _emscripten_cancel_main_loop() {
           Browser.mainLoop.pause();
           Browser.mainLoop.func = null;
@@ -8819,9 +8651,9 @@ var require_index_7f0ebbf78c = __commonJS({
           return Asyncify.handleSleep((wakeUp) => safeSetTimeout(wakeUp, ms));
         }
         Module2["_emscripten_sleep"] = _emscripten_sleep;
-        function _endStats(numberOfRecompiles, rspMs, dlistMs, rdpMs, presentMs, audioMs, triangleDrawMs, rectDrawMs, trianglePrepareMs, triangleUploadMs, triangleSubmitMs, triangleRestoreMs, triangleDrawCalls, rectDrawCalls, audioUnderruns, audioCallbackCount, audioPartialUnderruns, audioEmptyUnderruns, audioMaxCallbackGapMs) {
+        function _endStats(...values) {
           if (Module2.endStats) {
-            Module2.endStats(numberOfRecompiles, rspMs, dlistMs, rdpMs, presentMs, audioMs, triangleDrawMs, rectDrawMs, trianglePrepareMs, triangleUploadMs, triangleSubmitMs, triangleRestoreMs, triangleDrawCalls, rectDrawCalls, audioUnderruns, audioCallbackCount, audioPartialUnderruns, audioEmptyUnderruns, audioMaxCallbackGapMs);
+            Module2.endStats(...values);
           }
         }
         Module2["_endStats"] = _endStats;
@@ -9117,12 +8949,6 @@ var require_index_7f0ebbf78c = __commonJS({
           GLctx["disable"](x0);
         }
         Module2["_glDisable"] = _glDisable;
-        function _glDisableVertexAttribArray(index) {
-          var cb = GL.currentContext.clientBuffers[index];
-          cb.enabled = false;
-          GLctx.disableVertexAttribArray(index);
-        }
-        Module2["_glDisableVertexAttribArray"] = _glDisableVertexAttribArray;
         function _glDrawArrays(mode, first, count) {
           GL.preDrawHandleClientVertexAttribBindings(first + count);
           GLctx.drawArrays(mode, first, count);
@@ -9139,10 +8965,6 @@ var require_index_7f0ebbf78c = __commonJS({
           GLctx.enableVertexAttribArray(index);
         }
         Module2["_glEnableVertexAttribArray"] = _glEnableVertexAttribArray;
-        function _glFinish() {
-          GLctx["finish"]();
-        }
-        Module2["_glFinish"] = _glFinish;
         function _glFlush() {
           GLctx["flush"]();
         }
@@ -9458,24 +9280,6 @@ var require_index_7f0ebbf78c = __commonJS({
           GLctx["viewport"](x0, x1, x2, x3);
         }
         Module2["_glViewport"] = _glViewport;
-        function _initWasmRecompiler() {
-          console.log("initWasmRecompiler");
-          Module2.recompilingFunctionsByBlock = {};
-          Module2.recompiledFunctionsByBlock = {};
-          const initialNumberOfFunctionTableSlots = 15e3;
-          Module2.numberOfFunctionTableSlotsToGrowBy = 15e3;
-          const indirectFunctionTable = Module2["asm"]["__indirect_function_table"];
-          const tableLengthBefore = indirectFunctionTable.length;
-          indirectFunctionTable.grow(initialNumberOfFunctionTableSlots);
-          Module2.availableFunctionTableSlots = /* @__PURE__ */ new Set();
-          for (let i2 = 0; i2 < initialNumberOfFunctionTableSlots; i2++) {
-            Module2.availableFunctionTableSlots.add(i2 + tableLengthBefore);
-          }
-          console.log("maxTableLength: %o", indirectFunctionTable.length);
-          Module2.moduleCount = 0;
-          Module2.blockToCompiledFunctionIndexes = {};
-        }
-        Module2["_initWasmRecompiler"] = _initWasmRecompiler;
         function _netplayInit() {
           if (!Module2.netplayConfig.reliableChannel || !Module2.netplayConfig.unreliableChannel) {
             console.log('Invalid netplay config. We require both "reliableChannel" and "unreliableChannel"');
@@ -9756,18 +9560,26 @@ var require_index_7f0ebbf78c = __commonJS({
           });
         }
         Module2["_waitForReliableMessage"] = _waitForReliableMessage;
-        function _wasmReleaseBlock(block) {
-          if (Module2.blockToCompiledFunctionIndexes[block]) {
-            const indirectFunctionTable = Module2["asm"]["__indirect_function_table"];
-            const compiledFunctionIndexes = Module2.blockToCompiledFunctionIndexes[block];
-            while (compiledFunctionIndexes.length > 0) {
-              const functionIndex = compiledFunctionIndexes.pop();
-              indirectFunctionTable.set(functionIndex, null);
-              Module2.availableFunctionTableSlots.add(functionIndex);
-            }
+        function _webGoOnSoon() {
+          const loop = Browser.mainLoop, runner = loop.runner, atRefresh = loop.scheduler;
+          if (!Module2.turnChannel) {
+            Module2.turnChannel = new MessageChannel();
           }
+          Module2.turnChannel.port1.onmessage = runner;
+          loop.scheduler = () => {
+            loop.scheduler = atRefresh;
+            Module2.turnChannel.port2.postMessage(0);
+          };
         }
-        Module2["_wasmReleaseBlock"] = _wasmReleaseBlock;
+        Module2["_webGoOnSoon"] = _webGoOnSoon;
+        function _webLeaveOutPicture() {
+          return Module2.leaveOutPicture ? Number(Module2.leaveOutPicture()) : 0;
+        }
+        Module2["_webLeaveOutPicture"] = _webLeaveOutPicture;
+        function _webViDue(rate, more) {
+          return Module2.viDue ? Number(Module2.viDue(rate, more !== 0)) : Number(more === 0);
+        }
+        Module2["_webViDue"] = _webViDue;
         function allocateUTF8OnStack(str) {
           var size = lengthBytesUTF8(str) + 1;
           var ret = stackAlloc(size);
@@ -9802,7 +9614,7 @@ var require_index_7f0ebbf78c = __commonJS({
         }
         Module2["runtimeKeepalivePop"] = runtimeKeepalivePop;
         var Asyncify = { instrumentWasmImports: function(imports) {
-          var ASYNCIFY_IMPORTS = ["env.waitForReliableMessage", "env.waitForAsyncAction", "env.findAutoInputConfigName", "env.sdl_init_audio_device", "env.initIDBFS", "env.writeROM", "env.copyInputAutoConfig", "env.startCore", "env.compileAndPatchModule", "env.invoke_*", "env.emscripten_sleep", "env.emscripten_wget", "env.emscripten_wget_data", "env.emscripten_idb_load", "env.emscripten_idb_store", "env.emscripten_idb_delete", "env.emscripten_idb_exists", "env.emscripten_idb_load_blob", "env.emscripten_idb_store_blob", "env.SDL_Delay", "env.emscripten_scan_registers", "env.emscripten_lazy_load_code", "env.emscripten_fiber_swap", "wasi_snapshot_preview1.fd_sync", "env.__wasi_fd_sync", "env._emval_await", "env._dlopen_js", "env.__asyncjs__*"].map((x2) => x2.split(".")[1]);
+          var ASYNCIFY_IMPORTS = ["env.waitForReliableMessage", "env.waitForAsyncAction", "env.findAutoInputConfigName", "env.sdl_init_audio_device", "env.initIDBFS", "env.writeROM", "env.copyInputAutoConfig", "env.startCore", "env.invoke_*", "env.emscripten_sleep", "env.emscripten_wget", "env.emscripten_wget_data", "env.emscripten_idb_load", "env.emscripten_idb_store", "env.emscripten_idb_delete", "env.emscripten_idb_exists", "env.emscripten_idb_load_blob", "env.emscripten_idb_store_blob", "env.SDL_Delay", "env.emscripten_scan_registers", "env.emscripten_lazy_load_code", "env.emscripten_fiber_swap", "wasi_snapshot_preview1.fd_sync", "env.__wasi_fd_sync", "env._emval_await", "env._dlopen_js", "env.__asyncjs__*"].map((x2) => x2.split(".")[1]);
           for (var x in imports) {
             (function(x2) {
               var original = imports[x2];
@@ -10115,7 +9927,7 @@ var require_index_7f0ebbf78c = __commonJS({
             throw new Error("Converting base64 string to bytes failed.");
           }
         }
-        var asmLibraryArg = { "__assert_fail": ___assert_fail, "__cxa_allocate_exception": ___cxa_allocate_exception, "__cxa_throw": ___cxa_throw, "__syscall_fcntl64": ___syscall_fcntl64, "__syscall_fstat64": ___syscall_fstat64, "__syscall_getdents64": ___syscall_getdents64, "__syscall_ioctl": ___syscall_ioctl, "__syscall_lstat64": ___syscall_lstat64, "__syscall_mkdirat": ___syscall_mkdirat, "__syscall_mknodat": ___syscall_mknodat, "__syscall_newfstatat": ___syscall_newfstatat, "__syscall_openat": ___syscall_openat, "__syscall_stat64": ___syscall_stat64, "_dlsym_js": __dlsym_js, "_emscripten_get_now_is_monotonic": __emscripten_get_now_is_monotonic, "_emscripten_throw_longjmp": __emscripten_throw_longjmp, "_localtime_js": __localtime_js, "_mmap_js": __mmap_js, "_munmap_js": __munmap_js, "_tzset_js": __tzset_js, "abort": _abort, "audio_web_push_samples": audio_web_push_samples, "audio_web_sync_pause_changed": audio_web_sync_pause_changed, "beginStats": _beginStats, "checkForUnreliableMessages": _checkForUnreliableMessages, "compileAndPatchModule": _compileAndPatchModule, "copyInputAutoConfig": copyInputAutoConfig, "eglBindAPI": _eglBindAPI, "eglChooseConfig": _eglChooseConfig, "eglCreateContext": _eglCreateContext, "eglCreateWindowSurface": _eglCreateWindowSurface, "eglDestroyContext": _eglDestroyContext, "eglDestroySurface": _eglDestroySurface, "eglGetConfigAttrib": _eglGetConfigAttrib, "eglGetDisplay": _eglGetDisplay, "eglGetError": _eglGetError, "eglInitialize": _eglInitialize, "eglMakeCurrent": _eglMakeCurrent, "eglQueryString": _eglQueryString, "eglSwapBuffers": _eglSwapBuffers, "eglSwapInterval": _eglSwapInterval, "eglTerminate": _eglTerminate, "eglWaitGL": _eglWaitGL, "eglWaitNative": _eglWaitNative, "emscripten_asm_const_int": _emscripten_asm_const_int, "emscripten_asm_const_int_sync_on_main_thread": _emscripten_asm_const_int_sync_on_main_thread, "emscripten_async_call": _emscripten_async_call, "emscripten_cancel_main_loop": _emscripten_cancel_main_loop, "emscripten_date_now": _emscripten_date_now, "emscripten_exit_fullscreen": _emscripten_exit_fullscreen, "emscripten_exit_pointerlock": _emscripten_exit_pointerlock, "emscripten_get_device_pixel_ratio": _emscripten_get_device_pixel_ratio, "emscripten_get_element_css_size": _emscripten_get_element_css_size, "emscripten_get_gamepad_status": _emscripten_get_gamepad_status, "emscripten_get_now": _emscripten_get_now, "emscripten_get_num_gamepads": _emscripten_get_num_gamepads, "emscripten_get_screen_size": _emscripten_get_screen_size, "emscripten_glActiveTexture": _emscripten_glActiveTexture, "emscripten_glAttachShader": _emscripten_glAttachShader, "emscripten_glBeginQuery": _emscripten_glBeginQuery, "emscripten_glBeginQueryEXT": _emscripten_glBeginQueryEXT, "emscripten_glBeginTransformFeedback": _emscripten_glBeginTransformFeedback, "emscripten_glBindAttribLocation": _emscripten_glBindAttribLocation, "emscripten_glBindBuffer": _emscripten_glBindBuffer, "emscripten_glBindBufferBase": _emscripten_glBindBufferBase, "emscripten_glBindBufferRange": _emscripten_glBindBufferRange, "emscripten_glBindFramebuffer": _emscripten_glBindFramebuffer, "emscripten_glBindRenderbuffer": _emscripten_glBindRenderbuffer, "emscripten_glBindSampler": _emscripten_glBindSampler, "emscripten_glBindTexture": _emscripten_glBindTexture, "emscripten_glBindTransformFeedback": _emscripten_glBindTransformFeedback, "emscripten_glBindVertexArray": _emscripten_glBindVertexArray, "emscripten_glBindVertexArrayOES": _emscripten_glBindVertexArrayOES, "emscripten_glBlendColor": _emscripten_glBlendColor, "emscripten_glBlendEquation": _emscripten_glBlendEquation, "emscripten_glBlendEquationSeparate": _emscripten_glBlendEquationSeparate, "emscripten_glBlendFunc": _emscripten_glBlendFunc, "emscripten_glBlendFuncSeparate": _emscripten_glBlendFuncSeparate, "emscripten_glBlitFramebuffer": _emscripten_glBlitFramebuffer, "emscripten_glBufferData": _emscripten_glBufferData, "emscripten_glBufferSubData": _emscripten_glBufferSubData, "emscripten_glCheckFramebufferStatus": _emscripten_glCheckFramebufferStatus, "emscripten_glClear": _emscripten_glClear, "emscripten_glClearBufferfi": _emscripten_glClearBufferfi, "emscripten_glClearBufferfv": _emscripten_glClearBufferfv, "emscripten_glClearBufferiv": _emscripten_glClearBufferiv, "emscripten_glClearBufferuiv": _emscripten_glClearBufferuiv, "emscripten_glClearColor": _emscripten_glClearColor, "emscripten_glClearDepthf": _emscripten_glClearDepthf, "emscripten_glClearStencil": _emscripten_glClearStencil, "emscripten_glClientWaitSync": _emscripten_glClientWaitSync, "emscripten_glColorMask": _emscripten_glColorMask, "emscripten_glCompileShader": _emscripten_glCompileShader, "emscripten_glCompressedTexImage2D": _emscripten_glCompressedTexImage2D, "emscripten_glCompressedTexImage3D": _emscripten_glCompressedTexImage3D, "emscripten_glCompressedTexSubImage2D": _emscripten_glCompressedTexSubImage2D, "emscripten_glCompressedTexSubImage3D": _emscripten_glCompressedTexSubImage3D, "emscripten_glCopyBufferSubData": _emscripten_glCopyBufferSubData, "emscripten_glCopyTexImage2D": _emscripten_glCopyTexImage2D, "emscripten_glCopyTexSubImage2D": _emscripten_glCopyTexSubImage2D, "emscripten_glCopyTexSubImage3D": _emscripten_glCopyTexSubImage3D, "emscripten_glCreateProgram": _emscripten_glCreateProgram, "emscripten_glCreateShader": _emscripten_glCreateShader, "emscripten_glCullFace": _emscripten_glCullFace, "emscripten_glDeleteBuffers": _emscripten_glDeleteBuffers, "emscripten_glDeleteFramebuffers": _emscripten_glDeleteFramebuffers, "emscripten_glDeleteProgram": _emscripten_glDeleteProgram, "emscripten_glDeleteQueries": _emscripten_glDeleteQueries, "emscripten_glDeleteQueriesEXT": _emscripten_glDeleteQueriesEXT, "emscripten_glDeleteRenderbuffers": _emscripten_glDeleteRenderbuffers, "emscripten_glDeleteSamplers": _emscripten_glDeleteSamplers, "emscripten_glDeleteShader": _emscripten_glDeleteShader, "emscripten_glDeleteSync": _emscripten_glDeleteSync, "emscripten_glDeleteTextures": _emscripten_glDeleteTextures, "emscripten_glDeleteTransformFeedbacks": _emscripten_glDeleteTransformFeedbacks, "emscripten_glDeleteVertexArrays": _emscripten_glDeleteVertexArrays, "emscripten_glDeleteVertexArraysOES": _emscripten_glDeleteVertexArraysOES, "emscripten_glDepthFunc": _emscripten_glDepthFunc, "emscripten_glDepthMask": _emscripten_glDepthMask, "emscripten_glDepthRangef": _emscripten_glDepthRangef, "emscripten_glDetachShader": _emscripten_glDetachShader, "emscripten_glDisable": _emscripten_glDisable, "emscripten_glDisableVertexAttribArray": _emscripten_glDisableVertexAttribArray, "emscripten_glDrawArrays": _emscripten_glDrawArrays, "emscripten_glDrawArraysInstanced": _emscripten_glDrawArraysInstanced, "emscripten_glDrawArraysInstancedANGLE": _emscripten_glDrawArraysInstancedANGLE, "emscripten_glDrawArraysInstancedARB": _emscripten_glDrawArraysInstancedARB, "emscripten_glDrawArraysInstancedEXT": _emscripten_glDrawArraysInstancedEXT, "emscripten_glDrawArraysInstancedNV": _emscripten_glDrawArraysInstancedNV, "emscripten_glDrawBuffers": _emscripten_glDrawBuffers, "emscripten_glDrawBuffersEXT": _emscripten_glDrawBuffersEXT, "emscripten_glDrawBuffersWEBGL": _emscripten_glDrawBuffersWEBGL, "emscripten_glDrawElements": _emscripten_glDrawElements, "emscripten_glDrawElementsInstanced": _emscripten_glDrawElementsInstanced, "emscripten_glDrawElementsInstancedANGLE": _emscripten_glDrawElementsInstancedANGLE, "emscripten_glDrawElementsInstancedARB": _emscripten_glDrawElementsInstancedARB, "emscripten_glDrawElementsInstancedEXT": _emscripten_glDrawElementsInstancedEXT, "emscripten_glDrawElementsInstancedNV": _emscripten_glDrawElementsInstancedNV, "emscripten_glDrawRangeElements": _emscripten_glDrawRangeElements, "emscripten_glEnable": _emscripten_glEnable, "emscripten_glEnableVertexAttribArray": _emscripten_glEnableVertexAttribArray, "emscripten_glEndQuery": _emscripten_glEndQuery, "emscripten_glEndQueryEXT": _emscripten_glEndQueryEXT, "emscripten_glEndTransformFeedback": _emscripten_glEndTransformFeedback, "emscripten_glFenceSync": _emscripten_glFenceSync, "emscripten_glFinish": _emscripten_glFinish, "emscripten_glFlush": _emscripten_glFlush, "emscripten_glFlushMappedBufferRange": _emscripten_glFlushMappedBufferRange, "emscripten_glFramebufferRenderbuffer": _emscripten_glFramebufferRenderbuffer, "emscripten_glFramebufferTexture2D": _emscripten_glFramebufferTexture2D, "emscripten_glFramebufferTextureLayer": _emscripten_glFramebufferTextureLayer, "emscripten_glFrontFace": _emscripten_glFrontFace, "emscripten_glGenBuffers": _emscripten_glGenBuffers, "emscripten_glGenFramebuffers": _emscripten_glGenFramebuffers, "emscripten_glGenQueries": _emscripten_glGenQueries, "emscripten_glGenQueriesEXT": _emscripten_glGenQueriesEXT, "emscripten_glGenRenderbuffers": _emscripten_glGenRenderbuffers, "emscripten_glGenSamplers": _emscripten_glGenSamplers, "emscripten_glGenTextures": _emscripten_glGenTextures, "emscripten_glGenTransformFeedbacks": _emscripten_glGenTransformFeedbacks, "emscripten_glGenVertexArrays": _emscripten_glGenVertexArrays, "emscripten_glGenVertexArraysOES": _emscripten_glGenVertexArraysOES, "emscripten_glGenerateMipmap": _emscripten_glGenerateMipmap, "emscripten_glGetActiveAttrib": _emscripten_glGetActiveAttrib, "emscripten_glGetActiveUniform": _emscripten_glGetActiveUniform, "emscripten_glGetActiveUniformBlockName": _emscripten_glGetActiveUniformBlockName, "emscripten_glGetActiveUniformBlockiv": _emscripten_glGetActiveUniformBlockiv, "emscripten_glGetActiveUniformsiv": _emscripten_glGetActiveUniformsiv, "emscripten_glGetAttachedShaders": _emscripten_glGetAttachedShaders, "emscripten_glGetAttribLocation": _emscripten_glGetAttribLocation, "emscripten_glGetBooleanv": _emscripten_glGetBooleanv, "emscripten_glGetBufferParameteri64v": _emscripten_glGetBufferParameteri64v, "emscripten_glGetBufferParameteriv": _emscripten_glGetBufferParameteriv, "emscripten_glGetBufferPointerv": _emscripten_glGetBufferPointerv, "emscripten_glGetError": _emscripten_glGetError, "emscripten_glGetFloatv": _emscripten_glGetFloatv, "emscripten_glGetFragDataLocation": _emscripten_glGetFragDataLocation, "emscripten_glGetFramebufferAttachmentParameteriv": _emscripten_glGetFramebufferAttachmentParameteriv, "emscripten_glGetInteger64i_v": _emscripten_glGetInteger64i_v, "emscripten_glGetInteger64v": _emscripten_glGetInteger64v, "emscripten_glGetIntegeri_v": _emscripten_glGetIntegeri_v, "emscripten_glGetIntegerv": _emscripten_glGetIntegerv, "emscripten_glGetInternalformativ": _emscripten_glGetInternalformativ, "emscripten_glGetProgramBinary": _emscripten_glGetProgramBinary, "emscripten_glGetProgramInfoLog": _emscripten_glGetProgramInfoLog, "emscripten_glGetProgramiv": _emscripten_glGetProgramiv, "emscripten_glGetQueryObjecti64vEXT": _emscripten_glGetQueryObjecti64vEXT, "emscripten_glGetQueryObjectivEXT": _emscripten_glGetQueryObjectivEXT, "emscripten_glGetQueryObjectui64vEXT": _emscripten_glGetQueryObjectui64vEXT, "emscripten_glGetQueryObjectuiv": _emscripten_glGetQueryObjectuiv, "emscripten_glGetQueryObjectuivEXT": _emscripten_glGetQueryObjectuivEXT, "emscripten_glGetQueryiv": _emscripten_glGetQueryiv, "emscripten_glGetQueryivEXT": _emscripten_glGetQueryivEXT, "emscripten_glGetRenderbufferParameteriv": _emscripten_glGetRenderbufferParameteriv, "emscripten_glGetSamplerParameterfv": _emscripten_glGetSamplerParameterfv, "emscripten_glGetSamplerParameteriv": _emscripten_glGetSamplerParameteriv, "emscripten_glGetShaderInfoLog": _emscripten_glGetShaderInfoLog, "emscripten_glGetShaderPrecisionFormat": _emscripten_glGetShaderPrecisionFormat, "emscripten_glGetShaderSource": _emscripten_glGetShaderSource, "emscripten_glGetShaderiv": _emscripten_glGetShaderiv, "emscripten_glGetString": _emscripten_glGetString, "emscripten_glGetStringi": _emscripten_glGetStringi, "emscripten_glGetSynciv": _emscripten_glGetSynciv, "emscripten_glGetTexParameterfv": _emscripten_glGetTexParameterfv, "emscripten_glGetTexParameteriv": _emscripten_glGetTexParameteriv, "emscripten_glGetTransformFeedbackVarying": _emscripten_glGetTransformFeedbackVarying, "emscripten_glGetUniformBlockIndex": _emscripten_glGetUniformBlockIndex, "emscripten_glGetUniformIndices": _emscripten_glGetUniformIndices, "emscripten_glGetUniformLocation": _emscripten_glGetUniformLocation, "emscripten_glGetUniformfv": _emscripten_glGetUniformfv, "emscripten_glGetUniformiv": _emscripten_glGetUniformiv, "emscripten_glGetUniformuiv": _emscripten_glGetUniformuiv, "emscripten_glGetVertexAttribIiv": _emscripten_glGetVertexAttribIiv, "emscripten_glGetVertexAttribIuiv": _emscripten_glGetVertexAttribIuiv, "emscripten_glGetVertexAttribPointerv": _emscripten_glGetVertexAttribPointerv, "emscripten_glGetVertexAttribfv": _emscripten_glGetVertexAttribfv, "emscripten_glGetVertexAttribiv": _emscripten_glGetVertexAttribiv, "emscripten_glHint": _emscripten_glHint, "emscripten_glInvalidateFramebuffer": _emscripten_glInvalidateFramebuffer, "emscripten_glInvalidateSubFramebuffer": _emscripten_glInvalidateSubFramebuffer, "emscripten_glIsBuffer": _emscripten_glIsBuffer, "emscripten_glIsEnabled": _emscripten_glIsEnabled, "emscripten_glIsFramebuffer": _emscripten_glIsFramebuffer, "emscripten_glIsProgram": _emscripten_glIsProgram, "emscripten_glIsQuery": _emscripten_glIsQuery, "emscripten_glIsQueryEXT": _emscripten_glIsQueryEXT, "emscripten_glIsRenderbuffer": _emscripten_glIsRenderbuffer, "emscripten_glIsSampler": _emscripten_glIsSampler, "emscripten_glIsShader": _emscripten_glIsShader, "emscripten_glIsSync": _emscripten_glIsSync, "emscripten_glIsTexture": _emscripten_glIsTexture, "emscripten_glIsTransformFeedback": _emscripten_glIsTransformFeedback, "emscripten_glIsVertexArray": _emscripten_glIsVertexArray, "emscripten_glIsVertexArrayOES": _emscripten_glIsVertexArrayOES, "emscripten_glLineWidth": _emscripten_glLineWidth, "emscripten_glLinkProgram": _emscripten_glLinkProgram, "emscripten_glMapBufferRange": _emscripten_glMapBufferRange, "emscripten_glPauseTransformFeedback": _emscripten_glPauseTransformFeedback, "emscripten_glPixelStorei": _emscripten_glPixelStorei, "emscripten_glPolygonOffset": _emscripten_glPolygonOffset, "emscripten_glProgramBinary": _emscripten_glProgramBinary, "emscripten_glProgramParameteri": _emscripten_glProgramParameteri, "emscripten_glQueryCounterEXT": _emscripten_glQueryCounterEXT, "emscripten_glReadBuffer": _emscripten_glReadBuffer, "emscripten_glReadPixels": _emscripten_glReadPixels, "emscripten_glReleaseShaderCompiler": _emscripten_glReleaseShaderCompiler, "emscripten_glRenderbufferStorage": _emscripten_glRenderbufferStorage, "emscripten_glRenderbufferStorageMultisample": _emscripten_glRenderbufferStorageMultisample, "emscripten_glResumeTransformFeedback": _emscripten_glResumeTransformFeedback, "emscripten_glSampleCoverage": _emscripten_glSampleCoverage, "emscripten_glSamplerParameterf": _emscripten_glSamplerParameterf, "emscripten_glSamplerParameterfv": _emscripten_glSamplerParameterfv, "emscripten_glSamplerParameteri": _emscripten_glSamplerParameteri, "emscripten_glSamplerParameteriv": _emscripten_glSamplerParameteriv, "emscripten_glScissor": _emscripten_glScissor, "emscripten_glShaderBinary": _emscripten_glShaderBinary, "emscripten_glShaderSource": _emscripten_glShaderSource, "emscripten_glStencilFunc": _emscripten_glStencilFunc, "emscripten_glStencilFuncSeparate": _emscripten_glStencilFuncSeparate, "emscripten_glStencilMask": _emscripten_glStencilMask, "emscripten_glStencilMaskSeparate": _emscripten_glStencilMaskSeparate, "emscripten_glStencilOp": _emscripten_glStencilOp, "emscripten_glStencilOpSeparate": _emscripten_glStencilOpSeparate, "emscripten_glTexImage2D": _emscripten_glTexImage2D, "emscripten_glTexImage3D": _emscripten_glTexImage3D, "emscripten_glTexParameterf": _emscripten_glTexParameterf, "emscripten_glTexParameterfv": _emscripten_glTexParameterfv, "emscripten_glTexParameteri": _emscripten_glTexParameteri, "emscripten_glTexParameteriv": _emscripten_glTexParameteriv, "emscripten_glTexStorage2D": _emscripten_glTexStorage2D, "emscripten_glTexStorage3D": _emscripten_glTexStorage3D, "emscripten_glTexSubImage2D": _emscripten_glTexSubImage2D, "emscripten_glTexSubImage3D": _emscripten_glTexSubImage3D, "emscripten_glTransformFeedbackVaryings": _emscripten_glTransformFeedbackVaryings, "emscripten_glUniform1f": _emscripten_glUniform1f, "emscripten_glUniform1fv": _emscripten_glUniform1fv, "emscripten_glUniform1i": _emscripten_glUniform1i, "emscripten_glUniform1iv": _emscripten_glUniform1iv, "emscripten_glUniform1ui": _emscripten_glUniform1ui, "emscripten_glUniform1uiv": _emscripten_glUniform1uiv, "emscripten_glUniform2f": _emscripten_glUniform2f, "emscripten_glUniform2fv": _emscripten_glUniform2fv, "emscripten_glUniform2i": _emscripten_glUniform2i, "emscripten_glUniform2iv": _emscripten_glUniform2iv, "emscripten_glUniform2ui": _emscripten_glUniform2ui, "emscripten_glUniform2uiv": _emscripten_glUniform2uiv, "emscripten_glUniform3f": _emscripten_glUniform3f, "emscripten_glUniform3fv": _emscripten_glUniform3fv, "emscripten_glUniform3i": _emscripten_glUniform3i, "emscripten_glUniform3iv": _emscripten_glUniform3iv, "emscripten_glUniform3ui": _emscripten_glUniform3ui, "emscripten_glUniform3uiv": _emscripten_glUniform3uiv, "emscripten_glUniform4f": _emscripten_glUniform4f, "emscripten_glUniform4fv": _emscripten_glUniform4fv, "emscripten_glUniform4i": _emscripten_glUniform4i, "emscripten_glUniform4iv": _emscripten_glUniform4iv, "emscripten_glUniform4ui": _emscripten_glUniform4ui, "emscripten_glUniform4uiv": _emscripten_glUniform4uiv, "emscripten_glUniformBlockBinding": _emscripten_glUniformBlockBinding, "emscripten_glUniformMatrix2fv": _emscripten_glUniformMatrix2fv, "emscripten_glUniformMatrix2x3fv": _emscripten_glUniformMatrix2x3fv, "emscripten_glUniformMatrix2x4fv": _emscripten_glUniformMatrix2x4fv, "emscripten_glUniformMatrix3fv": _emscripten_glUniformMatrix3fv, "emscripten_glUniformMatrix3x2fv": _emscripten_glUniformMatrix3x2fv, "emscripten_glUniformMatrix3x4fv": _emscripten_glUniformMatrix3x4fv, "emscripten_glUniformMatrix4fv": _emscripten_glUniformMatrix4fv, "emscripten_glUniformMatrix4x2fv": _emscripten_glUniformMatrix4x2fv, "emscripten_glUniformMatrix4x3fv": _emscripten_glUniformMatrix4x3fv, "emscripten_glUnmapBuffer": _emscripten_glUnmapBuffer, "emscripten_glUseProgram": _emscripten_glUseProgram, "emscripten_glValidateProgram": _emscripten_glValidateProgram, "emscripten_glVertexAttrib1f": _emscripten_glVertexAttrib1f, "emscripten_glVertexAttrib1fv": _emscripten_glVertexAttrib1fv, "emscripten_glVertexAttrib2f": _emscripten_glVertexAttrib2f, "emscripten_glVertexAttrib2fv": _emscripten_glVertexAttrib2fv, "emscripten_glVertexAttrib3f": _emscripten_glVertexAttrib3f, "emscripten_glVertexAttrib3fv": _emscripten_glVertexAttrib3fv, "emscripten_glVertexAttrib4f": _emscripten_glVertexAttrib4f, "emscripten_glVertexAttrib4fv": _emscripten_glVertexAttrib4fv, "emscripten_glVertexAttribDivisor": _emscripten_glVertexAttribDivisor, "emscripten_glVertexAttribDivisorANGLE": _emscripten_glVertexAttribDivisorANGLE, "emscripten_glVertexAttribDivisorARB": _emscripten_glVertexAttribDivisorARB, "emscripten_glVertexAttribDivisorEXT": _emscripten_glVertexAttribDivisorEXT, "emscripten_glVertexAttribDivisorNV": _emscripten_glVertexAttribDivisorNV, "emscripten_glVertexAttribI4i": _emscripten_glVertexAttribI4i, "emscripten_glVertexAttribI4iv": _emscripten_glVertexAttribI4iv, "emscripten_glVertexAttribI4ui": _emscripten_glVertexAttribI4ui, "emscripten_glVertexAttribI4uiv": _emscripten_glVertexAttribI4uiv, "emscripten_glVertexAttribIPointer": _emscripten_glVertexAttribIPointer, "emscripten_glVertexAttribPointer": _emscripten_glVertexAttribPointer, "emscripten_glViewport": _emscripten_glViewport, "emscripten_glWaitSync": _emscripten_glWaitSync, "emscripten_has_asyncify": _emscripten_has_asyncify, "emscripten_memcpy_big": _emscripten_memcpy_big, "emscripten_request_fullscreen_strategy": _emscripten_request_fullscreen_strategy, "emscripten_request_pointerlock": _emscripten_request_pointerlock, "emscripten_resize_heap": _emscripten_resize_heap, "emscripten_sample_gamepad_data": _emscripten_sample_gamepad_data, "emscripten_set_beforeunload_callback_on_thread": _emscripten_set_beforeunload_callback_on_thread, "emscripten_set_blur_callback_on_thread": _emscripten_set_blur_callback_on_thread, "emscripten_set_canvas_element_size": _emscripten_set_canvas_element_size, "emscripten_set_element_css_size": _emscripten_set_element_css_size, "emscripten_set_focus_callback_on_thread": _emscripten_set_focus_callback_on_thread, "emscripten_set_fullscreenchange_callback_on_thread": _emscripten_set_fullscreenchange_callback_on_thread, "emscripten_set_gamepadconnected_callback_on_thread": _emscripten_set_gamepadconnected_callback_on_thread, "emscripten_set_gamepaddisconnected_callback_on_thread": _emscripten_set_gamepaddisconnected_callback_on_thread, "emscripten_set_keydown_callback_on_thread": _emscripten_set_keydown_callback_on_thread, "emscripten_set_keypress_callback_on_thread": _emscripten_set_keypress_callback_on_thread, "emscripten_set_keyup_callback_on_thread": _emscripten_set_keyup_callback_on_thread, "emscripten_set_main_loop_arg": _emscripten_set_main_loop_arg, "emscripten_set_main_loop_timing": _emscripten_set_main_loop_timing, "emscripten_set_mousedown_callback_on_thread": _emscripten_set_mousedown_callback_on_thread, "emscripten_set_mouseenter_callback_on_thread": _emscripten_set_mouseenter_callback_on_thread, "emscripten_set_mouseleave_callback_on_thread": _emscripten_set_mouseleave_callback_on_thread, "emscripten_set_mousemove_callback_on_thread": _emscripten_set_mousemove_callback_on_thread, "emscripten_set_mouseup_callback_on_thread": _emscripten_set_mouseup_callback_on_thread, "emscripten_set_pointerlockchange_callback_on_thread": _emscripten_set_pointerlockchange_callback_on_thread, "emscripten_set_resize_callback_on_thread": _emscripten_set_resize_callback_on_thread, "emscripten_set_touchcancel_callback_on_thread": _emscripten_set_touchcancel_callback_on_thread, "emscripten_set_touchend_callback_on_thread": _emscripten_set_touchend_callback_on_thread, "emscripten_set_touchmove_callback_on_thread": _emscripten_set_touchmove_callback_on_thread, "emscripten_set_touchstart_callback_on_thread": _emscripten_set_touchstart_callback_on_thread, "emscripten_set_visibilitychange_callback_on_thread": _emscripten_set_visibilitychange_callback_on_thread, "emscripten_set_wheel_callback_on_thread": _emscripten_set_wheel_callback_on_thread, "emscripten_set_window_title": _emscripten_set_window_title, "emscripten_sleep": _emscripten_sleep, "endStats": _endStats, "environ_get": _environ_get, "environ_sizes_get": _environ_sizes_get, "exit": _exit, "fd_close": _fd_close, "fd_read": _fd_read, "fd_seek": _fd_seek, "fd_write": _fd_write, "findAutoInputConfigName": _findAutoInputConfigName, "glActiveTexture": _glActiveTexture, "glAttachShader": _glAttachShader, "glBindAttribLocation": _glBindAttribLocation, "glBindBuffer": _glBindBuffer, "glBindTexture": _glBindTexture, "glBlendFunc": _glBlendFunc, "glBufferData": _glBufferData, "glBufferSubData": _glBufferSubData, "glClear": _glClear, "glClearColor": _glClearColor, "glClearDepthf": _glClearDepthf, "glCompileShader": _glCompileShader, "glCreateProgram": _glCreateProgram, "glCreateShader": _glCreateShader, "glCullFace": _glCullFace, "glDeleteProgram": _glDeleteProgram, "glDeleteShader": _glDeleteShader, "glDeleteTextures": _glDeleteTextures, "glDepthFunc": _glDepthFunc, "glDepthMask": _glDepthMask, "glDepthRangef": _glDepthRangef, "glDetachShader": _glDetachShader, "glDisable": _glDisable, "glDisableVertexAttribArray": _glDisableVertexAttribArray, "glDrawArrays": _glDrawArrays, "glDrawElements": _glDrawElements, "glEnable": _glEnable, "glEnableVertexAttribArray": _glEnableVertexAttribArray, "glFinish": _glFinish, "glFlush": _glFlush, "glFrontFace": _glFrontFace, "glGenBuffers": _glGenBuffers, "glGenTextures": _glGenTextures, "glGenerateMipmap": _glGenerateMipmap, "glGetIntegerv": _glGetIntegerv, "glGetProgramInfoLog": _glGetProgramInfoLog, "glGetProgramiv": _glGetProgramiv, "glGetShaderInfoLog": _glGetShaderInfoLog, "glGetShaderiv": _glGetShaderiv, "glGetString": _glGetString, "glGetTexParameteriv": _glGetTexParameteriv, "glGetUniformLocation": _glGetUniformLocation, "glIsEnabled": _glIsEnabled, "glIsProgram": _glIsProgram, "glIsShader": _glIsShader, "glLinkProgram": _glLinkProgram, "glPolygonOffset": _glPolygonOffset, "glReadPixels": _glReadPixels, "glScissor": _glScissor, "glShaderSource": _glShaderSource, "glTexImage2D": _glTexImage2D, "glTexParameteri": _glTexParameteri, "glTexSubImage2D": _glTexSubImage2D, "glUniform1f": _glUniform1f, "glUniform1i": _glUniform1i, "glUniform2f": _glUniform2f, "glUniform3f": _glUniform3f, "glUniform4f": _glUniform4f, "glUseProgram": _glUseProgram, "glVertexAttribPointer": _glVertexAttribPointer, "glViewport": _glViewport, "initIDBFS": initIDBFS, "initWasmRecompiler": _initWasmRecompiler, "invoke_ii": invoke_ii, "invoke_iii": invoke_iii, "invoke_iiii": invoke_iiii, "invoke_iiiii": invoke_iiiii, "invoke_iiiiii": invoke_iiiiii, "invoke_iiiiiiiiii": invoke_iiiiiiiiii, "invoke_vi": invoke_vi, "invoke_vii": invoke_vii, "invoke_viii": invoke_viii, "invoke_viiii": invoke_viiii, "invoke_viiiiiiiii": invoke_viiiiiiiii, "loadRomConfigOptionOverride": loadRomConfigOptionOverride, "netplayInit": _netplayInit, "requestFileSync": _requestFileSync, "sendReliableMessage": _sendReliableMessage, "sendUnreliableMessage": _sendUnreliableMessage, "startCore": startCore, "strftime_l": _strftime_l, "waitForReliableMessage": _waitForReliableMessage, "wasmReleaseBlock": _wasmReleaseBlock, "web_count_vi": web_count_vi, "writeROM": writeROM };
+        var asmLibraryArg = { "__assert_fail": ___assert_fail, "__cxa_allocate_exception": ___cxa_allocate_exception, "__cxa_throw": ___cxa_throw, "__syscall_fcntl64": ___syscall_fcntl64, "__syscall_fstat64": ___syscall_fstat64, "__syscall_getdents64": ___syscall_getdents64, "__syscall_ioctl": ___syscall_ioctl, "__syscall_lstat64": ___syscall_lstat64, "__syscall_mkdirat": ___syscall_mkdirat, "__syscall_mknodat": ___syscall_mknodat, "__syscall_newfstatat": ___syscall_newfstatat, "__syscall_openat": ___syscall_openat, "__syscall_stat64": ___syscall_stat64, "_dlsym_js": __dlsym_js, "_emscripten_get_now_is_monotonic": __emscripten_get_now_is_monotonic, "_emscripten_throw_longjmp": __emscripten_throw_longjmp, "_localtime_js": __localtime_js, "_tzset_js": __tzset_js, "abort": _abort, "audio_web_push_samples": audio_web_push_samples, "beginStats": _beginStats, "checkForUnreliableMessages": _checkForUnreliableMessages, "copyInputAutoConfig": copyInputAutoConfig, "eglBindAPI": _eglBindAPI, "eglChooseConfig": _eglChooseConfig, "eglCreateContext": _eglCreateContext, "eglCreateWindowSurface": _eglCreateWindowSurface, "eglDestroyContext": _eglDestroyContext, "eglDestroySurface": _eglDestroySurface, "eglGetConfigAttrib": _eglGetConfigAttrib, "eglGetDisplay": _eglGetDisplay, "eglGetError": _eglGetError, "eglInitialize": _eglInitialize, "eglMakeCurrent": _eglMakeCurrent, "eglQueryString": _eglQueryString, "eglSwapBuffers": _eglSwapBuffers, "eglSwapInterval": _eglSwapInterval, "eglTerminate": _eglTerminate, "eglWaitGL": _eglWaitGL, "eglWaitNative": _eglWaitNative, "emscripten_asm_const_int": _emscripten_asm_const_int, "emscripten_asm_const_int_sync_on_main_thread": _emscripten_asm_const_int_sync_on_main_thread, "emscripten_cancel_main_loop": _emscripten_cancel_main_loop, "emscripten_date_now": _emscripten_date_now, "emscripten_exit_fullscreen": _emscripten_exit_fullscreen, "emscripten_exit_pointerlock": _emscripten_exit_pointerlock, "emscripten_get_device_pixel_ratio": _emscripten_get_device_pixel_ratio, "emscripten_get_element_css_size": _emscripten_get_element_css_size, "emscripten_get_gamepad_status": _emscripten_get_gamepad_status, "emscripten_get_now": _emscripten_get_now, "emscripten_get_num_gamepads": _emscripten_get_num_gamepads, "emscripten_get_screen_size": _emscripten_get_screen_size, "emscripten_glActiveTexture": _emscripten_glActiveTexture, "emscripten_glAttachShader": _emscripten_glAttachShader, "emscripten_glBeginQuery": _emscripten_glBeginQuery, "emscripten_glBeginQueryEXT": _emscripten_glBeginQueryEXT, "emscripten_glBeginTransformFeedback": _emscripten_glBeginTransformFeedback, "emscripten_glBindAttribLocation": _emscripten_glBindAttribLocation, "emscripten_glBindBuffer": _emscripten_glBindBuffer, "emscripten_glBindBufferBase": _emscripten_glBindBufferBase, "emscripten_glBindBufferRange": _emscripten_glBindBufferRange, "emscripten_glBindFramebuffer": _emscripten_glBindFramebuffer, "emscripten_glBindRenderbuffer": _emscripten_glBindRenderbuffer, "emscripten_glBindSampler": _emscripten_glBindSampler, "emscripten_glBindTexture": _emscripten_glBindTexture, "emscripten_glBindTransformFeedback": _emscripten_glBindTransformFeedback, "emscripten_glBindVertexArray": _emscripten_glBindVertexArray, "emscripten_glBindVertexArrayOES": _emscripten_glBindVertexArrayOES, "emscripten_glBlendColor": _emscripten_glBlendColor, "emscripten_glBlendEquation": _emscripten_glBlendEquation, "emscripten_glBlendEquationSeparate": _emscripten_glBlendEquationSeparate, "emscripten_glBlendFunc": _emscripten_glBlendFunc, "emscripten_glBlendFuncSeparate": _emscripten_glBlendFuncSeparate, "emscripten_glBlitFramebuffer": _emscripten_glBlitFramebuffer, "emscripten_glBufferData": _emscripten_glBufferData, "emscripten_glBufferSubData": _emscripten_glBufferSubData, "emscripten_glCheckFramebufferStatus": _emscripten_glCheckFramebufferStatus, "emscripten_glClear": _emscripten_glClear, "emscripten_glClearBufferfi": _emscripten_glClearBufferfi, "emscripten_glClearBufferfv": _emscripten_glClearBufferfv, "emscripten_glClearBufferiv": _emscripten_glClearBufferiv, "emscripten_glClearBufferuiv": _emscripten_glClearBufferuiv, "emscripten_glClearColor": _emscripten_glClearColor, "emscripten_glClearDepthf": _emscripten_glClearDepthf, "emscripten_glClearStencil": _emscripten_glClearStencil, "emscripten_glClientWaitSync": _emscripten_glClientWaitSync, "emscripten_glColorMask": _emscripten_glColorMask, "emscripten_glCompileShader": _emscripten_glCompileShader, "emscripten_glCompressedTexImage2D": _emscripten_glCompressedTexImage2D, "emscripten_glCompressedTexImage3D": _emscripten_glCompressedTexImage3D, "emscripten_glCompressedTexSubImage2D": _emscripten_glCompressedTexSubImage2D, "emscripten_glCompressedTexSubImage3D": _emscripten_glCompressedTexSubImage3D, "emscripten_glCopyBufferSubData": _emscripten_glCopyBufferSubData, "emscripten_glCopyTexImage2D": _emscripten_glCopyTexImage2D, "emscripten_glCopyTexSubImage2D": _emscripten_glCopyTexSubImage2D, "emscripten_glCopyTexSubImage3D": _emscripten_glCopyTexSubImage3D, "emscripten_glCreateProgram": _emscripten_glCreateProgram, "emscripten_glCreateShader": _emscripten_glCreateShader, "emscripten_glCullFace": _emscripten_glCullFace, "emscripten_glDeleteBuffers": _emscripten_glDeleteBuffers, "emscripten_glDeleteFramebuffers": _emscripten_glDeleteFramebuffers, "emscripten_glDeleteProgram": _emscripten_glDeleteProgram, "emscripten_glDeleteQueries": _emscripten_glDeleteQueries, "emscripten_glDeleteQueriesEXT": _emscripten_glDeleteQueriesEXT, "emscripten_glDeleteRenderbuffers": _emscripten_glDeleteRenderbuffers, "emscripten_glDeleteSamplers": _emscripten_glDeleteSamplers, "emscripten_glDeleteShader": _emscripten_glDeleteShader, "emscripten_glDeleteSync": _emscripten_glDeleteSync, "emscripten_glDeleteTextures": _emscripten_glDeleteTextures, "emscripten_glDeleteTransformFeedbacks": _emscripten_glDeleteTransformFeedbacks, "emscripten_glDeleteVertexArrays": _emscripten_glDeleteVertexArrays, "emscripten_glDeleteVertexArraysOES": _emscripten_glDeleteVertexArraysOES, "emscripten_glDepthFunc": _emscripten_glDepthFunc, "emscripten_glDepthMask": _emscripten_glDepthMask, "emscripten_glDepthRangef": _emscripten_glDepthRangef, "emscripten_glDetachShader": _emscripten_glDetachShader, "emscripten_glDisable": _emscripten_glDisable, "emscripten_glDisableVertexAttribArray": _emscripten_glDisableVertexAttribArray, "emscripten_glDrawArrays": _emscripten_glDrawArrays, "emscripten_glDrawArraysInstanced": _emscripten_glDrawArraysInstanced, "emscripten_glDrawArraysInstancedANGLE": _emscripten_glDrawArraysInstancedANGLE, "emscripten_glDrawArraysInstancedARB": _emscripten_glDrawArraysInstancedARB, "emscripten_glDrawArraysInstancedEXT": _emscripten_glDrawArraysInstancedEXT, "emscripten_glDrawArraysInstancedNV": _emscripten_glDrawArraysInstancedNV, "emscripten_glDrawBuffers": _emscripten_glDrawBuffers, "emscripten_glDrawBuffersEXT": _emscripten_glDrawBuffersEXT, "emscripten_glDrawBuffersWEBGL": _emscripten_glDrawBuffersWEBGL, "emscripten_glDrawElements": _emscripten_glDrawElements, "emscripten_glDrawElementsInstanced": _emscripten_glDrawElementsInstanced, "emscripten_glDrawElementsInstancedANGLE": _emscripten_glDrawElementsInstancedANGLE, "emscripten_glDrawElementsInstancedARB": _emscripten_glDrawElementsInstancedARB, "emscripten_glDrawElementsInstancedEXT": _emscripten_glDrawElementsInstancedEXT, "emscripten_glDrawElementsInstancedNV": _emscripten_glDrawElementsInstancedNV, "emscripten_glDrawRangeElements": _emscripten_glDrawRangeElements, "emscripten_glEnable": _emscripten_glEnable, "emscripten_glEnableVertexAttribArray": _emscripten_glEnableVertexAttribArray, "emscripten_glEndQuery": _emscripten_glEndQuery, "emscripten_glEndQueryEXT": _emscripten_glEndQueryEXT, "emscripten_glEndTransformFeedback": _emscripten_glEndTransformFeedback, "emscripten_glFenceSync": _emscripten_glFenceSync, "emscripten_glFinish": _emscripten_glFinish, "emscripten_glFlush": _emscripten_glFlush, "emscripten_glFlushMappedBufferRange": _emscripten_glFlushMappedBufferRange, "emscripten_glFramebufferRenderbuffer": _emscripten_glFramebufferRenderbuffer, "emscripten_glFramebufferTexture2D": _emscripten_glFramebufferTexture2D, "emscripten_glFramebufferTextureLayer": _emscripten_glFramebufferTextureLayer, "emscripten_glFrontFace": _emscripten_glFrontFace, "emscripten_glGenBuffers": _emscripten_glGenBuffers, "emscripten_glGenFramebuffers": _emscripten_glGenFramebuffers, "emscripten_glGenQueries": _emscripten_glGenQueries, "emscripten_glGenQueriesEXT": _emscripten_glGenQueriesEXT, "emscripten_glGenRenderbuffers": _emscripten_glGenRenderbuffers, "emscripten_glGenSamplers": _emscripten_glGenSamplers, "emscripten_glGenTextures": _emscripten_glGenTextures, "emscripten_glGenTransformFeedbacks": _emscripten_glGenTransformFeedbacks, "emscripten_glGenVertexArrays": _emscripten_glGenVertexArrays, "emscripten_glGenVertexArraysOES": _emscripten_glGenVertexArraysOES, "emscripten_glGenerateMipmap": _emscripten_glGenerateMipmap, "emscripten_glGetActiveAttrib": _emscripten_glGetActiveAttrib, "emscripten_glGetActiveUniform": _emscripten_glGetActiveUniform, "emscripten_glGetActiveUniformBlockName": _emscripten_glGetActiveUniformBlockName, "emscripten_glGetActiveUniformBlockiv": _emscripten_glGetActiveUniformBlockiv, "emscripten_glGetActiveUniformsiv": _emscripten_glGetActiveUniformsiv, "emscripten_glGetAttachedShaders": _emscripten_glGetAttachedShaders, "emscripten_glGetAttribLocation": _emscripten_glGetAttribLocation, "emscripten_glGetBooleanv": _emscripten_glGetBooleanv, "emscripten_glGetBufferParameteri64v": _emscripten_glGetBufferParameteri64v, "emscripten_glGetBufferParameteriv": _emscripten_glGetBufferParameteriv, "emscripten_glGetBufferPointerv": _emscripten_glGetBufferPointerv, "emscripten_glGetError": _emscripten_glGetError, "emscripten_glGetFloatv": _emscripten_glGetFloatv, "emscripten_glGetFragDataLocation": _emscripten_glGetFragDataLocation, "emscripten_glGetFramebufferAttachmentParameteriv": _emscripten_glGetFramebufferAttachmentParameteriv, "emscripten_glGetInteger64i_v": _emscripten_glGetInteger64i_v, "emscripten_glGetInteger64v": _emscripten_glGetInteger64v, "emscripten_glGetIntegeri_v": _emscripten_glGetIntegeri_v, "emscripten_glGetIntegerv": _emscripten_glGetIntegerv, "emscripten_glGetInternalformativ": _emscripten_glGetInternalformativ, "emscripten_glGetProgramBinary": _emscripten_glGetProgramBinary, "emscripten_glGetProgramInfoLog": _emscripten_glGetProgramInfoLog, "emscripten_glGetProgramiv": _emscripten_glGetProgramiv, "emscripten_glGetQueryObjecti64vEXT": _emscripten_glGetQueryObjecti64vEXT, "emscripten_glGetQueryObjectivEXT": _emscripten_glGetQueryObjectivEXT, "emscripten_glGetQueryObjectui64vEXT": _emscripten_glGetQueryObjectui64vEXT, "emscripten_glGetQueryObjectuiv": _emscripten_glGetQueryObjectuiv, "emscripten_glGetQueryObjectuivEXT": _emscripten_glGetQueryObjectuivEXT, "emscripten_glGetQueryiv": _emscripten_glGetQueryiv, "emscripten_glGetQueryivEXT": _emscripten_glGetQueryivEXT, "emscripten_glGetRenderbufferParameteriv": _emscripten_glGetRenderbufferParameteriv, "emscripten_glGetSamplerParameterfv": _emscripten_glGetSamplerParameterfv, "emscripten_glGetSamplerParameteriv": _emscripten_glGetSamplerParameteriv, "emscripten_glGetShaderInfoLog": _emscripten_glGetShaderInfoLog, "emscripten_glGetShaderPrecisionFormat": _emscripten_glGetShaderPrecisionFormat, "emscripten_glGetShaderSource": _emscripten_glGetShaderSource, "emscripten_glGetShaderiv": _emscripten_glGetShaderiv, "emscripten_glGetString": _emscripten_glGetString, "emscripten_glGetStringi": _emscripten_glGetStringi, "emscripten_glGetSynciv": _emscripten_glGetSynciv, "emscripten_glGetTexParameterfv": _emscripten_glGetTexParameterfv, "emscripten_glGetTexParameteriv": _emscripten_glGetTexParameteriv, "emscripten_glGetTransformFeedbackVarying": _emscripten_glGetTransformFeedbackVarying, "emscripten_glGetUniformBlockIndex": _emscripten_glGetUniformBlockIndex, "emscripten_glGetUniformIndices": _emscripten_glGetUniformIndices, "emscripten_glGetUniformLocation": _emscripten_glGetUniformLocation, "emscripten_glGetUniformfv": _emscripten_glGetUniformfv, "emscripten_glGetUniformiv": _emscripten_glGetUniformiv, "emscripten_glGetUniformuiv": _emscripten_glGetUniformuiv, "emscripten_glGetVertexAttribIiv": _emscripten_glGetVertexAttribIiv, "emscripten_glGetVertexAttribIuiv": _emscripten_glGetVertexAttribIuiv, "emscripten_glGetVertexAttribPointerv": _emscripten_glGetVertexAttribPointerv, "emscripten_glGetVertexAttribfv": _emscripten_glGetVertexAttribfv, "emscripten_glGetVertexAttribiv": _emscripten_glGetVertexAttribiv, "emscripten_glHint": _emscripten_glHint, "emscripten_glInvalidateFramebuffer": _emscripten_glInvalidateFramebuffer, "emscripten_glInvalidateSubFramebuffer": _emscripten_glInvalidateSubFramebuffer, "emscripten_glIsBuffer": _emscripten_glIsBuffer, "emscripten_glIsEnabled": _emscripten_glIsEnabled, "emscripten_glIsFramebuffer": _emscripten_glIsFramebuffer, "emscripten_glIsProgram": _emscripten_glIsProgram, "emscripten_glIsQuery": _emscripten_glIsQuery, "emscripten_glIsQueryEXT": _emscripten_glIsQueryEXT, "emscripten_glIsRenderbuffer": _emscripten_glIsRenderbuffer, "emscripten_glIsSampler": _emscripten_glIsSampler, "emscripten_glIsShader": _emscripten_glIsShader, "emscripten_glIsSync": _emscripten_glIsSync, "emscripten_glIsTexture": _emscripten_glIsTexture, "emscripten_glIsTransformFeedback": _emscripten_glIsTransformFeedback, "emscripten_glIsVertexArray": _emscripten_glIsVertexArray, "emscripten_glIsVertexArrayOES": _emscripten_glIsVertexArrayOES, "emscripten_glLineWidth": _emscripten_glLineWidth, "emscripten_glLinkProgram": _emscripten_glLinkProgram, "emscripten_glMapBufferRange": _emscripten_glMapBufferRange, "emscripten_glPauseTransformFeedback": _emscripten_glPauseTransformFeedback, "emscripten_glPixelStorei": _emscripten_glPixelStorei, "emscripten_glPolygonOffset": _emscripten_glPolygonOffset, "emscripten_glProgramBinary": _emscripten_glProgramBinary, "emscripten_glProgramParameteri": _emscripten_glProgramParameteri, "emscripten_glQueryCounterEXT": _emscripten_glQueryCounterEXT, "emscripten_glReadBuffer": _emscripten_glReadBuffer, "emscripten_glReadPixels": _emscripten_glReadPixels, "emscripten_glReleaseShaderCompiler": _emscripten_glReleaseShaderCompiler, "emscripten_glRenderbufferStorage": _emscripten_glRenderbufferStorage, "emscripten_glRenderbufferStorageMultisample": _emscripten_glRenderbufferStorageMultisample, "emscripten_glResumeTransformFeedback": _emscripten_glResumeTransformFeedback, "emscripten_glSampleCoverage": _emscripten_glSampleCoverage, "emscripten_glSamplerParameterf": _emscripten_glSamplerParameterf, "emscripten_glSamplerParameterfv": _emscripten_glSamplerParameterfv, "emscripten_glSamplerParameteri": _emscripten_glSamplerParameteri, "emscripten_glSamplerParameteriv": _emscripten_glSamplerParameteriv, "emscripten_glScissor": _emscripten_glScissor, "emscripten_glShaderBinary": _emscripten_glShaderBinary, "emscripten_glShaderSource": _emscripten_glShaderSource, "emscripten_glStencilFunc": _emscripten_glStencilFunc, "emscripten_glStencilFuncSeparate": _emscripten_glStencilFuncSeparate, "emscripten_glStencilMask": _emscripten_glStencilMask, "emscripten_glStencilMaskSeparate": _emscripten_glStencilMaskSeparate, "emscripten_glStencilOp": _emscripten_glStencilOp, "emscripten_glStencilOpSeparate": _emscripten_glStencilOpSeparate, "emscripten_glTexImage2D": _emscripten_glTexImage2D, "emscripten_glTexImage3D": _emscripten_glTexImage3D, "emscripten_glTexParameterf": _emscripten_glTexParameterf, "emscripten_glTexParameterfv": _emscripten_glTexParameterfv, "emscripten_glTexParameteri": _emscripten_glTexParameteri, "emscripten_glTexParameteriv": _emscripten_glTexParameteriv, "emscripten_glTexStorage2D": _emscripten_glTexStorage2D, "emscripten_glTexStorage3D": _emscripten_glTexStorage3D, "emscripten_glTexSubImage2D": _emscripten_glTexSubImage2D, "emscripten_glTexSubImage3D": _emscripten_glTexSubImage3D, "emscripten_glTransformFeedbackVaryings": _emscripten_glTransformFeedbackVaryings, "emscripten_glUniform1f": _emscripten_glUniform1f, "emscripten_glUniform1fv": _emscripten_glUniform1fv, "emscripten_glUniform1i": _emscripten_glUniform1i, "emscripten_glUniform1iv": _emscripten_glUniform1iv, "emscripten_glUniform1ui": _emscripten_glUniform1ui, "emscripten_glUniform1uiv": _emscripten_glUniform1uiv, "emscripten_glUniform2f": _emscripten_glUniform2f, "emscripten_glUniform2fv": _emscripten_glUniform2fv, "emscripten_glUniform2i": _emscripten_glUniform2i, "emscripten_glUniform2iv": _emscripten_glUniform2iv, "emscripten_glUniform2ui": _emscripten_glUniform2ui, "emscripten_glUniform2uiv": _emscripten_glUniform2uiv, "emscripten_glUniform3f": _emscripten_glUniform3f, "emscripten_glUniform3fv": _emscripten_glUniform3fv, "emscripten_glUniform3i": _emscripten_glUniform3i, "emscripten_glUniform3iv": _emscripten_glUniform3iv, "emscripten_glUniform3ui": _emscripten_glUniform3ui, "emscripten_glUniform3uiv": _emscripten_glUniform3uiv, "emscripten_glUniform4f": _emscripten_glUniform4f, "emscripten_glUniform4fv": _emscripten_glUniform4fv, "emscripten_glUniform4i": _emscripten_glUniform4i, "emscripten_glUniform4iv": _emscripten_glUniform4iv, "emscripten_glUniform4ui": _emscripten_glUniform4ui, "emscripten_glUniform4uiv": _emscripten_glUniform4uiv, "emscripten_glUniformBlockBinding": _emscripten_glUniformBlockBinding, "emscripten_glUniformMatrix2fv": _emscripten_glUniformMatrix2fv, "emscripten_glUniformMatrix2x3fv": _emscripten_glUniformMatrix2x3fv, "emscripten_glUniformMatrix2x4fv": _emscripten_glUniformMatrix2x4fv, "emscripten_glUniformMatrix3fv": _emscripten_glUniformMatrix3fv, "emscripten_glUniformMatrix3x2fv": _emscripten_glUniformMatrix3x2fv, "emscripten_glUniformMatrix3x4fv": _emscripten_glUniformMatrix3x4fv, "emscripten_glUniformMatrix4fv": _emscripten_glUniformMatrix4fv, "emscripten_glUniformMatrix4x2fv": _emscripten_glUniformMatrix4x2fv, "emscripten_glUniformMatrix4x3fv": _emscripten_glUniformMatrix4x3fv, "emscripten_glUnmapBuffer": _emscripten_glUnmapBuffer, "emscripten_glUseProgram": _emscripten_glUseProgram, "emscripten_glValidateProgram": _emscripten_glValidateProgram, "emscripten_glVertexAttrib1f": _emscripten_glVertexAttrib1f, "emscripten_glVertexAttrib1fv": _emscripten_glVertexAttrib1fv, "emscripten_glVertexAttrib2f": _emscripten_glVertexAttrib2f, "emscripten_glVertexAttrib2fv": _emscripten_glVertexAttrib2fv, "emscripten_glVertexAttrib3f": _emscripten_glVertexAttrib3f, "emscripten_glVertexAttrib3fv": _emscripten_glVertexAttrib3fv, "emscripten_glVertexAttrib4f": _emscripten_glVertexAttrib4f, "emscripten_glVertexAttrib4fv": _emscripten_glVertexAttrib4fv, "emscripten_glVertexAttribDivisor": _emscripten_glVertexAttribDivisor, "emscripten_glVertexAttribDivisorANGLE": _emscripten_glVertexAttribDivisorANGLE, "emscripten_glVertexAttribDivisorARB": _emscripten_glVertexAttribDivisorARB, "emscripten_glVertexAttribDivisorEXT": _emscripten_glVertexAttribDivisorEXT, "emscripten_glVertexAttribDivisorNV": _emscripten_glVertexAttribDivisorNV, "emscripten_glVertexAttribI4i": _emscripten_glVertexAttribI4i, "emscripten_glVertexAttribI4iv": _emscripten_glVertexAttribI4iv, "emscripten_glVertexAttribI4ui": _emscripten_glVertexAttribI4ui, "emscripten_glVertexAttribI4uiv": _emscripten_glVertexAttribI4uiv, "emscripten_glVertexAttribIPointer": _emscripten_glVertexAttribIPointer, "emscripten_glVertexAttribPointer": _emscripten_glVertexAttribPointer, "emscripten_glViewport": _emscripten_glViewport, "emscripten_glWaitSync": _emscripten_glWaitSync, "emscripten_has_asyncify": _emscripten_has_asyncify, "emscripten_memcpy_big": _emscripten_memcpy_big, "emscripten_request_fullscreen_strategy": _emscripten_request_fullscreen_strategy, "emscripten_request_pointerlock": _emscripten_request_pointerlock, "emscripten_resize_heap": _emscripten_resize_heap, "emscripten_sample_gamepad_data": _emscripten_sample_gamepad_data, "emscripten_set_beforeunload_callback_on_thread": _emscripten_set_beforeunload_callback_on_thread, "emscripten_set_blur_callback_on_thread": _emscripten_set_blur_callback_on_thread, "emscripten_set_canvas_element_size": _emscripten_set_canvas_element_size, "emscripten_set_element_css_size": _emscripten_set_element_css_size, "emscripten_set_focus_callback_on_thread": _emscripten_set_focus_callback_on_thread, "emscripten_set_fullscreenchange_callback_on_thread": _emscripten_set_fullscreenchange_callback_on_thread, "emscripten_set_gamepadconnected_callback_on_thread": _emscripten_set_gamepadconnected_callback_on_thread, "emscripten_set_gamepaddisconnected_callback_on_thread": _emscripten_set_gamepaddisconnected_callback_on_thread, "emscripten_set_keydown_callback_on_thread": _emscripten_set_keydown_callback_on_thread, "emscripten_set_keypress_callback_on_thread": _emscripten_set_keypress_callback_on_thread, "emscripten_set_keyup_callback_on_thread": _emscripten_set_keyup_callback_on_thread, "emscripten_set_main_loop_arg": _emscripten_set_main_loop_arg, "emscripten_set_mousedown_callback_on_thread": _emscripten_set_mousedown_callback_on_thread, "emscripten_set_mouseenter_callback_on_thread": _emscripten_set_mouseenter_callback_on_thread, "emscripten_set_mouseleave_callback_on_thread": _emscripten_set_mouseleave_callback_on_thread, "emscripten_set_mousemove_callback_on_thread": _emscripten_set_mousemove_callback_on_thread, "emscripten_set_mouseup_callback_on_thread": _emscripten_set_mouseup_callback_on_thread, "emscripten_set_pointerlockchange_callback_on_thread": _emscripten_set_pointerlockchange_callback_on_thread, "emscripten_set_resize_callback_on_thread": _emscripten_set_resize_callback_on_thread, "emscripten_set_touchcancel_callback_on_thread": _emscripten_set_touchcancel_callback_on_thread, "emscripten_set_touchend_callback_on_thread": _emscripten_set_touchend_callback_on_thread, "emscripten_set_touchmove_callback_on_thread": _emscripten_set_touchmove_callback_on_thread, "emscripten_set_touchstart_callback_on_thread": _emscripten_set_touchstart_callback_on_thread, "emscripten_set_visibilitychange_callback_on_thread": _emscripten_set_visibilitychange_callback_on_thread, "emscripten_set_wheel_callback_on_thread": _emscripten_set_wheel_callback_on_thread, "emscripten_set_window_title": _emscripten_set_window_title, "emscripten_sleep": _emscripten_sleep, "endStats": _endStats, "environ_get": _environ_get, "environ_sizes_get": _environ_sizes_get, "exit": _exit, "fd_close": _fd_close, "fd_read": _fd_read, "fd_seek": _fd_seek, "fd_write": _fd_write, "findAutoInputConfigName": _findAutoInputConfigName, "glActiveTexture": _glActiveTexture, "glAttachShader": _glAttachShader, "glBindAttribLocation": _glBindAttribLocation, "glBindBuffer": _glBindBuffer, "glBindTexture": _glBindTexture, "glBlendFunc": _glBlendFunc, "glBufferData": _glBufferData, "glBufferSubData": _glBufferSubData, "glClear": _glClear, "glClearColor": _glClearColor, "glClearDepthf": _glClearDepthf, "glCompileShader": _glCompileShader, "glCreateProgram": _glCreateProgram, "glCreateShader": _glCreateShader, "glCullFace": _glCullFace, "glDeleteProgram": _glDeleteProgram, "glDeleteShader": _glDeleteShader, "glDeleteTextures": _glDeleteTextures, "glDepthFunc": _glDepthFunc, "glDepthMask": _glDepthMask, "glDepthRangef": _glDepthRangef, "glDetachShader": _glDetachShader, "glDisable": _glDisable, "glDrawArrays": _glDrawArrays, "glEnable": _glEnable, "glEnableVertexAttribArray": _glEnableVertexAttribArray, "glFlush": _glFlush, "glFrontFace": _glFrontFace, "glGenBuffers": _glGenBuffers, "glGenTextures": _glGenTextures, "glGenerateMipmap": _glGenerateMipmap, "glGetIntegerv": _glGetIntegerv, "glGetProgramInfoLog": _glGetProgramInfoLog, "glGetProgramiv": _glGetProgramiv, "glGetShaderInfoLog": _glGetShaderInfoLog, "glGetShaderiv": _glGetShaderiv, "glGetString": _glGetString, "glGetTexParameteriv": _glGetTexParameteriv, "glGetUniformLocation": _glGetUniformLocation, "glIsEnabled": _glIsEnabled, "glIsProgram": _glIsProgram, "glIsShader": _glIsShader, "glLinkProgram": _glLinkProgram, "glPolygonOffset": _glPolygonOffset, "glReadPixels": _glReadPixels, "glScissor": _glScissor, "glShaderSource": _glShaderSource, "glTexImage2D": _glTexImage2D, "glTexParameteri": _glTexParameteri, "glTexSubImage2D": _glTexSubImage2D, "glUniform1f": _glUniform1f, "glUniform1i": _glUniform1i, "glUniform2f": _glUniform2f, "glUniform3f": _glUniform3f, "glUniform4f": _glUniform4f, "glUseProgram": _glUseProgram, "glVertexAttribPointer": _glVertexAttribPointer, "glViewport": _glViewport, "initIDBFS": initIDBFS, "invoke_ii": invoke_ii, "invoke_iii": invoke_iii, "invoke_iiii": invoke_iiii, "invoke_iiiii": invoke_iiiii, "invoke_iiiiii": invoke_iiiiii, "invoke_iiiiiiiiii": invoke_iiiiiiiiii, "invoke_vi": invoke_vi, "invoke_vii": invoke_vii, "invoke_viii": invoke_viii, "invoke_viiii": invoke_viiii, "invoke_viiiiiiiii": invoke_viiiiiiiii, "loadRomConfigOptionOverride": loadRomConfigOptionOverride, "netplayInit": _netplayInit, "requestFileSync": _requestFileSync, "sendReliableMessage": _sendReliableMessage, "sendUnreliableMessage": _sendUnreliableMessage, "startCore": startCore, "strftime_l": _strftime_l, "waitForReliableMessage": _waitForReliableMessage, "wasm_jit_clear_slot": wasm_jit_clear_slot, "wasm_jit_compile": wasm_jit_compile, "wasm_jit_grow_table": wasm_jit_grow_table, "webGoOnSoon": _webGoOnSoon, "webLeaveOutPicture": _webLeaveOutPicture, "webViDue": _webViDue, "web_count_vi": web_count_vi, "writeROM": writeROM };
         var asm = createWasm();
         var ___wasm_call_ctors = Module2["___wasm_call_ctors"] = function() {
           return (___wasm_call_ctors = Module2["___wasm_call_ctors"] = Module2["asm"]["__wasm_call_ctors"]).apply(null, arguments);
@@ -10171,11 +9983,11 @@ var require_index_7f0ebbf78c = __commonJS({
         var _netplay_request_resume = Module2["_netplay_request_resume"] = function() {
           return (_netplay_request_resume = Module2["_netplay_request_resume"] = Module2["asm"]["netplay_request_resume"]).apply(null, arguments);
         };
+        var _wasm_jit_stats = Module2["_wasm_jit_stats"] = function() {
+          return (_wasm_jit_stats = Module2["_wasm_jit_stats"] = Module2["asm"]["wasm_jit_stats"]).apply(null, arguments);
+        };
         var ___dl_seterr = Module2["___dl_seterr"] = function() {
           return (___dl_seterr = Module2["___dl_seterr"] = Module2["asm"]["__dl_seterr"]).apply(null, arguments);
-        };
-        var _emscripten_builtin_memalign = Module2["_emscripten_builtin_memalign"] = function() {
-          return (_emscripten_builtin_memalign = Module2["_emscripten_builtin_memalign"] = Module2["asm"]["emscripten_builtin_memalign"]).apply(null, arguments);
         };
         var _setThrew = Module2["_setThrew"] = function() {
           return (_setThrew = Module2["_setThrew"] = Module2["asm"]["setThrew"]).apply(null, arguments);
@@ -10249,14 +10061,29 @@ var require_index_7f0ebbf78c = __commonJS({
         var dynCall_i = Module2["dynCall_i"] = function() {
           return (dynCall_i = Module2["dynCall_i"] = Module2["asm"]["dynCall_i"]).apply(null, arguments);
         };
-        var dynCall_iiijj = Module2["dynCall_iiijj"] = function() {
-          return (dynCall_iiijj = Module2["dynCall_iiijj"] = Module2["asm"]["dynCall_iiijj"]).apply(null, arguments);
+        var dynCall_vij = Module2["dynCall_vij"] = function() {
+          return (dynCall_vij = Module2["dynCall_vij"] = Module2["asm"]["dynCall_vij"]).apply(null, arguments);
+        };
+        var dynCall_jii = Module2["dynCall_jii"] = function() {
+          return (dynCall_jii = Module2["dynCall_jii"] = Module2["asm"]["dynCall_jii"]).apply(null, arguments);
         };
         var dynCall_iiiji = Module2["dynCall_iiiji"] = function() {
           return (dynCall_iiiji = Module2["dynCall_iiiji"] = Module2["asm"]["dynCall_iiiji"]).apply(null, arguments);
         };
-        var dynCall_jii = Module2["dynCall_jii"] = function() {
-          return (dynCall_jii = Module2["dynCall_jii"] = Module2["asm"]["dynCall_jii"]).apply(null, arguments);
+        var dynCall_iiiiiiiiii = Module2["dynCall_iiiiiiiiii"] = function() {
+          return (dynCall_iiiiiiiiii = Module2["dynCall_iiiiiiiiii"] = Module2["asm"]["dynCall_iiiiiiiiii"]).apply(null, arguments);
+        };
+        var dynCall_viiiiii = Module2["dynCall_viiiiii"] = function() {
+          return (dynCall_viiiiii = Module2["dynCall_viiiiii"] = Module2["asm"]["dynCall_viiiiii"]).apply(null, arguments);
+        };
+        var dynCall_viiiiiiii = Module2["dynCall_viiiiiiii"] = function() {
+          return (dynCall_viiiiiiii = Module2["dynCall_viiiiiiii"] = Module2["asm"]["dynCall_viiiiiiii"]).apply(null, arguments);
+        };
+        var dynCall_viffffffffiff = Module2["dynCall_viffffffffiff"] = function() {
+          return (dynCall_viffffffffiff = Module2["dynCall_viffffffffiff"] = Module2["asm"]["dynCall_viffffffffiff"]).apply(null, arguments);
+        };
+        var dynCall_viiiiiiff = Module2["dynCall_viiiiiiff"] = function() {
+          return (dynCall_viiiiiiff = Module2["dynCall_viiiiiiff"] = Module2["asm"]["dynCall_viiiiiiff"]).apply(null, arguments);
         };
         var dynCall_viiiiiiiiiiiiii = Module2["dynCall_viiiiiiiiiiiiii"] = function() {
           return (dynCall_viiiiiiiiiiiiii = Module2["dynCall_viiiiiiiiiiiiii"] = Module2["asm"]["dynCall_viiiiiiiiiiiiii"]).apply(null, arguments);
@@ -10267,29 +10094,14 @@ var require_index_7f0ebbf78c = __commonJS({
         var dynCall_viiif = Module2["dynCall_viiif"] = function() {
           return (dynCall_viiif = Module2["dynCall_viiif"] = Module2["asm"]["dynCall_viiif"]).apply(null, arguments);
         };
-        var dynCall_viiiiii = Module2["dynCall_viiiiii"] = function() {
-          return (dynCall_viiiiii = Module2["dynCall_viiiiii"] = Module2["asm"]["dynCall_viiiiii"]).apply(null, arguments);
-        };
         var dynCall_vif = Module2["dynCall_vif"] = function() {
           return (dynCall_vif = Module2["dynCall_vif"] = Module2["asm"]["dynCall_vif"]).apply(null, arguments);
         };
         var dynCall_iiiiiii = Module2["dynCall_iiiiiii"] = function() {
           return (dynCall_iiiiiii = Module2["dynCall_iiiiiii"] = Module2["asm"]["dynCall_iiiiiii"]).apply(null, arguments);
         };
-        var dynCall_viiiiiiii = Module2["dynCall_viiiiiiii"] = function() {
-          return (dynCall_viiiiiiii = Module2["dynCall_viiiiiiii"] = Module2["asm"]["dynCall_viiiiiiii"]).apply(null, arguments);
-        };
-        var dynCall_viffffffffiff = Module2["dynCall_viffffffffiff"] = function() {
-          return (dynCall_viffffffffiff = Module2["dynCall_viffffffffiff"] = Module2["asm"]["dynCall_viffffffffiff"]).apply(null, arguments);
-        };
         var dynCall_iiif = Module2["dynCall_iiif"] = function() {
           return (dynCall_iiif = Module2["dynCall_iiif"] = Module2["asm"]["dynCall_iiif"]).apply(null, arguments);
-        };
-        var dynCall_viiiiiiff = Module2["dynCall_viiiiiiff"] = function() {
-          return (dynCall_viiiiiiff = Module2["dynCall_viiiiiiff"] = Module2["asm"]["dynCall_viiiiiiff"]).apply(null, arguments);
-        };
-        var dynCall_iiiiiiiiii = Module2["dynCall_iiiiiiiiii"] = function() {
-          return (dynCall_iiiiiiiiii = Module2["dynCall_iiiiiiiiii"] = Module2["asm"]["dynCall_iiiiiiiiii"]).apply(null, arguments);
         };
         var dynCall_jiji = Module2["dynCall_jiji"] = function() {
           return (dynCall_jiji = Module2["dynCall_jiji"] = Module2["asm"]["dynCall_jiji"]).apply(null, arguments);
@@ -10363,8 +10175,8 @@ var require_index_7f0ebbf78c = __commonJS({
         var _asyncify_stop_rewind = Module2["_asyncify_stop_rewind"] = function() {
           return (_asyncify_stop_rewind = Module2["_asyncify_stop_rewind"] = Module2["asm"]["asyncify_stop_rewind"]).apply(null, arguments);
         };
-        var ___start_em_js = Module2["___start_em_js"] = 1740092;
-        var ___stop_em_js = Module2["___stop_em_js"] = 1743455;
+        var ___start_em_js = Module2["___start_em_js"] = 1730827;
+        var ___stop_em_js = Module2["___stop_em_js"] = 1734355;
         function invoke_iiiii(index, a1, a2, a3, a4) {
           var sp = stackSave();
           try {
@@ -10568,8 +10380,8 @@ var require_index_7f0ebbf78c = __commonJS({
   }
 });
 
-// artifacts/n64/mupen64plus-web-1.5.7-baseline/main.bundle-entry.js
-var import_index_7f0ebbf78c = __toESM(require_index_7f0ebbf78c(), 1);
+// ../../n64/fresh/mupen64plus-web/bin/web/main.js
+var import_index_7f0ebbf78c = __toESM(require_index_7f0ebbf78c());
 
 // node_modules/axios/lib/helpers/bind.js
 function bind(fn, thisArg) {
@@ -13380,7 +13192,7 @@ var {
   mergeConfig: mergeConfig2
 } = axios_default;
 
-// artifacts/n64/mupen64plus-web-1.5.7-baseline/idbfs-file-utils.js
+// ../../n64/fresh/mupen64plus-web/bin/web/idbfs-file-utils.js
 var onUpgradeNeeded = function(event2) {
   var db = event2.target.result;
   if (!db.objectStoreNames.contains("FILE_DATA")) {
@@ -13451,7 +13263,7 @@ var putFile = function(fileKey, data) {
   });
 };
 
-// artifacts/n64/mupen64plus-web-1.5.7-baseline/gamepad-utils.js
+// ../../n64/fresh/mupen64plus-web/bin/web/gamepad-utils.js
 function preloadAutoInputConfig(publicPath, shouldForce) {
   return getFile("/mupen64plus/data/InputAutoCfg.ini").then((result) => {
     if (!result.contents || shouldForce) {
@@ -13581,7 +13393,7 @@ function findBestMatch(text, gamepadName) {
   return bestMatch;
 }
 
-// artifacts/n64/mupen64plus-web-1.5.7-baseline/module.js
+// ../../n64/fresh/mupen64plus-web/bin/web/module.js
 var Module = {
   preRun: [],
   postRun: [],
@@ -13666,7 +13478,7 @@ var Module = {
 };
 var module_default = Module;
 
-// artifacts/n64/mupen64plus-web-1.5.7-baseline/main.bundle-entry.js
+// ../../n64/fresh/mupen64plus-web/bin/web/main.js
 var mainMupen64PlusWebJsFileName = "index.7f0ebbf78c.js";
 var putSaveFile = function(fileName, fileData) {
   return putFile("/mupen64plus/saves/" + fileName, new Int8Array(fileData));
@@ -13748,9 +13560,9 @@ var createMupen64PlusWeb = function(extraModuleArgs) {
     return module.emulatorControls;
   });
 };
-var main_bundle_entry_default = createMupen64PlusWeb;
+var main_default = createMupen64PlusWeb;
 export {
-  main_bundle_entry_default as default,
+  main_default as default,
   findAutoInputConfig,
   getAllSaveFiles,
   mainMupen64PlusWebJsFileName,

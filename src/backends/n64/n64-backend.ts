@@ -6,17 +6,18 @@ import { audioOutputDiagnosticsEnabled, createAudioOutputDiagnostics, type N64Au
 import { createN64BenchmarkSession, type N64BenchmarkSession, resolveN64BenchmarkConfig } from '../../n64/benchmark';
 import { createFrameGate } from '../../n64/frame-gate';
 import { type GlCallCounter, type GlCallCounts, glCallStatsEnabled, type GlCallSummary, installGlCallCounter, summarizeGlCalls } from '../../n64/gl-call-stats';
-import { applyN64PerformanceProfile, type N64PerformanceProfile, selectN64PerformanceProfile } from '../../n64/performance';
-import { readRectDiagnostics } from '../../n64/rect-diagnostics';
+import { createPacer, type Pacer } from '../../n64/pacer';
+import { type N64PerformanceProfile, selectN64PerformanceProfile } from '../../n64/performance';
 import { getN64RuntimeAssetUrl, getN64RuntimeImportUrl, N64_REBUILT_ASSET_VERSION, shouldRetryN64WithNpm } from '../../n64/runtime-assets';
 import { isCoreCrash, needsStableMode, readN64GameCode, rememberStableMode } from '../../n64/stable-mode';
-import { createN64Telemetry } from '../../n64/telemetry';
+import { createN64Telemetry, readN64RuntimeCounters } from '../../n64/telemetry';
 import { hasN64RomMagic } from '../../rom-assets';
 import { type EmulatorControls } from 'mupen64plus-web';
 import { runtime } from '../../app/runtime';
 import { configureN64AudioWorklet, resumeAudio } from '../../audio/audio-output';
 import { stopSnes9xBackend } from '../emulatorjs/emulatorjs-backend';
 import { stopFbNeoBackend } from '../fbneo/fbneo-backend';
+import { prepareN64Folders } from '../../features/save-backup';
 import { stopEmulation } from '../lifecycle';
 import { activateN64Canvas, drawN64GraphicsError, followStageSize, getN64GraphicsCapability, lockN64RenderSize, restoreWasmCanvas, settleN64CanvasLayout } from './n64-canvas';
 import { resetWasmCore } from '../native/native-core';
@@ -37,6 +38,13 @@ export let n64Controls: N64EmulatorControls | null = null;
 /** 暫停中：主迴圈照樣排程，但不進核心。 */
 let n64Gate = createFrameGate();
 
+/** 新核心什麼時候跑下一個 VI；備用的舊核心自己等時間，不會來問。 */
+let n64Pacer = createN64Pacer();
+
+function createN64Pacer(): Pacer {
+  return createPacer(() => readN64RuntimeCounters(globalThis.__n64WebCounters)?.viInterrupts ?? 0);
+}
+
 let stopFollowingStage: (() => void) | null = null;
 
 let stopWatchingForCrash: (() => void) | null = null;
@@ -56,6 +64,9 @@ let n64GlCallBaseline: GlCallCounts = {};
 
 let n64LatestGlCalls: GlCallSummary | null = null;
 
+/** 每次開始或停止都加一。還在啟動的那一次發現數字變了，就知道使用者已經離開或換了遊戲，不再往下做。 */
+let latestStart = 0;
+
 
 /**
  * 暫停與繼續都停在兩個畫面之間。
@@ -63,6 +74,7 @@ let n64LatestGlCalls: GlCallSummary | null = null;
  */
 export function setN64Frozen(frozen: boolean): void {
   n64Gate.setFrozen(frozen);
+  if (!frozen) n64Pacer.restart();
 }
 
 
@@ -125,10 +137,11 @@ function installN64BenchmarkDiagnostics(canvas: HTMLCanvasElement, label: string
 export let n64AudioOutputDiagnostics = createAudioOutputDiagnostics(audioOutputDiagnosticsEnabled(window.location.search));
 
 let n64Telemetry = createN64Telemetry({
+  readLeftOut: () => n64Pacer.leftOut,
   onReport: report => {
     if (n64GlCallCounter) {
       const glCalls = n64GlCallCounter.snapshot();
-      n64LatestGlCalls = summarizeGlCalls(n64GlCallBaseline, glCalls, report.viCount);
+      n64LatestGlCalls = summarizeGlCalls(n64GlCallBaseline, glCalls, report.loops);
       n64GlCallBaseline = glCalls;
       console.info(
         `[N64 GL calls] ${n64LatestGlCalls.callsPerLoop.toFixed(1)} calls/loop, ` +
@@ -139,8 +152,7 @@ let n64Telemetry = createN64Telemetry({
       );
     }
     if (audioOutputDiagnosticsEnabled(window.location.search)) {
-      // SDL may replace the context/producer without any user gesture. Reattach
-      // at the existing telemetry cadence; never retain a retired port's counters.
+      // SDL 可能自己換掉音效裝置，所以每次報告都重新接上，不留用舊的計數。
       n64AudioOutputDiagnostics.attach(n64Controls?.getAudioOutputDiagnostics?.());
       const audioOutput = n64AudioOutputDiagnostics.snapshot();
       const deviceReport = {
@@ -148,50 +160,28 @@ let n64Telemetry = createN64Telemetry({
         secureContext: window.isSecureContext, rom: runtime.currentRomFilename,
         config: resolveN64BenchmarkConfig(n64PerformanceProfile),
         rebuiltAssetVersion: N64_REBUILT_ASSET_VERSION,
-        runtimeCullStateCache: globalThis.__n64CullStateCacheEnabled ?? null,
         audioOutput, sourceAndRenderer: report,
-        rectanglePhases: readRectDiagnostics(window.location.search, globalThis.__n64RectPhases),
         glCalls: n64LatestGlCalls,
       };
       showN64AudioDiagnostics(audioOutput, deviceReport);
-      // Same local export surface as benchmark results; available without a benchmark.
+      // 和測速結果一樣可以匯出；不必開測速。
       try {
         localStorage.setItem('n64AudioOutputDiagnostics', JSON.stringify(deviceReport));
-      } catch { /* Storage can be unavailable in private browsing. */ }
+      } catch { /* 無痕模式可能存不了。 */ }
       console.info('[N64 audio output]', audioOutput);
     }
-    // viPerSecond counts main-loop iterations (one per Rice swap), so only the
-    // runtime's VI interrupt counter can tell whether emulation is at full speed.
+    const perLoop = (total: number): string => (total / report.loops).toFixed(1);
     const speed = report.emulationSpeed === null
-      ? 'emulated VI/s unavailable'
-      : `emulated ${report.emulatedViPerSecond?.toFixed(1)} VI/s, ${(report.emulationSpeed * 100).toFixed(1)}% speed`;
-    const syncPauses = report.audioSyncPauses === null
-      ? 'n/a'
-      : `${report.audioSyncPauses} (${report.audioSyncPausedMs?.toFixed(0)} ms)`;
+      ? 'speed unknown'
+      : `${report.emulatedViPerSecond?.toFixed(1)} VI/s = ${(report.emulationSpeed * 100).toFixed(1)}% speed`;
     console.info(
-      `[N64 perf] ${report.viPerSecond.toFixed(1)} loops/s (${speed}), audio sync pauses ${syncPauses}, ` +
-      `VI avg/max ${report.averageViMs.toFixed(1)}/${report.longestViMs.toFixed(1)} ms, ` +
-      `long VI ${report.longVis}, recompiles ${report.recompiles}, ` +
-      `avg core/RSP/present/audio ${(report.coreResidualMs / report.viCount).toFixed(1)}/` +
-      `${(report.rspMs / report.viCount).toFixed(1)}/` +
-      `${(report.presentMs / report.viCount).toFixed(1)}/` +
-      `${(report.audioMs / report.viCount).toFixed(1)} ms, ` +
-      `RSP detail DList/RDP ${(report.dlistMs / report.viCount).toFixed(1)}/` +
-      `${(report.rdpMs / report.viCount).toFixed(1)} ms, ` +
-      `draw tri/rect ${(report.triangleDrawMs / report.viCount).toFixed(1)}/` +
-      `${(report.rectDrawMs / report.viCount).toFixed(1)} ms, calls/VI ` +
-      `${(report.triangleDrawCalls / report.viCount).toFixed(1)}/` +
-      `${(report.rectDrawCalls / report.viCount).toFixed(1)}, ` +
-      `tri prepare/upload/submit/restore/other ` +
-      `${(report.trianglePrepareMs / report.viCount).toFixed(2)}/` +
-      `${(report.triangleUploadMs / report.viCount).toFixed(2)}/` +
-      `${(report.triangleSubmitMs / report.viCount).toFixed(2)}/` +
-      `${(report.triangleRestoreMs / report.viCount).toFixed(2)}/` +
-      `${(report.triangleOtherMs / report.viCount).toFixed(2)} ms, ` +
-      `audio underruns ${report.audioUnderruns}`,
-      `audio callbacks ${report.audioCallbackCount}, ` +
-      `partial/empty ${report.audioPartialUnderruns}/${report.audioEmptyUnderruns}, ` +
-      `max callback gap ${report.audioMaxCallbackGapMs.toFixed(1)} ms`,
+      `[N64 perf] ${speed}, ${report.loopsPerSecond.toFixed(1)} loops/s, ` +
+      `loop avg/max ${report.averageLoopMs.toFixed(1)}/${report.longestLoopMs.toFixed(1)} ms, over 25 ms ${report.longLoops}, ` +
+      `core/RSP/present/audio ${perLoop(report.coreResidualMs)}/${perLoop(report.rspMs)}/${perLoop(report.presentMs)}/${perLoop(report.audioMs)} ms, ` +
+      `pictures ${(report.pictures * 1000 / report.elapsedMs).toFixed(1)}/s, left out ${report.leftOutPictures}, ` +
+      `WebGL commands ${(report.glCommands / Math.max(1, report.pictures)).toFixed(0)}/picture, recompiles ${report.recompiles}, ` +
+      `sound broke off ${report.audioGaps} times, short ${report.audioShortCallbacks}/${report.audioCallbacks} callbacks, ` +
+      `buffered ${report.audioBufferedMs.toFixed(0)} ms, max callback gap ${report.audioMaxCallbackGapMs.toFixed(0)} ms`,
     );
 
     const benchmarkEvent = n64BenchmarkSession?.record(report);
@@ -208,59 +198,27 @@ let n64Telemetry = createN64Telemetry({
         audioOutput: n64AudioOutputDiagnostics.snapshot(),
         config: resolveN64BenchmarkConfig(n64PerformanceProfile),
         rebuiltAssetVersion: N64_REBUILT_ASSET_VERSION,
-        runtimeCullStateCache: globalThis.__n64CullStateCacheEnabled ?? null,
         glCalls: n64LatestGlCalls,
       };
       const emulatedSpeed = summary.emulationSpeed === null
         ? 'N/A'
         : `${summary.emulatedViPerSecond?.toFixed(1)} VI/s (${(summary.emulationSpeed * 100).toFixed(1)}%)`;
-      const audioSyncPauses = summary.audioSyncPauses === null
-        ? 'N/A'
-        : `${summary.audioSyncPauses} (${summary.audioSyncPausedMs?.toFixed(0)} ms)`;
-      console.info(
-        `[N64 benchmark result] ${summary.label}: ${summary.viPerSecond.toFixed(1)} loops/s, ` +
-        `emulated ${emulatedSpeed}, audio sync pauses ${audioSyncPauses}, ` +
-        `VI avg/max ${summary.averageViMs.toFixed(1)}/${summary.longestViMs.toFixed(1)} ms, ` +
-        `long VI ${summary.longVis}, recompiles ${summary.recompiles}, ` +
-        `avg core/RSP/present/audio ${summary.averageCoreResidualMs.toFixed(1)}/` +
-        `${summary.averageRspMs.toFixed(1)}/${summary.averagePresentMs.toFixed(1)}/` +
-        `${summary.averageAudioMs.toFixed(1)} ms, ` +
-        `RSP detail DList/RDP ${summary.averageDlistMs.toFixed(1)}/` +
-        `${summary.averageRdpMs.toFixed(1)} ms, ` +
-        `draw tri/rect ${summary.averageTriangleDrawMs.toFixed(1)}/` +
-        `${summary.averageRectDrawMs.toFixed(1)} ms, calls/VI ` +
-        `${summary.averageTriangleDrawCalls.toFixed(1)}/` +
-        `${summary.averageRectDrawCalls.toFixed(1)}, ` +
-        `tri prepare/upload/submit/restore/other ` +
-        `${summary.averageTrianglePrepareMs.toFixed(2)}/` +
-        `${summary.averageTriangleUploadMs.toFixed(2)}/` +
-        `${summary.averageTriangleSubmitMs.toFixed(2)}/` +
-        `${summary.averageTriangleRestoreMs.toFixed(2)}/` +
-        `${summary.averageTriangleOtherMs.toFixed(2)} ms, ` +
-        `audio underruns ${summary.audioUnderruns}, ` +
-        `sample ${(summary.elapsedMs / 1000).toFixed(1)} s`,
-      );
+      console.info('[N64 benchmark result]', JSON.stringify(summary));
       localStorage.setItem('n64BenchmarkResult', JSON.stringify(result));
-      const mobileTest = new URLSearchParams(window.location.search).get('n64MobileTest');
-      if (mobileTest === 'baseline' || mobileTest === 'stream' || mobileTest === 'full') {
-        localStorage.setItem(`n64MobileTestResult:${mobileTest}`, JSON.stringify(result));
-      }
       void fetch(`${import.meta.env.BASE_URL}__n64-benchmark`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(result),
       }).catch(error => console.warn('[N64 benchmark] result upload failed:', error));
       void showAppAlert(
-        `${mobileTest ? 'N64 手機簡易測試' : 'N64 Benchmark'}完成\n\n${summary.label}\n` +
-        `${summary.viPerSecond.toFixed(1)} loops/s\n` +
+        `N64 Benchmark 完成\n\n${summary.label}\n` +
         `Emulated: ${emulatedSpeed}\n` +
-        `VI avg/max: ${summary.averageViMs.toFixed(1)}/${summary.longestViMs.toFixed(1)} ms\n` +
-        `Triangle/Rect: ${summary.averageTriangleDrawMs.toFixed(1)}/${summary.averageRectDrawMs.toFixed(1)} ms\n` +
-        `SDL audio underruns: ${summary.audioUnderruns}\n` +
-        `SDL sync pauses: ${audioSyncPauses}\n` +
+        `Loop avg/max: ${summary.averageLoopMs.toFixed(1)}/${summary.longestLoopMs.toFixed(1)} ms\n` +
+        `Pictures: ${summary.picturesPerSecond.toFixed(1)}/s, left out ${summary.leftOutPictures}\n` +
+        `Sound broke off: ${summary.audioGaps} times\n` +
         `Output diagnostics: ${result.audioOutput.status}\n` +
         `Output gap total/max (since attach): ${result.audioOutput.underflowMs ?? 'N/A'}/${result.audioOutput.longestGapMs ?? 'N/A'} ms\n` +
-        `Long VI: ${summary.longVis}\nRecompiles: ${summary.recompiles}`,
+        `Loops over 25 ms: ${summary.longLoops}\nRecompiles: ${summary.recompiles}`,
         'N64 測試結果',
       );
     }
@@ -306,17 +264,18 @@ export async function startN64Game(
   forceNpmRuntime = false,
   stable = needsStableMode(readN64GameCode(romData)),
 ): Promise<void> {
-  globalThis.__n64RectPhases = undefined; // Never export a previous runtime's rectangle capture.
-  globalThis.__n64CullStateCacheEnabled = undefined;
   if (!hasN64RomMagic(romData)) {
     throw new Error(`無效的 N64 ROM 資料: ${runtime.currentRomFilename}`);
   }
 
   if (!runtime.canvas) return;
 
+  const start = ++latestStart, cancelled = () => start !== latestStart;
   stopEmulation();
-  await stopN64Backend();
+  await shutDown();
+  if (cancelled()) return;
   await stopSnes9xBackend();
+  if (cancelled()) return;
   stopFbNeoBackend();
   resetWasmCore();
   let startupDiagnosticLabel: string | null = null;
@@ -340,13 +299,13 @@ export async function startN64Game(
     n64AudioOutputDiagnostics.dispose();
     n64AudioOutputDiagnostics = createAudioOutputDiagnostics(audioOutputDiagnosticsEnabled(window.location.search));
     runtime.currentN64RomData = romData;
-    const benchmarkConfig = resolveN64BenchmarkConfig(selectN64PerformanceProfile());
+    n64PerformanceProfile = selectN64PerformanceProfile();
+    const benchmarkConfig = resolveN64BenchmarkConfig(n64PerformanceProfile);
     const useRebuiltRuntime = benchmarkConfig.runtime === 'fork' && !forceNpmRuntime;
     if (benchmarkConfig.enabled) {
       benchmarkConfig.label += useRebuiltRuntime ? '/fork' : '/npm';
       startupDiagnosticLabel = benchmarkConfig.label;
     }
-    n64PerformanceProfile = benchmarkConfig.profile;
     n64BenchmarkSession = benchmarkConfig.enabled
       ? createN64BenchmarkSession(
         benchmarkConfig.label,
@@ -356,8 +315,7 @@ export async function startN64Game(
       : null;
     console.log(
       `[N64] performance profile: ${n64PerformanceProfile.name} ` +
-      `(${n64PerformanceProfile.width}x${n64PerformanceProfile.height}, ` +
-      `frame skip: ${n64PerformanceProfile.skipFrame ? 'on' : 'off'})`,
+      `(${n64PerformanceProfile.width}x${n64PerformanceProfile.height})`,
     );
     if (benchmarkConfig.enabled) {
       console.info(
@@ -365,14 +323,6 @@ export async function startN64Game(
         `${benchmarkConfig.warmupMs / 1000} seconds warmup + ` +
         `${benchmarkConfig.sampleMs / 1000} seconds sample`,
       );
-      if (benchmarkConfig.mobileTest !== null) {
-        const mobileTestLabel = benchmarkConfig.mobileTest === 'baseline'
-          ? '基準版'
-          : benchmarkConfig.mobileTest === 'stream' ? 'Triangle 串流版' : '完整串流版';
-        showToast(
-          `N64 手機測試：${mobileTestLabel}`,
-        );
-      }
     }
 
     // Mupen64Plus-web 內部 SDL/Emscripten 程式碼會尋找 id="canvas"。
@@ -394,14 +344,16 @@ export async function startN64Game(
     hideRomSelector();
     updateControllerLayout();
     await settleN64CanvasLayout(n64Canvas);
+    if (cancelled()) return;
     runtime.powerLed?.classList.add('on');
     runtime.isRunning = true;
 
     const baseUrl = import.meta.env.BASE_URL;
-    await ensureMupen64Config(baseUrl, n64PerformanceProfile);
+    await prepareN64Folders();
     const runtimeModule: typeof import('mupen64plus-web') = useRebuiltRuntime
       ? await import(/* @vite-ignore */ getN64RuntimeImportUrl(document.baseURI, baseUrl))
       : await import('mupen64plus-web');
+    if (cancelled()) return;
     const createMupen64PlusWeb = runtimeModule.default;
     console.info(`[N64] runtime: ${useRebuiltRuntime ? 'rebuilt fork' : 'npm 1.5.7'}`);
     let n64CanvasReady = false;
@@ -415,77 +367,28 @@ export async function startN64Game(
       document.body.classList.remove('n64-initializing');
       resumeAudio();
     };
-    const gate = n64Gate = createFrameGate();
-    n64Controls = await createMupen64PlusWeb({
+    const gate = n64Gate = createFrameGate(), pacer = n64Pacer = createN64Pacer();
+    const controls: N64EmulatorControls = await createMupen64PlusWeb({
       canvas: n64Canvas,
       romData,
       preMainLoop: gate.mayRun,
+      viDue: pacer.viDue,
+      leaveOutPicture: pacer.leaveOutPicture,
       beginStats: () => {
         finalizeN64Canvas();
         n64Telemetry.beginStats();
       },
-      endStats: (
-        numberOfRecompiles: number,
-        rspMs?: number,
-        dlistMs?: number,
-        rdpMs?: number,
-        presentMs?: number,
-        audioMs?: number,
-        triangleDrawMs?: number,
-        rectDrawMs?: number,
-        trianglePrepareMs?: number,
-        triangleUploadMs?: number,
-        triangleSubmitMs?: number,
-        triangleRestoreMs?: number,
-        triangleDrawCalls?: number,
-        rectDrawCalls?: number,
-        audioUnderruns?: number,
-        audioCallbackCount?: number,
-        audioPartialUnderruns?: number,
-        audioEmptyUnderruns?: number,
-        audioMaxCallbackGapMs?: number,
-      ) => n64Telemetry.endStats(
-        numberOfRecompiles,
-        rspMs,
-        dlistMs,
-        rdpMs,
-        presentMs,
-        audioMs,
-        triangleDrawMs,
-        rectDrawMs,
-        trianglePrepareMs,
-        triangleUploadMs,
-        triangleSubmitMs,
-        triangleRestoreMs,
-        triangleDrawCalls,
-        rectDrawCalls,
-        audioUnderruns,
-        audioCallbackCount,
-        audioPartialUnderruns,
-        audioEmptyUnderruns,
-        audioMaxCallbackGapMs,
-      ),
-      // null-video只供fork benchmark判斷renderer理論上限；正常遊玩固定使用Rice。
+      endStats: n64Telemetry.endStats,
+      // 不畫畫面只供測速，看主機本身要多久。
       arguments: [
         '--gfx',
         benchmarkConfig.nullVideo
           ? 'dummy'
           : '/plugins/mupen64plus-video-rice-web-netplay-web.so',
       ],
-      romConfigOptionOverrides: {
-        videoRice: {
-          SuppressDrawCalls: benchmarkConfig.suppressDrawCalls ? 1 : 0,
-          PersistentBuffers: benchmarkConfig.persistentBuffers ? 1 : 0,
-          PersistentRectBuffers: benchmarkConfig.persistentRectBuffers ? 1 : 0,
-          SuppressGlFinish: benchmarkConfig.suppressGlFinish ? 1 : 0,
-        },
-      },
       coreConfig: {
-        // iOS 預設使用量測較穩定的 cached interpreter；benchmark 可明確切換 1/2 做 A/B。
-        // 會讓動態重新編譯停住的遊戲也改用它（見 n64/stable-mode.ts）。
+        // 2：常跑的程式另外編譯成 WebAssembly；在某台裝置上停住過的遊戲改用 1（見 n64/stable-mode.ts）。
         emuMode: stable && !benchmarkConfig.enabled ? 1 : benchmarkConfig.emuMode,
-        // 高更新率手機若綁定 requestAnimationFrame，可能每秒執行 90/120 次 VI。
-        // 1ms timer 讓模擬器依 N64 自身節流，不跟著螢幕更新率增加 CPU 負載。
         mainLoopTimingMode: n64PerformanceProfile.mainLoopTimingMode,
       },
       netplayConfig: { player: 0 },
@@ -503,15 +406,17 @@ export async function startN64Game(
       },
     });
 
+    await settleN64CanvasLayout(n64Canvas);
+    if (cancelled()) return;
+    n64Controls = controls;
     if (!benchmarkConfig.enabled) {
       stopWatchingForCrash = watchForCrash(romData, forceNpmRuntime, stable || benchmarkConfig.emuMode === 1);
     }
     configureN64AudioWorklet();
     console.log(`[N64] Mupen64Plus-web backend ready for ${runtime.currentRomFilename}`);
     resumeAudio();
-    await settleN64CanvasLayout(n64Canvas);
     lockN64RenderSize(n64Canvas, n64PerformanceProfile);
-    void n64Controls.start().catch((error) => {
+    void controls.start().catch((error) => {
       console.error('[N64] Mupen64Plus start failed:', error);
       if (benchmarkConfig.enabled) {
         postN64Diagnostic('mupen-start-failure', error, benchmarkConfig.label);
@@ -520,13 +425,15 @@ export async function startN64Game(
     });
     onGameStarted();
   } catch (error) {
+    if (cancelled()) return;
     console.error('[N64] Mupen64Plus backend failed:', error);
     if (startupDiagnosticLabel) {
       postN64Diagnostic('backend-startup-failure', error, startupDiagnosticLabel);
     }
-    await stopN64Backend();
+    await shutDown();
+    if (cancelled()) return;
     if (shouldRetryN64WithNpm(navigator.userAgent, forceNpmRuntime)) {
-      console.warn('[N64] rebuilt Android runtime failed; retrying npm 1.5.7 runtime');
+      console.warn('[N64] rebuilt runtime failed; retrying npm 1.5.7 runtime');
       showToast('N64 相容模式重試中');
       await startN64Game(romData, true);
       return;
@@ -537,62 +444,13 @@ export async function startN64Game(
 }
 
 
-async function ensureMupen64Config(
-  baseUrl: string,
-  profile: N64PerformanceProfile,
-): Promise<void> {
-  const response = await fetch(`${baseUrl}n64-mupen/mupen64plus.cfg`, { cache: 'no-store' });
-  if (!response.ok) {
-    throw new Error(`無法載入 N64 設定檔: ${response.status}`);
-  }
-
-  const configText = applyN64PerformanceProfile(await response.text(), profile);
-  if (!configText.includes('mupen64plus-video-rice-web-netplay-web.so')) {
-    throw new Error('N64 設定檔沒有指定 Rice video plugin');
-  }
-
-  await putMupenIdbFile('/mupen64plus/data/mupen64plus.cfg', new TextEncoder().encode(configText));
-}
-
-
-function putMupenIdbFile(fileKey: string, contents: Uint8Array): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('/mupen64plus');
-
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains('FILE_DATA')) {
-        const store = db.createObjectStore('FILE_DATA');
-        store.createIndex('timestamp', 'timestamp', { unique: false, multiEntry: false });
-        store.put({ timestamp: new Date(), mode: 16832 }, '/mupen64plus/saves');
-        store.put({ timestamp: new Date(), mode: 16832 }, '/mupen64plus/data');
-      }
-    };
-
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const transaction = db.transaction('FILE_DATA', 'readwrite');
-      const store = transaction.objectStore('FILE_DATA');
-
-      store.put({ timestamp: new Date(), mode: 16832 }, '/mupen64plus/saves');
-      store.put({ timestamp: new Date(), mode: 16832 }, '/mupen64plus/data');
-      store.put({ contents, timestamp: new Date(), mode: 33206 }, fileKey);
-
-      transaction.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      transaction.onerror = () => {
-        db.close();
-        reject(transaction.error);
-      };
-    };
-  });
-}
-
-
 export async function stopN64Backend(): Promise<void> {
+  latestStart++;
+  await shutDown();
+}
+
+
+async function shutDown(): Promise<void> {
   releaseAllN64Inputs();
   document.getElementById('n64-audio-diagnostics')?.remove();
   n64Telemetry.reset();

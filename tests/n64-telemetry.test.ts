@@ -1,115 +1,77 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createN64Telemetry, readN64RuntimeCounters, type N64RuntimeCounters } from '../src/n64/telemetry';
+import { createN64Telemetry, readN64RuntimeCounters, type N64LoopStats, type N64RuntimeCounters } from '../src/n64/telemetry';
+
+/** 核心交出來的一圈；沒寫的都是 0。 */
+function loop(stats: Partial<N64LoopStats>): number[] {
+  const order: (keyof N64LoopStats)[] = [
+    'recompiles', 'rspMs', 'dlistMs', 'rdpMs', 'presentMs', 'audioMs', 'pictures', 'glCommands',
+    'audioCallbacks', 'audioShortCallbacks', 'audioGaps', 'audioMaxCallbackGapMs', 'audioBufferedMs',
+  ];
+  return order.map((key) => stats[key] ?? 0);
+}
 
 describe('N64 runtime telemetry', () => {
-  it('reports VI throughput, stalls, and recompilation bursts', () => {
+  it('reports loop times, pictures and the audio counters since the last report', () => {
     let time = 0;
+    let leftOut = 7;
     const onReport = vi.fn();
-    const telemetry = createN64Telemetry({
-      now: () => time,
-      reportIntervalMs: 100,
-      onReport,
-    });
+    const telemetry = createN64Telemetry({ now: () => time, reportIntervalMs: 100, readLeftOut: () => leftOut, onReport });
+    telemetry.reset();
 
     for (let index = 0; index < 5; index++) {
       telemetry.beginStats();
       time += index === 4 ? 30 : 20;
-      telemetry.endStats(
-        index === 2 ? 3 : 0,
-        4, 2, 1, 3, 1, 6, 2,
-        1, 2, 1.5, 0.5,
-        10, 4, (index + 1) * 2,
-        (index + 1) * 10, (index + 1) * 2, index + 1, 10 + index * 5,
-      );
+      telemetry.endStats(...loop({
+        recompiles: index === 2 ? 3 : 0, rspMs: 4, dlistMs: 2, rdpMs: 1, presentMs: 3, audioMs: 1,
+        pictures: index % 2, glCommands: 100,
+        audioCallbacks: (index + 1) * 10, audioShortCallbacks: (index + 1) * 2, audioGaps: index, audioMaxCallbackGapMs: 10 + index * 5,
+        audioBufferedMs: 40 + index,
+      }));
     }
 
     expect(onReport).toHaveBeenCalledOnce();
     expect(onReport.mock.calls[0][0]).toMatchObject({
-      viPerSecond: 1000 / 22,
-      averageViMs: 22,
-      longestViMs: 30,
-      longVis: 1,
-      recompiles: 3,
-      rspMs: 20,
-      dlistMs: 10,
-      rdpMs: 5,
-      presentMs: 15,
-      audioMs: 5,
-      triangleDrawMs: 30,
-      rectDrawMs: 10,
-      trianglePrepareMs: 5,
-      triangleUploadMs: 10,
-      triangleSubmitMs: 7.5,
-      triangleRestoreMs: 2.5,
-      triangleOtherMs: 5,
-      triangleDrawCalls: 50,
-      rectDrawCalls: 20,
-      audioUnderruns: 10,
-      audioCallbackCount: 50,
-      audioPartialUnderruns: 10,
-      audioEmptyUnderruns: 5,
-      audioMaxCallbackGapMs: 30,
-      coreResidualMs: 70,
+      loops: 5, loopsPerSecond: 5000 / 110, averageLoopMs: 22, longestLoopMs: 30, longLoops: 1,
+      recompiles: 3, rspMs: 20, dlistMs: 10, rdpMs: 5, presentMs: 15, audioMs: 5, coreResidualMs: 70,
+      pictures: 2, glCommands: 500, leftOutPictures: 7,
+      audioCallbacks: 50, audioShortCallbacks: 10, audioGaps: 4, audioMaxCallbackGapMs: 30,
+      audioBufferedMs: 44,
     });
+
+    leftOut = 9;
+    telemetry.beginStats();
+    time += 100;
+    telemetry.endStats(...loop({ audioCallbacks: 60, audioShortCallbacks: 11, audioGaps: 4 }));
+    expect(onReport.mock.calls[1][0]).toMatchObject({ leftOutPictures: 2, pictures: 0, audioCallbacks: 10, audioShortCallbacks: 1, audioGaps: 0 });
   });
 
-  it('handles an audio device reset without losing subsequent underruns', () => {
+  it('keeps counting when the audio device was reset and starts from zero', () => {
     let time = 0;
     const onReport = vi.fn();
-    const telemetry = createN64Telemetry({
-      now: () => time,
-      reportIntervalMs: 60,
-      onReport,
-    });
+    const telemetry = createN64Telemetry({ now: () => time, reportIntervalMs: 60, onReport });
 
-    for (const cumulativeUnderruns of [3, 5, 1]) {
+    for (const [audioGaps, audioCallbacks] of [[3, 8], [5, 16], [1, 2]]) {
       telemetry.beginStats();
       time += 20;
-      telemetry.endStats(
-        0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, cumulativeUnderruns,
-      );
+      telemetry.endStats(...loop({ audioGaps, audioCallbacks }));
     }
 
-    expect(onReport.mock.calls[0][0].audioUnderruns).toBe(6);
+    expect(onReport.mock.calls[0][0]).toMatchObject({ audioGaps: 6, audioCallbacks: 18 });
   });
 
-  it('tracks callback and partial-underrun deltas across audio device resets', () => {
+  it('accepts the old core, which only reports the first numbers', () => {
     let time = 0;
     const onReport = vi.fn();
-    const telemetry = createN64Telemetry({
-      now: () => time,
-      reportIntervalMs: 60,
-      onReport,
-    });
-
-    for (const stats of [
-      [8, 3, 1, 14],
-      [16, 5, 2, 22],
-      [2, 1, 0, 31],
-    ]) {
-      telemetry.beginStats();
-      time += 20;
-      telemetry.endStats(
-        0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0,
-        stats[0], stats[1], stats[2], stats[3],
-      );
-    }
-
-    expect(onReport.mock.calls[0][0]).toMatchObject({
-      audioCallbackCount: 18,
-      audioPartialUnderruns: 6,
-      audioEmptyUnderruns: 2,
-      audioMaxCallbackGapMs: 31,
-    });
+    const telemetry = createN64Telemetry({ now: () => time, reportIntervalMs: 20, onReport });
+    telemetry.beginStats();
+    time += 20;
+    telemetry.endStats(2);
+    expect(onReport.mock.calls[0][0]).toMatchObject({ recompiles: 2, pictures: 0, audioGaps: 0, leftOutPictures: 0 });
   });
 
-  it('measures real VI interrupts and SDL sync pauses separately from main-loop iterations', () => {
+  it('measures the VIs the console really ran, not the main-loop iterations', () => {
     let time = 0;
-    let counters: N64RuntimeCounters | null = {
-      viInterrupts: 100, viRefreshRate: 60, audioSyncPauses: 2, audioSyncPausedMs: 40,
-    };
+    let counters: N64RuntimeCounters | null = { viInterrupts: 100, viRefreshRate: 60 };
     const onReport = vi.fn();
     const telemetry = createN64Telemetry({
       now: () => time,
@@ -118,22 +80,20 @@ describe('N64 runtime telemetry', () => {
       onReport,
     });
 
-    // 25 swaps in one second while the core emulated 45 VIs (75% speed).
+    // 25 loops in one second while the core emulated 45 VIs (75% speed).
     for (let index = 0; index < 25; index++) {
       telemetry.beginStats();
       time += 40;
-      if (index === 24) counters = { viInterrupts: 145, viRefreshRate: 60, audioSyncPauses: 5, audioSyncPausedMs: 190 };
+      if (index === 24) counters = { viInterrupts: 145, viRefreshRate: 60 };
       telemetry.endStats(0);
     }
 
     expect(onReport.mock.calls[0][0]).toMatchObject({
-      viPerSecond: 25,
+      loopsPerSecond: 25,
       emulatedViCount: 45,
       emulatedViPerSecond: 45,
       viRefreshRate: 60,
       emulationSpeed: 0.75,
-      audioSyncPauses: 3,
-      audioSyncPausedMs: 150,
     });
   });
 
@@ -147,31 +107,31 @@ describe('N64 runtime telemetry', () => {
       readCounters: () => counters,
       onReport,
     });
-    const loop = () => {
+    const runLoop = () => {
       telemetry.beginStats();
       time += 20;
       telemetry.endStats(0);
     };
 
-    loop();
-    expect(onReport.mock.calls[0][0]).toMatchObject({ emulatedViPerSecond: null, emulationSpeed: null, audioSyncPauses: null });
+    runLoop();
+    expect(onReport.mock.calls[0][0]).toMatchObject({ emulatedViPerSecond: null, emulationSpeed: null });
 
-    counters = { viInterrupts: 500, viRefreshRate: 60, audioSyncPauses: 9, audioSyncPausedMs: 900 };
-    loop();
+    counters = { viInterrupts: 500, viRefreshRate: 60 };
+    runLoop();
     expect(onReport.mock.calls[1][0].emulatedViCount).toBeNull();
 
-    counters = { viInterrupts: 3, viRefreshRate: 60, audioSyncPauses: 0, audioSyncPausedMs: 0 };
-    loop();
+    counters = { viInterrupts: 3, viRefreshRate: 60 };
+    runLoop();
     expect(onReport.mock.calls[2][0].emulatedViCount).toBeNull();
 
-    counters = { viInterrupts: 4, viRefreshRate: 60, audioSyncPauses: 0, audioSyncPausedMs: 0 };
-    loop();
+    counters = { viInterrupts: 4, viRefreshRate: 60 };
+    runLoop();
     expect(onReport.mock.calls[3][0].emulatedViCount).toBe(1);
   });
 
   it('re-samples the counter baseline after reset', () => {
     let time = 0;
-    let counters: N64RuntimeCounters = { viInterrupts: 1000, viRefreshRate: 60, audioSyncPauses: 0, audioSyncPausedMs: 0 };
+    let counters: N64RuntimeCounters = { viInterrupts: 1000, viRefreshRate: 60 };
     const onReport = vi.fn();
     const telemetry = createN64Telemetry({
       now: () => time,
@@ -193,15 +153,10 @@ describe('N64 runtime telemetry', () => {
 });
 
 describe('N64 runtime counter parsing', () => {
-  it('validates the published object and includes the pause still in progress', () => {
-    expect(readN64RuntimeCounters(undefined, 0)).toBeNull();
-    expect(readN64RuntimeCounters({ version: 2, viInterrupts: 1, viRefreshRate: 60, audioSyncPauses: 0, audioSyncPausedMs: 0 }, 0)).toBeNull();
-    expect(readN64RuntimeCounters({ version: 1, viInterrupts: '1', viRefreshRate: 60, audioSyncPauses: 0, audioSyncPausedMs: 0 }, 0)).toBeNull();
-    expect(readN64RuntimeCounters({
-      version: 1, viInterrupts: 7, viRefreshRate: 50, audioSyncPauses: 2, audioSyncPausedMs: 30, audioSyncPausedSince: 100,
-    }, 125)).toEqual({ viInterrupts: 7, viRefreshRate: 50, audioSyncPauses: 2, audioSyncPausedMs: 55 });
-    expect(readN64RuntimeCounters({
-      version: 1, viInterrupts: 7, viRefreshRate: 50, audioSyncPauses: 2, audioSyncPausedMs: 30, audioSyncPausedSince: null,
-    }, 125)?.audioSyncPausedMs).toBe(30);
+  it('accepts only complete counters of this core version', () => {
+    expect(readN64RuntimeCounters(undefined)).toBeNull();
+    expect(readN64RuntimeCounters({ version: 1, viInterrupts: 1, viRefreshRate: 60 })).toBeNull();
+    expect(readN64RuntimeCounters({ version: 2, viInterrupts: '1', viRefreshRate: 60 })).toBeNull();
+    expect(readN64RuntimeCounters({ version: 2, viInterrupts: 7, viRefreshRate: 50 })).toEqual({ viInterrupts: 7, viRefreshRate: 50 });
   });
 });
