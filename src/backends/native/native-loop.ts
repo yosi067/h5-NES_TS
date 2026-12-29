@@ -3,7 +3,7 @@
  */
 import { online } from '../../app/online';
 import { runtime } from '../../app/runtime';
-import { drainWasmAudioToWorklet, syncAudioWorkletState } from '../../audio/audio-output';
+import { audioContext, drainWasmAudioToWorklet, syncAudioWorkletState } from '../../audio/audio-output';
 import { perfNow, recordEmulation, recordRender } from '../../features/perf-monitor';
 import { captureNativeRewind, rewindHeld, runFastForwardNativeFrames, stepNativeRewind } from '../../features/speed';
 import { applyNativePads, heldNativePads } from '../../input/native-input';
@@ -14,6 +14,15 @@ import { createSnesFrameDiagnostics } from './snes-diagnostics';
 /** 各主機的實機幀率：FC NTSC 60.0988、GB 59.7275、GG 59.92 (3579545 / 228 / 262)。 */
 function targetFpsFor(coreType: string): number {
   return coreType === 'gb' ? 59.7275 : coreType === 'gg' ? 59.92 : 60.0988;
+}
+
+
+/**
+ * GB 的這一格實際過了幾毫秒。遊戲換場景時會把螢幕關掉再打開，那一格比較短；
+ * 照樣當成完整的一格來等，聲音就會少一小段而斷掉。聲音是照時間做的，看做出多少就知道過了多久。
+ */
+function gbFrameTime(samples: number): number {
+  return Math.max(1, samples / (audioContext?.sampleRate ?? 44100) * 1000);
 }
 
 
@@ -67,11 +76,12 @@ export function startNativeLoop(): void {
       if (coreType === 'nes' && runtime.activeGamePresentation) runtime.activeGamePresentationFrame++;
       diagnostics?.afterFrame();
 
+      const frameTime = coreType === 'gb' ? gbFrameTime(runtime.nes.getAudioBufferLen()) : TARGET_FRAME_TIME;
       drainWasmAudioToWorklet();
       captureNativeRewind();
       emulatedFrames += runFastForwardNativeFrames(coreType);
 
-      accumulator -= TARGET_FRAME_TIME * (gate?.pace ?? 1);
+      accumulator -= frameTime * (gate?.pace ?? 1);
     }
 
     recordEmulation(emulationStart, emulatedFrames);

@@ -1,96 +1,197 @@
 // ============================================================
-// Game Boy Timer - DIV / TIMA / TMA / TAC
+// DIV、TIMA、序列埠
 // ============================================================
-// DIV ($FF04): 16384 Hz 遞增（每 256 T-cycles）
-// TIMA ($FF05): 依 TAC 頻率遞增，溢出時觸發 Timer 中斷
-// TMA ($FF06): TIMA 溢出重載值
-// TAC ($FF07): 計時器控制（啟用 + 頻率選擇）
+// 硬體只有一個一直往上數的 16 位元計數器，TIMA、序列埠、聲音的節拍都是看它某一位元從 1 變 0。
+// 這裡只記「計數器是 0 的時間」，其他都用減法算，沒人看就不用動。
+// 時間單位是 T-cycle；CPU 每次存取相隔 4 T。
 // ============================================================
 
+/// 不會發生
+pub(super) const NEVER: u64 = u64::MAX;
+pub(super) const IRQ_TIMER: u8 = 4;
+pub(super) const IRQ_SERIAL: u8 = 8;
+
+#[derive(Clone)]
 pub struct Timer {
-    /// 內部 16-bit 分頻計數器（DIV 是高 8 位元）
-    pub div_counter: u16,
-    /// TIMA 計數器 ($FF05)
-    pub tima: u8,
-    /// TMA 重載值 ($FF06)
-    pub tma: u8,
-    /// TAC 控制暫存器 ($FF07)
-    pub tac: u8,
-    /// TIMA 溢出延遲（溢出後下一個 M-cycle 才載入 TMA 並觸發 IRQ）
-    pub overflow_pending: bool,
-    pub overflow_countdown: u8,
-    /// Timer 中斷請求
-    pub irq: bool,
+    /// 計數器是 0 的時間
+    pub(super) base: u64,
+    pub(super) tima: u8,
+    pub(super) tma: u8,
+    pub(super) tac: u8,
+    /// 算到哪個時間（含）
+    pub(super) synced: u64,
+    /// TIMA 溢位的時間：那 4 T 讀到 0，之後才載入 TMA 並發中斷
+    pub(super) overflow: u64,
+    /// 載入 TMA 的時間：同一刻寫 TIMA 沒有用，寫 TMA 會一起進去
+    pub(super) reload: u64,
+    pub(super) sb: u8,
+    pub(super) sc: u8,
+    /// 序列時脈：計數器第 7 位每次變 0 就翻面，翻成低的那次才移一位
+    pub(super) serial_high: bool,
+    pub(super) serial_bits: u8,
 }
 
 impl Timer {
-    pub fn new() -> Self {
+    pub fn new(base: u64, now: u64) -> Self {
         Timer {
-            div_counter: 0xABCC, // 跳過 Boot ROM 後的初始值
+            base,
             tima: 0,
             tma: 0,
             tac: 0,
-            overflow_pending: false,
-            overflow_countdown: 0,
-            irq: false,
+            synced: now,
+            overflow: NEVER,
+            reload: NEVER,
+            sb: 0,
+            sc: 0x7E,
+            serial_high: false,
+            serial_bits: 0,
         }
     }
 
-    /// 推進 T-cycles 個時鐘（通常每 M-cycle 呼叫一次，t_cycles=4）
-    pub fn tick(&mut self, t_cycles: u32) {
-        for _ in 0..t_cycles {
-            let old_div = self.div_counter;
-            self.div_counter = self.div_counter.wrapping_add(1);
+    pub fn counter(&self, t: u64) -> u16 {
+        (t - self.base) as u16
+    }
 
-            // 處理 TIMA 溢出延遲
-            if self.overflow_pending {
-                self.overflow_countdown -= 1;
-                if self.overflow_countdown == 0 {
-                    self.overflow_pending = false;
-                    self.tima = self.tma;
-                    self.irq = true;
+    /// TIMA 每 2 的幾次方個 T 數一次
+    fn shift(&self) -> u32 {
+        [10, 4, 6, 8][(self.tac & 3) as usize]
+    }
+
+    fn enabled(&self) -> bool {
+        self.tac & 4 != 0
+    }
+
+    /// 算到 t，回傳這段時間發出的中斷
+    pub fn run(&mut self, t: u64) -> u8 {
+        let mut irq = 0;
+        if t <= self.synced {
+            return irq;
+        }
+        let edges = ((t - self.base) >> 8) - ((self.synced - self.base) >> 8);
+        irq |= self.serial_edges(edges);
+        let mut from = self.synced;
+        self.synced = t;
+        loop {
+            if self.overflow != NEVER {
+                if self.overflow + 4 > t {
+                    break;
+                }
+                self.reload = self.overflow + 4;
+                self.overflow = NEVER;
+                self.tima = self.tma;
+                irq |= IRQ_TIMER;
+            }
+            if !self.enabled() {
+                break;
+            }
+            let s = self.shift();
+            let done = (from - self.base) >> s;
+            let ticks = ((t - self.base) >> s) - done;
+            let room = 256 - self.tima as u64;
+            if ticks < room {
+                self.tima += ticks as u8;
+                break;
+            }
+            self.tima = 0;
+            from = self.base + ((done + room) << s);
+            self.overflow = from;
+        }
+        irq
+    }
+
+    fn tick(&mut self, t: u64) {
+        self.tima = self.tima.wrapping_add(1);
+        if self.tima == 0 {
+            self.overflow = t;
+        }
+    }
+
+    fn serial_edges(&mut self, mut edges: u64) -> u8 {
+        let mut irq = 0;
+        while edges > 0 {
+            if self.sc & 0x81 != 0x81 {
+                self.serial_high ^= edges & 1 != 0;
+                break;
+            }
+            edges -= 1;
+            self.serial_high = !self.serial_high;
+            if !self.serial_high {
+                // 沒有接對方，移進來的都是 1
+                self.sb = self.sb << 1 | 1;
+                self.serial_bits += 1;
+                if self.serial_bits >= 8 {
+                    self.serial_bits = 0;
+                    self.sc &= 0x7F;
+                    irq |= IRQ_SERIAL;
                 }
             }
+        }
+        irq
+    }
 
-            // TAC bit 2: Timer 啟用
-            if self.tac & 0x04 != 0 {
-                // 偵測 falling edge（舊值為 1，新值為 0）
-                let bit = self.tac_bit();
-                let old_bit = (old_div >> bit) & 1;
-                let new_bit = (self.div_counter >> bit) & 1;
-
-                if old_bit == 1 && new_bit == 0 {
-                    let (new_tima, overflow) = self.tima.overflowing_add(1);
-                    if overflow {
-                        self.tima = 0; // 暫時設為 0，下 4 T-cycle 載入 TMA
-                        self.overflow_pending = true;
-                        self.overflow_countdown = 4;
-                    } else {
-                        self.tima = new_tima;
-                    }
-                }
+    /// 下一次發中斷的時間（只看 wanted 要的），存取時間比它大才看得到
+    pub fn next_irq(&self, wanted: u8) -> u64 {
+        let mut next = NEVER;
+        if wanted & IRQ_TIMER != 0 {
+            if self.overflow != NEVER {
+                next = self.overflow + 3;
+            } else if self.enabled() {
+                let s = self.shift();
+                let done = (self.synced - self.base) >> s;
+                next = self.base + ((done + 256 - self.tima as u64) << s) + 3;
             }
         }
+        if wanted & IRQ_SERIAL != 0 && self.sc & 0x81 == 0x81 {
+            let left = 2 * (8 - self.serial_bits as u64) - self.serial_high as u64;
+            next = next.min(self.base + ((((self.synced - self.base) >> 8) + left) << 8) - 1);
+        }
+        next
     }
 
-    /// 根據 TAC 取得 DIV 要檢測的 bit 位置
-    fn tac_bit(&self) -> u8 {
-        match self.tac & 0x03 {
-            0 => 9,  // 4096 Hz    (每 1024 T-cycles)
-            1 => 3,  // 262144 Hz  (每 16 T-cycles)
-            2 => 5,  // 65536 Hz   (每 64 T-cycles)
-            3 => 7,  // 16384 Hz   (每 256 T-cycles)
-            _ => unreachable!(),
+    // 以下都要先 run(t)
+
+    /// 寫 DIV：計數器歸零。原本是 1 的位元等於「變成 0」，會多推一下 TIMA 和序列埠。
+    /// 回傳 (中斷, 聲音節拍那一位原本是不是 1)。
+    pub fn write_div(&mut self, t: u64) -> (u8, bool) {
+        let old = self.counter(t);
+        if self.enabled() && old >> (self.shift() - 1) & 1 != 0 {
+            self.tick(t);
+        }
+        let irq = if old & 0x80 != 0 { self.serial_edges(1) } else { 0 };
+        self.base = t;
+        (irq, old & 0x1000 != 0)
+    }
+
+    pub fn write_tima(&mut self, t: u64, v: u8) {
+        if t == self.reload {
+            return;
+        }
+        // 溢位後的那 4 T 內寫入，就不載入 TMA，也不發中斷
+        self.overflow = NEVER;
+        self.tima = v;
+    }
+
+    pub fn write_tma(&mut self, t: u64, v: u8) {
+        self.tma = v;
+        if t == self.reload {
+            self.tima = v;
         }
     }
 
-    /// 讀取 DIV ($FF04) - 回傳高 8 位元
-    pub fn read_div(&self) -> u8 {
-        (self.div_counter >> 8) as u8
+    pub fn write_tac(&mut self, t: u64, v: u8) {
+        let counter = self.counter(t);
+        let high = |tac: u8, shift: u32| tac & 4 != 0 && counter >> (shift - 1) & 1 != 0;
+        let before = high(self.tac, self.shift());
+        self.tac = v & 7;
+        if before && !high(self.tac, self.shift()) {
+            self.tick(t);
+        }
     }
 
-    /// 寫入 DIV ($FF04) - 任何寫入都將 DIV 重置為 0
-    pub fn write_div(&mut self) {
-        self.div_counter = 0;
+    pub fn write_sc(&mut self, v: u8) -> u8 {
+        self.serial_bits = 0;
+        let irq = if self.serial_high { self.serial_edges(1) } else { 0 };
+        self.sc = v | 0x7E;
+        irq
     }
 }

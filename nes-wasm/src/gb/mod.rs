@@ -2,10 +2,16 @@
 // Game Boy (DMG) 模擬器核心
 // ============================================================
 
-pub mod cpu;
-pub mod ppu;
 pub mod apu;
-pub mod timer;
-pub mod joypad;
+mod bus;
 pub mod cartridge;
+pub mod cpu;
 pub mod emulator;
+pub mod joypad;
+mod mixer;
+mod pixels;
+pub mod ppu;
+mod state;
+#[cfg(test)]
+mod tests;
+pub mod timer;
