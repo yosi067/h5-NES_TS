@@ -193,11 +193,16 @@ export async function initAudio(): Promise<void> {
 
 
 /**
- * 恢復音頻
+ * 恢復音頻。N64 用核心自己的音效輸出，這時網站的這一個先停著，不必讓它一直播無聲。
  */
 export function resumeAudio(): void {
-  if (audioContext && audioContext.state !== 'running' && audioContext.state !== 'closed') {
-    void audioContext.resume().catch(error => console.warn('[Audio] 恢復 AudioContext 失敗:', error));
+  if (audioContext && audioContext.state !== 'closed') {
+    const needed = runtime.activeBackend !== 'mupen64';
+    if (needed && audioContext.state !== 'running') {
+      void audioContext.resume().catch(error => console.warn('[Audio] 恢復 AudioContext 失敗:', error));
+    } else if (!needed && audioContext.state === 'running') {
+      void audioContext.suspend().catch(error => console.warn('[Audio] 暫停 AudioContext 失敗:', error));
+    }
   }
   configureN64AudioWorklet();
   void n64Controls?.resumeAudio?.().catch(error => console.warn('[N64] 恢復 SDL 音訊失敗:', error));

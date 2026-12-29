@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createN64Telemetry, readN64RuntimeCounters, type N64LoopStats, type N64RuntimeCounters } from '../src/n64/telemetry';
+import { createN64Telemetry, readN64RuntimeCounters, type N64AudioPlayback, type N64LoopStats, type N64RuntimeCounters } from '../src/n64/telemetry';
 
 /** 核心交出來的一圈；沒寫的都是 0。 */
 function loop(stats: Partial<N64LoopStats>): number[] {
@@ -57,6 +57,26 @@ describe('N64 runtime telemetry', () => {
     }
 
     expect(onReport.mock.calls[0][0]).toMatchObject({ audioGaps: 6, audioCallbacks: 18 });
+  });
+
+  it('takes what was really heard from the player when there is one', () => {
+    let time = 0;
+    let playback: N64AudioPlayback | null = { breaks: 2, silentMs: 50, stretches: 5, skips: 1, leastMs: 20 };
+    const onReport = vi.fn();
+    const telemetry = createN64Telemetry({ now: () => time, reportIntervalMs: 20, readPlayback: () => playback, onReport });
+    const report = () => {
+      telemetry.beginStats();
+      time += 20;
+      telemetry.endStats(...loop({ audioGaps: 9 }));
+      return onReport.mock.lastCall![0];
+    };
+    expect(report()).toMatchObject({ audioGaps: 2, playback: { breaks: 2, stretches: 5 } });
+    playback = { breaks: 3, silentMs: 80, stretches: 9, skips: 1, leastMs: 11 };
+    expect(report()).toMatchObject({ audioGaps: 1, playback: { breaks: 1, silentMs: 30, stretches: 4, skips: 0, leastMs: 11 } });
+    playback = { breaks: 1, silentMs: 5, stretches: 0, skips: 0, leastMs: 30 }; // 換了一個播放端
+    expect(report()).toMatchObject({ audioGaps: 1, playback: { breaks: 1, silentMs: 5 } });
+    playback = null;
+    expect(report()).toMatchObject({ audioGaps: 0, playback: null });
   });
 
   it('accepts the old core, which only reports the first numbers', () => {

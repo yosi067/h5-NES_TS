@@ -81,7 +81,7 @@ index 74108c338dd58401990531fba29722210386a1e9..e7cde9d7d55e2f88ae9fbaa2116cbea5
  }
  
 diff --git a/src/device/r4300/cached_interp.c b/src/device/r4300/cached_interp.c
-index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..04e67d3519b0725f1349a903c022bdb652e7f567 100644
+index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..e195eff96f80d39577a4223dc61f90c7ccb12e56 100644
 --- a/src/device/r4300/cached_interp.c
 +++ b/src/device/r4300/cached_interp.c
 @@ -38,6 +38,15 @@
@@ -166,12 +166,100 @@ index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..04e67d3519b0725f1349a903c022bdb6
              r4300->cached_interp.actual = blk;
              (*r4300_pc_struct(r4300)) = inst+1;
          } else {
-@@ -814,14 +821,29 @@ void cached_interp_init_block(struct r4300_core* r4300, uint32_t address)
+@@ -280,6 +287,59 @@ called before NOTCOMPILED would have been executed
+ 
+ }
+ 
++#if EMSCRIPTEN
++/* ------------------------------------------------------------------------
++ * Games load the same code to the same place again and again. When a page is
++ * reset, what was decoded and compiled is kept, but marked: whoever comes to
++ * use it first compares it with what is in memory by then.
++ * ------------------------------------------------------------------------ */
++
++static int words_count(const struct precomp_block* block)
++{
++    const int length = get_block_length(block);
++    return length + 1 + (length >> 2) + 1;
++}
++
++static void forget_instr(struct precomp_block* block, int i)
++{
++    struct precomp_instr* inst = block->block + i;
++    /* Behind the page the next page's own instructions take over. */
++    inst->ops = i < get_block_length(block) ? cached_interp_NOTCOMPILED : cached_interp_FIN_BLOCK;
++    inst->heat = 0;
++}
++
++void cached_interp_note_word(struct precomp_block* block, int i, uint32_t word)
++{
++    if (block->words[i] == word) { return; }
++    wasm_jit_word_changed(block, i);
++    block->words[i] = word;
++    if (block->block[i].ops == cached_interp_UNCHECKED) { forget_instr(block, i); }
++    /* How a branch is decoded depends on what comes after it. */
++    if (i > 0 && block->block[i - 1].ops == cached_interp_UNCHECKED) { forget_instr(block, i - 1); }
++}
++
++void cached_interp_settle(struct precomp_block* block, const uint32_t* iw, int i)
++{
++    struct precomp_instr* inst = block->block + i;
++    const int same = block->words && block->words[i] == iw[i] && block->words[i + 1] == iw[i + 1];
++
++    if (inst->heat == WASM_JIT_STALE && !same) { wasm_jit_word_changed(block, i); }
++    if (inst->ops == cached_interp_UNCHECKED) {
++        if (same) { inst->ops = inst->orig; } else { forget_instr(block, i); }
++    }
++}
++
++void cached_interp_UNCHECKED(void)
++{
++    DECLARE_R4300
++    struct precomp_instr* inst = *r4300_pc_struct(r4300);
++    struct precomp_block* block = r4300->cached_interp.actual;
++
++    cached_interp_settle(block, fast_mem_access(r4300, block->start), inst - block->block);
++    inst->ops();
++}
++#endif
++
+ void cached_interp_NOTCOMPILED2(void)
+ {
+     cached_interp_NOTCOMPILED();
+@@ -789,6 +849,9 @@ void cached_interp_init_block(struct r4300_core* r4300, uint32_t address)
+     if (*block == NULL) {
+         *block = malloc(sizeof(struct precomp_block));
+         (*block)->block = NULL;
++#if EMSCRIPTEN
++        (*block)->words = NULL;
++#endif
+         (*block)->start = address & ~UINT32_C(0xfff);
+         (*block)->end = (address & ~UINT32_C(0xfff)) + 0x1000;
+     }
+@@ -814,13 +877,47 @@ void cached_interp_init_block(struct r4300_core* r4300, uint32_t address)
          memset(b->block, 0, memsize);
      }
  
 +#if EMSCRIPTEN
-+    wasm_jit_drop_page(b->start >> 12);
++    if (b->words)
++    {
++        const int count = words_count(b) - 1;
++        wasm_jit_page_reset(b);
++        for (i = 0; i < count; ++i)
++        {
++            struct precomp_instr* inst = b->block + i;
++            if (inst->heat == WASM_JIT_STALE) { continue; }
++            if (inst->heat >= WASM_JIT_HOT) { inst->heat = 0; }
++            if (inst->ops == cached_interp_NOTCOMPILED2) { inst->ops = cached_interp_NOTCOMPILED; }
++            if (inst->ops == cached_interp_NOTCOMPILED || inst->ops == cached_interp_UNCHECKED
++             || inst->ops == cached_interp_FIN_BLOCK || inst->ops == NULL) { continue; }
++            inst->orig = inst->ops;
++            inst->ops = cached_interp_UNCHECKED;
++        }
++    }
++    else
++    {
++        wasm_jit_drop_page(b->start >> 12);
 +#endif
 +
      /* reset block instructions (addr + ops) */
@@ -183,31 +271,56 @@ index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..04e67d3519b0725f1349a903c022bdb6
 +#if EMSCRIPTEN
 +        b->block[i].heat = 0;
 +#endif
-     }
- 
-+#if EMSCRIPTEN
-+    /* No compiled code may stay behind the page either. */
-+    for (; i < length + (length >> 2) + 1; ++i)
-+    {
-+        if (b->block[i].heat == WASM_JIT_ENTRY) { b->block[i].ops = b->block[i].orig; }
-+        b->block[i].heat = 0;
 +    }
-+#endif
 +
++#if EMSCRIPTEN
++        /* No compiled code may stay behind the page either. */
++        for (; i < length + (length >> 2) + 1; ++i)
++        {
++            if (b->block[i].heat >= WASM_JIT_STALE) { b->block[i].ops = b->block[i].orig; }
++            b->block[i].heat = 0;
++        }
+     }
++#endif
+ 
      /* here we're marking the block as a valid code even if it's not compiled
       * yet as the game should have already set up the code correctly.
-      */
-@@ -892,7 +914,17 @@ void cached_interp_recompile_block(struct r4300_core* r4300, const uint32_t* iw,
+@@ -857,6 +954,10 @@ void cached_interp_free_block(struct precomp_block* block)
+         free(block->block);
+         block->block = NULL;
+     }
++#if EMSCRIPTEN
++    free(block->words);
++    block->words = NULL;
++#endif
+ }
+ 
+ void cached_interp_recompile_block(struct r4300_core* r4300, const uint32_t* iw, struct precomp_block* block, uint32_t func)
+@@ -875,6 +976,12 @@ void cached_interp_recompile_block(struct r4300_core* r4300, const uint32_t* iw,
+     /* reset xxhash */
+     block->xxhash = 0;
+ 
++#if EMSCRIPTEN
++    /* Mapped pages are not kept: the same address can become other memory. */
++    if (!block->words && !block_start_in_tlb) {
++        block->words = calloc(words_count(block), sizeof(*block->words));
++    }
++#endif
+ 
+     for (i = (func & 0xFFF) / 4, finished = 0; finished != 2; ++i)
+     {
+@@ -892,7 +999,18 @@ void cached_interp_recompile_block(struct r4300_core* r4300, const uint32_t* iw,
          }
  
          /* decode instruction */
 +#if EMSCRIPTEN
++        if (block->words) { cached_interp_note_word(block, i, iw[i]); }
 +        void (*const compiled)(void) = inst->ops;
 +#endif
          opcode = r4300_decode(inst, r4300, r4300_get_idec(iw[i]), iw[i], iw[i+1], block);
 +#if EMSCRIPTEN
 +        /* compiled code that starts here stays in place */
-+        if (inst->heat == WASM_JIT_ENTRY) {
++        if (inst->heat >= WASM_JIT_STALE) {
 +            inst->orig = inst->ops;
 +            inst->ops = compiled;
 +        }
@@ -215,7 +328,18 @@ index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..04e67d3519b0725f1349a903c022bdb6
  
          /* decode ending conditions */
          if (i >= length2) { finished = 2; }
-@@ -951,6 +983,7 @@ void cached_interpreter_jump_to(struct r4300_core* r4300, uint32_t address)
+@@ -909,6 +1027,10 @@ void cached_interp_recompile_block(struct r4300_core* r4300, const uint32_t* iw,
+         }
+     }
+ 
++#if EMSCRIPTEN
++    if (block->words) { cached_interp_note_word(block, i, iw[i]); }
++#endif
++
+     if (i >= length)
+     {
+         inst = block->block + i;
+@@ -951,6 +1073,7 @@ void cached_interpreter_jump_to(struct r4300_core* r4300, uint32_t address)
      /* set new PC */
      cinterp->actual = cinterp->blocks[address >> 12];
      (*r4300_pc_struct(r4300)) = cinterp->actual->block + ((address - cinterp->actual->start) >> 2);
@@ -223,7 +347,15 @@ index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..04e67d3519b0725f1349a903c022bdb6
  }
  
  
-@@ -992,6 +1025,9 @@ void invalidate_cached_code_hacktarux(struct r4300_core* r4300, uint32_t address
+@@ -982,7 +1105,6 @@ void invalidate_cached_code_hacktarux(struct r4300_core* r4300, uint32_t address
+ {
+     size_t i;
+     uint32_t addr;
+-    uint32_t addr_max;
+ 
+     if (size == 0)
+     {
+@@ -992,13 +1114,15 @@ void invalidate_cached_code_hacktarux(struct r4300_core* r4300, uint32_t address
        viArrived = 1;
          /* invalidate everything */
          memset(r4300->cached_interp.invalid_code, 1, 0x100000);
@@ -233,7 +365,16 @@ index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..04e67d3519b0725f1349a903c022bdb6
      }
      else
      {
-@@ -1034,37 +1070,24 @@ void invalidate_cached_code_hacktarux(struct r4300_core* r4300, uint32_t address
+         /* invalidate blocks (if necessary) */
+-        addr_max = address+size;
+-
+-        for(addr = address; addr < addr_max; addr += 4)
++        /* (not compared with the last address, which can be past 0xffffffff) */
++        for(addr = address; addr - address < size; addr += 4)
+         {
+             i = (addr >> 12);
+             //printf("invalidate block: %u!\n", i);
+@@ -1034,37 +1158,24 @@ void invalidate_cached_code_hacktarux(struct r4300_core* r4300, uint32_t address
  #if EMSCRIPTEN
  static void cached_interpreter_loop(struct r4300_core* r4300)
  {
@@ -284,7 +425,7 @@ index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..04e67d3519b0725f1349a903c022bdb6
  }
  
  #endif // EMSCRIPTEN
-@@ -1092,8 +1115,6 @@ void run_cached_interpreter(struct r4300_core* r4300)
+@@ -1092,8 +1203,6 @@ void run_cached_interpreter(struct r4300_core* r4300)
      emscripten_cancel_main_loop();
      printf("Finished canceling existing main loop\n");
  
@@ -293,6 +434,27 @@ index 86a7d4bdc09efdefbeaec3faa85ba4361b0d2a5c..04e67d3519b0725f1349a903c022bdb6
      // simulate_infinite_loop=1 keeps the stack from unwinding, which would
      // result in stack variables from being cleaned up before the emulator
      // is fully started.
+diff --git a/src/device/r4300/cached_interp.h b/src/device/r4300/cached_interp.h
+index 21a55f1272fd400b6e0116a376d63389bb5ad6f5..b20027eb962eaceb8c66b00dbb1c7948120db090 100644
+--- a/src/device/r4300/cached_interp.h
++++ b/src/device/r4300/cached_interp.h
+@@ -56,6 +56,16 @@ void cached_interpreter_jump_to(struct r4300_core* r4300, uint32_t address);
+ void cached_interp_FIN_BLOCK(void);
+ void cached_interp_NOTCOMPILED(void);
+ void cached_interp_NOTCOMPILED2(void);
++#if EMSCRIPTEN
++void cached_interp_UNCHECKED(void);
++
++/* If instruction i is decoded, makes sure it is still what is in memory.
++ * `iw`: the words of the page. */
++void cached_interp_settle(struct precomp_block* block, const uint32_t* iw, int i);
++
++/* Instruction i is this word. Whatever was made from another one is dropped. */
++void cached_interp_note_word(struct precomp_block* block, int i, uint32_t word);
++#endif
+ void cached_interp_NI(void);
+ void cached_interp_RESERVED(void);
+ void cached_interp_LB(void);
 diff --git a/src/device/r4300/mips_instructions.def b/src/device/r4300/mips_instructions.def
 index fc8e56c52927be25137264d75a165d7c4f6e8985..f7c742f8c694362ae4f4176603ede3771c92128c 100644
 --- a/src/device/r4300/mips_instructions.def
@@ -481,7 +643,7 @@ index 335b10e1628ae0585ece43046e8a542443e20a7c..6b5af4e1921818710fd53ca26eac47ed
      struct cp0 cp0;
  
 diff --git a/src/device/r4300/recomp_types.h b/src/device/r4300/recomp_types.h
-index 7d90f45c1950ddf2970cff730ce5613a11232fff..7fd2666bd1eaa92b468ea90febf0d08def64b664 100644
+index 7d90f45c1950ddf2970cff730ce5613a11232fff..5f384174dde8f1fb483eeaffab8f48a9cfe0f87f 100644
 --- a/src/device/r4300/recomp_types.h
 +++ b/src/device/r4300/recomp_types.h
 @@ -34,7 +34,6 @@
@@ -492,15 +654,16 @@ index 7d90f45c1950ddf2970cff730ce5613a11232fff..7fd2666bd1eaa92b468ea90febf0d08d
      union
      {
          struct
-@@ -70,11 +69,16 @@ struct precomp_instr
+@@ -70,11 +69,17 @@ struct precomp_instr
      } f;
      uint32_t addr; /* word-aligned instruction address in r4300 address space */
  
 +#if EMSCRIPTEN
 +    /* these fields are wasm_jit specific */
-+    void (*orig)(void); /* the interpreter's function when `ops` is compiled code */
++    void (*orig)(void); /* the interpreter's function when `ops` is something else */
 +    uint16_t entry;     /* where in the compiled function to start */
 +    uint8_t heat;       /* see wasm_jit.h */
++    uint8_t inside;     /* 0: in no compiled function; otherwise one more than how often it got hot since */
 +#else
      /* these fields are recomp specific */
      unsigned int local_addr; /* byte offset to start of corresponding x86_64 instructions, from start of code block */
@@ -511,12 +674,23 @@ index 7d90f45c1950ddf2970cff730ce5613a11232fff..7fd2666bd1eaa92b468ea90febf0d08d
  };
  
  struct precomp_block
+@@ -92,6 +97,10 @@ struct precomp_block
+     void *riprel_table;
+     int riprel_number;
+     uint64_t xxhash;
++#if EMSCRIPTEN
++    /* What the instructions were decoded from, and one word more. NULL: not known. */
++    uint32_t* words;
++#endif
+ };
+ 
+ #endif /* M64P_DEVICE_R4300_RECOMP_TYPES_H */
 diff --git a/src/device/r4300/wasm_jit.c b/src/device/r4300/wasm_jit.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b69591018
+index 0000000000000000000000000000000000000000..97d6727b1846b6e3c84a2652e0a04856f31e0be3
 --- /dev/null
 +++ b/src/device/r4300/wasm_jit.c
-@@ -0,0 +1,2385 @@
+@@ -0,0 +1,2958 @@
 +/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
 + *   Mupen64plus - wasm_jit.c                                              *
 + *   Whole-function recompiler for the web build.                          *
@@ -538,9 +712,12 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 + *   part into the spare room behind the page's instructions. It becomes one
 + *   WebAssembly function. The instructions where it may be entered get that
 + *   function as their `ops`.
++ * - Everything in a function that is run often gets hot along with it. The
++ *   instructions inside a compiled function have to get hot several times more
++ *   before another function is made that starts there.
 + * - Regions found during one picture are put in one module. The browser
 + *   compiles it in the background while the interpreter keeps going; the
-+ *   result is installed between two pictures, unless the page changed.
++ *   result is installed between pictures, unless the page changed.
 + * - Compiled code only does what needs no help from the rest of the core:
 + *   arithmetic, branches, and memory accesses that hit RDRAM. For anything
 + *   else (device registers, TLB addresses, CP0 writes, exceptions) it leaves
@@ -574,6 +751,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    ROOM_INSTR = 1281,  /* what a precomp_block has room for */
 +    MAX_REGION_INSTR = 900,
 +    MAX_BATCH_INSTR = 4000,
++    INSTALL_INSTR = 600, /* put to use at a time; the browser takes a while over every new function */
 +    MAX_QUEUE = 512,
 +    MAX_BATCH = 256,
 +    SLOT_CHUNK = 2048,
@@ -581,6 +759,12 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    REG_LO = 33,
 +    GUEST_REGS = 34,
 +};
++
++#ifdef WASM_JIT_TEST
++#define INSIDE_ROUNDS (wasm_jit_mode == WASM_JIT_AT_ONCE ? 2 : 8)
++#else
++#define INSIDE_ROUNDS 8
++#endif
 +
 +#define ALL_REGS ((UINT64_C(1) << GUEST_REGS) - 1)
 +#define BIT(r) (UINT64_C(1) << (r))
@@ -594,8 +778,23 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +static struct precomp_instr g_run_original;
 +static struct precomp_instr g_take_interrupt;
 +
-+/* 1 when a write to this 4 KB page of RDRAM cannot touch decoded code. */
-+static uint8_t g_page_free[RDRAM_MAX_SIZE >> 12];
++/* Not 0 when a write to this 4 KB page of RDRAM can touch decoded code, and the
++ * same for this page or the one after it. */
++static uint8_t g_page_busy[(RDRAM_MAX_SIZE >> 12) + 1];
++static uint8_t g_pages_busy[RDRAM_MAX_SIZE >> 12];
++
++static void set_page_busy(uint32_t page, int busy)
++{
++    g_page_busy[page] = busy;
++    g_pages_busy[page] = g_page_busy[page] | g_page_busy[page + 1];
++    if (page > 0) { g_pages_busy[page - 1] = g_page_busy[page - 1] | g_page_busy[page]; }
++}
++
++static void set_all_pages_free(void)
++{
++    memset(g_page_busy, 0, sizeof(g_page_busy));
++    memset(g_pages_busy, 0, sizeof(g_pages_busy));
++}
 +
 +static void sync_count(struct r4300_core* r4300, int cycles)
 +{
@@ -666,11 +865,11 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +}
 +
 +/* Leave just before an instruction the interpreter has to run. */
-+static void jit_hand_over(struct precomp_instr* inst, uint32_t last_addr, int cycles)
++static void jit_hand_over(struct precomp_instr* inst, int cycles)
 +{
 +    struct r4300_core* r4300 = &g_dev.r4300;
 +    sync_count(r4300, cycles);
-+    r4300->cp0.last_addr = last_addr;
++    r4300->cp0.last_addr = inst->addr;
 +    if (inst->heat == WASM_JIT_ENTRY) {
 +        defer(r4300, &g_run_original, inst);
 +    } else {
@@ -701,29 +900,20 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +
 +    invalidate_cached_code_hacktarux(r4300, R4300_KSEG0 | phys, size);
 +    invalidate_cached_code_hacktarux(r4300, R4300_KSEG1 | phys, size);
-+    g_page_free[page] = invalid[(R4300_KSEG0 >> 12) + page] & invalid[(R4300_KSEG1 >> 12) + page];
++    set_page_busy(page, !(invalid[(R4300_KSEG0 >> 12) + page] & invalid[(R4300_KSEG1 >> 12) + page]));
 +}
 +
-+enum { STORE_WORD, STORE_HALF, STORE_BYTE };
-+
-+/* RDRAM writes to a page that also holds decoded code. */
-+static void jit_store(uint32_t phys, uint32_t value, uint32_t kind)
++/* These bytes of RDRAM are about to be written, and their pages hold decoded
++ * code, maybe right there. */
++static void jit_touch(uint32_t phys, uint32_t size)
 +{
-+    uint8_t* dram = (uint8_t*) g_dev.rdram.dram;
-+    touch_code(phys, 4);
-+    switch (kind) {
-+    case STORE_WORD: *(uint32_t*) (dram + phys) = value; break;
-+    case STORE_HALF: *(uint16_t*) (dram + (phys ^ 2)) = (uint16_t) value; break;
-+    case STORE_BYTE: dram[phys ^ 3] = (uint8_t) value; break;
++    const uint32_t end = phys + size;
++    for (phys &= ~UINT32_C(3); phys < end; phys = (phys | 0xfff) + 1) {
++        if (g_page_busy[phys >> 12]) {
++            const uint32_t page_end = (phys | 0xfff) + 1;
++            touch_code(phys, (end < page_end ? end : page_end) - phys);
++        }
 +    }
-+}
-+
-+static void jit_store64(uint32_t phys, uint64_t value)
-+{
-+    uint32_t* dram = g_dev.rdram.dram + (phys >> 2);
-+    touch_code(phys, 8);
-+    dram[0] = (uint32_t) (value >> 32);
-+    dram[1] = (uint32_t) value;
 +}
 +
 +/* LO in the low half, HI in the high half. */
@@ -751,20 +941,18 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +}
 +
 +/* Imported functions, in this order. */
-+enum { FN_JUMP, FN_LEAVE, FN_HAND_OVER, FN_REFUSE, FN_COUNT, FN_STORE, FN_STORE64, FN_DIV, FN_DIVU, FN_IMPORTS };
++enum { FN_JUMP, FN_LEAVE, FN_HAND_OVER, FN_REFUSE, FN_COUNT, FN_TOUCH, FN_DIV, FN_DIVU, FN_IMPORTS };
 +
 +/* Function types, in this order. */
-+enum { TY_V, TY_II, TY_III, TY_II_I, TY_IL, TY_II_L, TY_TYPES };
++enum { TY_V, TY_II, TY_II_I, TY_II_L, TY_TYPES };
 +static const uint8_t k_types[] = {
 +    0x60, 0, 0,
 +    0x60, 2, 0x7f, 0x7f, 0,
-+    0x60, 3, 0x7f, 0x7f, 0x7f, 0,
 +    0x60, 2, 0x7f, 0x7f, 1, 0x7f,
-+    0x60, 2, 0x7f, 0x7e, 0,
 +    0x60, 2, 0x7f, 0x7f, 1, 0x7e,
 +};
 +static const uint8_t k_import_type[FN_IMPORTS] = {
-+    TY_II, TY_II, TY_III, TY_V, TY_II_I, TY_III, TY_IL, TY_II_L, TY_II_L,
++    TY_II, TY_II, TY_II, TY_V, TY_II_I, TY_II, TY_II_L, TY_II_L,
 +};
 +
 +/* ------------------------------------------------------------------------
@@ -774,6 +962,8 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +struct bytes { uint8_t* data; uint32_t size, room; };
 +
 +static struct bytes g_body, g_code, g_module;
++static struct bytes g_rare, g_hints; /* where unlikely branches are: in this function, in all */
++static int g_rare_count;
 +static int g_dry; /* > 0: only find out what the code would need */
 +
 +static void need_room(struct bytes* b, uint32_t more)
@@ -839,7 +1029,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    W_F32_EQ = 0x5b, W_F32_NE, W_F32_LT, W_F32_GT, W_F32_LE, W_F32_GE,
 +    W_F64_EQ = 0x61, W_F64_NE, W_F64_LT, W_F64_GT, W_F64_LE, W_F64_GE,
 +    W_I32_ADD = 0x6a, W_I32_SUB, W_I32_MUL, W_I32_AND = 0x71, W_I32_OR, W_I32_XOR,
-+    W_I32_SHL, W_I32_SHR_S, W_I32_SHR_U,
++    W_I32_SHL, W_I32_SHR_S, W_I32_SHR_U, W_I32_ROTL,
 +    W_I64_ADD = 0x7c, W_I64_SUB, W_I64_MUL, W_I64_AND = 0x83, W_I64_OR, W_I64_XOR,
 +    W_I64_SHL, W_I64_SHR_S, W_I64_SHR_U, W_I64_ROTL,
 +    W_F32_ABS = 0x8b, W_F32_NEG, W_F32_SQRT = 0x91, W_F32_ADD, W_F32_SUB, W_F32_MUL, W_F32_DIV,
@@ -887,10 +1077,22 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +
 +struct guest_instr { uint32_t word; uint16_t op; uint8_t kind; };
 +
++/* What is known about the memory around the address in a register. The
++ * register's local PLACE holds the physical address of the present value of
++ * the register plus `at`; the other offsets count from there. */
++struct window {
++    int16_t at;
++    int16_t lo, hi;           /* from lo up to, not including, hi is all in RDRAM */
++    int16_t free_lo, free_hi; /* the part that can be written without looking for decoded code */
++    uint8_t align;            /* the physical address is a multiple of this */
++};
++
 +struct valid {
 +    uint64_t v32;   /* the i32 local holds the low half */
 +    uint64_t v64;   /* the i64 local holds the whole register */
 +    uint64_t sx;    /* the register is known to be a sign-extended 32-bit value */
++    uint32_t placed; /* the registers that have a window */
++    struct window window[32];
 +    uint8_t cop1;   /* the FPU is known to be usable */
 +};
 +
@@ -912,10 +1114,12 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    int loop_end;             /* closed loop that starts here: its last block; otherwise -1 */
 +    int number;               /* number for the dispatcher, -1: never dispatched to */
 +    uint8_t labelled;         /* something jumps here from above, or the dispatcher does */
++    uint8_t dispatched;       /* a jump inside the region goes through the dispatcher */
 +    uint8_t reached;          /* `in` is valid */
++    uint8_t jumped_back;      /* `back` is valid */
 +    struct valid in;
-+    struct valid loop;        /* what every pass of the closed loop starts with */
-+    struct valid back;        /* what all jumps back to the start have in common */
++    struct valid* loop;       /* what every pass of the closed loop starts with */
++    struct valid* back;       /* what all jumps back to the start have in common */
 +};
 +
 +static struct r4300_core* g_cpu;
@@ -1070,6 +1274,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +{
 +    struct precomp_instr* inst = g_page->block + i;
 +    if (i >= g_limit) { return 0; }
++    cached_interp_settle(g_page, g_words, i);
 +    if (i < PAGE_INSTR) {
 +        if (inst->ops == cached_interp_NOTCOMPILED || inst->ops == cached_interp_NOTCOMPILED2) {
 +            cached_interp_recompile_block(g_cpu, g_words, g_page, addr_of(i));
@@ -1142,10 +1347,23 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +        || (primary == 0x11 && field_rs(w) == 8);
 +}
 +
++/* A loop gets hot before the function it is in. If that has been called a few
++ * times already, it will be hot soon: then this is where it starts. */
++static int start_of_function(int i)
++{
++    enum { JR_RA = 0x03e00008 };
++    int start = i - 2;
++    while (start >= 0 && g_words[start] != JR_RA) { --start; }
++    if (start < 0) { return i; }
++    for (start += 2; start < i && g_words[start] == 0; ++start) { }
++    return g_page->block[start].heat >= WASM_JIT_HOT / 16 && !g_page->block[start].inside ? start : i;
++}
++
 +static void find_code(int first)
 +{
 +    g_stack_size = 0;
 +    g_count = 0;
++    add_leader(start_of_function(first), 1);
 +    add_leader(first, 1);
 +    while (g_stack_size > 0) {
 +        int i = g_stack[--g_stack_size];
@@ -1275,6 +1493,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +            if (g_blocks[b].loop_end >= 0 && !is_closed(b)) {
 +                g_blocks[b].loop_end = -1;
 +                g_blocks[b].number = 0;
++                g_blocks[b].dispatched = 1;
 +                g_needs_dispatch_loop = 1;
 +                changed = 1;
 +            }
@@ -1306,25 +1525,43 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 + * Locals and labels
 + * ------------------------------------------------------------------------ */
 +
-+enum { CYCLES, STEP, ADDRESS, VALUE, TAKEN, FLAG, FIRST_REG32 };
++enum { CYCLES, STEP, ADDRESS, TAKEN, FLAG, FIRST_REG32 };
 +
 +static uint64_t g_used;
 +static uint8_t g_index[GUEST_REGS];
 +static int g_used_count;
 +
++static uint8_t g_place_index[32];
++static int g_place_count; /* registers that addresses are made from */
++
++/* The memory around the stack pointer is looked at once, on the way in. */
++enum { SP = 29, STACK_BELOW = 4096, STACK_ABOVE = 4096, DISPATCHED_BELOW = 1024 };
++static int g_knows_stack;
++enum { NOT_THE_STACK = 100 }; /* g_failed: try again without */
++
 +static uint32_t local32(int r) { return FIRST_REG32 + g_index[r]; }
-+static uint32_t wide_scratch(void) { return FIRST_REG32 + g_used_count; }
-+static uint32_t local64(int r) { return FIRST_REG32 + g_used_count + 1 + g_index[r]; }
-+static uint32_t f32_scratch(void) { return FIRST_REG32 + 2 * g_used_count + 1; }
-+static uint32_t f64_scratch(void) { return FIRST_REG32 + 2 * g_used_count + 2; }
++static uint32_t place(int r) { return FIRST_REG32 + g_used_count + g_place_index[r]; }
++static uint32_t wide_scratch(void) { return FIRST_REG32 + g_used_count + g_place_count; }
++static uint32_t local64(int r) { return wide_scratch() + 1 + g_index[r]; }
++static uint32_t f32_scratch(void) { return wide_scratch() + 1 + g_used_count; }
++static uint32_t f64_scratch(void) { return f32_scratch() + 1; }
++
++/* Loads and stores, but not CACHE. */
++static int is_memory(uint32_t w)
++{
++    const uint32_t primary = w >> 26;
++    return (primary >= 0x20 && primary != 0x2f) || primary == 0x1a || primary == 0x1b;
++}
 +
 +static void find_used_registers(void)
 +{
 +    int i, r;
++    uint32_t bases = 0;
 +    g_used = 0;
 +    for (i = 0; i < g_limit; ++i) {
 +        if (!(g_flags[i] & DECODED)) { continue; }
 +        const uint32_t w = g_instr[i].word, primary = w >> 26;
++        if (is_memory(w)) { bases |= 1u << field_rs(w); }
 +        if (primary == 0) {
 +            g_used |= BIT(field_rs(w)) | BIT(field_rt(w)) | BIT(field_rd(w)) | BIT(REG_HI) | BIT(REG_LO);
 +        } else if (primary == 1 || primary == 3) {
@@ -1339,9 +1576,14 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    for (r = 0; r < GUEST_REGS; ++r) {
 +        if (g_used & BIT(r)) { g_index[r] = g_used_count++; }
 +    }
++    g_place_count = 0;
++    for (r = 1; r < 32; ++r) {
++        if (bases & (1u << r)) { g_place_index[r] = g_place_count++; }
++    }
++    g_knows_stack = (bases >> SP) & 1;
 +}
 +
-+enum label_kind { FORWARD, LOOP_START, DISPATCH, OTHER };
++enum label_kind { FORWARD, LOOP_START, DISPATCH, WAY_OUT, OTHER };
 +static struct { uint8_t kind; int16_t block; } g_labels[ROOM_INSTR + 64];
 +static int g_label_count;
 +
@@ -1352,6 +1594,14 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    if (g_label_count >= ROOM_INSTR + 64) { FAIL(1); return; }
 +    g_labels[g_label_count].kind = kind;
 +    g_labels[g_label_count++].block = block;
++}
++
++/* The same for something that hardly ever happens; the browser is told, so that
++ * it keeps the usual way short and in registers. */
++static void open_rare(void)
++{
++    if (!g_dry) { add_bytes(&g_rare, &g_body.size, sizeof(g_body.size)); ++g_rare_count; }
++    open(W_IF, OTHER, 0);
 +}
 +
 +static void close(void)
@@ -1441,10 +1691,14 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +
 +static int is_sx(int r) { return r == 0 || ((S.v.sx | S.known) & BIT(r)); }
 +
++/* The register gets another value. */
++static void displace(int r) { if (r < 32) { S.v.placed &= ~(1u << r); } }
++
 +/* The i32 on the stack, sign-extended, becomes the register. */
 +static void pop32(int r)
 +{
 +    if (r == 0) { op(W_DROP); return; }
++    displace(r);
 +    set(local32(r));
 +    S.v.v32 |= BIT(r);
 +    S.v.sx |= BIT(r);
@@ -1457,6 +1711,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +static void pop64(int r)
 +{
 +    if (r == 0) { op(W_DROP); return; }
++    displace(r);
 +    set(local64(r));
 +    S.v.v64 |= BIT(r);
 +    S.v.v32 &= ~BIT(r);
@@ -1469,6 +1724,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +static void set_known(int r, int32_t value)
 +{
 +    if (r == 0) { return; }
++    displace(r);
 +    S.known |= BIT(r);
 +    S.value[r] = value;
 +    S.v.sx |= BIT(r);
@@ -1481,6 +1737,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +/* Something else wrote the register in memory. */
 +static void forget(int r)
 +{
++    displace(r);
 +    const uint64_t keep = ~BIT(r);
 +    S.v.v32 &= keep;
 +    S.v.v64 &= keep;
@@ -1531,21 +1788,28 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    if (keep_on_stack) { tee(CYCLES); } else { set(CYCLES); }
 +}
 +
++/* Every way out of the region ends in a call at the end of the function: calls
++ * are what costs the browser most when it compiles. STEP holds where to go on. */
++static void go_out(int fn)
++{
++    set(STEP);
++    br(W_BR, WAY_OUT, fn);
++}
++
 +/* `at_branch` >= 0: the instruction is the delay slot of that branch, and the
 + * branch has had no effect yet, so both are left to the interpreter. */
 +static void hand_over(int i, int at_branch)
 +{
++    const int from = at_branch >= 0 ? at_branch : i;
 +    write_back();
-+    i32c(ptr_of(at_branch >= 0 ? at_branch : i));
-+    i32c(addr_of(S.last));
-+    get(CYCLES);
-+    call(FN_HAND_OVER);
-+    op(W_RETURN);
++    if (from != S.last) { count_to(from, 0); }
++    i32c(ptr_of(from));
++    go_out(FN_HAND_OVER);
 +}
 +
 +static void hand_over_if(int i, int at_branch)
 +{
-+    open(W_IF, OTHER, 0);
++    open_rare();
 +    hand_over(i, at_branch);
 +    close();
 +}
@@ -1554,146 +1818,356 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +static void leave_at(int i)
 +{
 +    i32c(ptr_of(i));
-+    get(CYCLES);
-+    call(FN_LEAVE);
-+    op(W_RETURN);
++    go_out(FN_LEAVE);
 +}
 +
 +/* A jump that leaves the region. */
 +static void leave_to(uint32_t target)
 +{
 +    if (target >= g_page->start && target < g_page->end) {
-+        i32c(ptr_of((target & 0xfff) >> 2));
-+        get(CYCLES);
-+        call(FN_LEAVE);
++        leave_at((target & 0xfff) >> 2);
 +    } else {
 +        i32c(target);
-+        get(CYCLES);
-+        call(FN_JUMP);
++        go_out(FN_JUMP);
 +    }
-+    op(W_RETURN);
 +}
 +
 +/* ------------------------------------------------------------------------
 + * Memory
 + * ------------------------------------------------------------------------ */
 +
-+enum { DYNAMIC, FIXED, NEVER };
++enum { WINDOW_SIZE = 0x1000 }; /* so that it is never in more than two pages */
 +
-+/* Works out the RDRAM address of an access. DYNAMIC: in the local ADDRESS.
-+ * FIXED: known now, in *fixed. NEVER: not RDRAM; the code has already left. */
-+static int rdram_address(int i, int at_branch, int base, int32_t offset, uint32_t align, int size, uint32_t* fixed)
++struct access { int base, size, align, is_store; int32_t offset; };
++
++static int access_of(int i, struct access* a)
 +{
-+    if (base == 0 || (S.known & BIT(base))) {
-+        const uint32_t address = (base ? S.value[base] : 0) + offset;
-+        const uint32_t phys = (address & UINT32_C(0x1fffffff)) & ~(align - 1);
-+        if ((address & UINT32_C(0xc0000000)) == UINT32_C(0x80000000) && phys + size <= g_dram_size) {
-+            *fixed = phys;
-+            return FIXED;
-+        }
-+        hand_over(i, at_branch);
-+        g_dead = 1;
-+        return NEVER;
++    const uint32_t w = g_instr[i].word;
++    if (!is_memory(w) || g_instr[i].kind > CALL_OP) { return 0; }
++    a->base = field_rs(w);
++    a->offset = field_imm(w);
++    a->is_store = 0;
++    switch (g_instr[i].op) {
++    case R4300_OP_SB: a->is_store = 1; /* fall through */
++    case R4300_OP_LB: case R4300_OP_LBU: a->size = 1; break;
++    case R4300_OP_SH: a->is_store = 1; /* fall through */
++    case R4300_OP_LH: case R4300_OP_LHU: a->size = 2; break;
++    case R4300_OP_SW: case R4300_OP_SWC1: a->is_store = 1; /* fall through */
++    case R4300_OP_LW: case R4300_OP_LWU: case R4300_OP_LWC1: a->size = 4; break;
++    case R4300_OP_SD: case R4300_OP_SDC1: a->is_store = 1; /* fall through */
++    case R4300_OP_LD: case R4300_OP_LDC1: a->size = 8; break;
++    /* The interpreter does the rest itself; the address only has to be in RDRAM. */
++    default: a->size = 1; break;
 +    }
-+    push32(base);
-+    if (offset) { i32c(offset); op(W_I32_ADD); }
-+    i32c(UINT32_C(0xdfffffff) & ~(align - 1));
++    a->align = a->size > 4 ? 4 : a->size;
++    return 1;
++}
++
++/* The register an instruction writes, 0: none, or HI and LO. */
++static int written_by(int i)
++{
++    const uint32_t w = g_instr[i].word, primary = w >> 26;
++    if (primary == 0) { return field_rd(w); }
++    if ((primary >= 0x08 && primary <= 0x0f) || primary == 0x18 || primary == 0x19) { return field_rt(w); }
++    if (primary == 0x10 || primary == 0x11) { return field_rs(w) < 4 ? field_rt(w) : 0; }
++    if (is_memory(w) && ((primary >= 0x20 && primary <= 0x27) || primary == 0x37 || primary == 0x1a || primary == 0x1b)) { return field_rt(w); }
++    return 0;
++}
++
++/* The delay slot of a branch that skips it when it does not jump. */
++static int is_optional(const struct basic_block* block, int i)
++{
++    return block->term == ENDS_IN_BRANCH && i > block->end && is_likely(block->end);
++}
++
++static int last_instr(const struct basic_block* block)
++{
++    return block->term == ENDS_IN_BRANCH ? block->end + 1 : block->end - 1;
++}
++
++/* A stretch of memory, counted from a register. */
++struct reach { int32_t lo, hi, aligned_at; int align; };
++
++static struct reach reach_of(const struct access* a)
++{
++    const struct reach reach = { a->offset, a->offset + a->size, a->offset, a->align };
++    return reach;
++}
++
++/* `reach` counts from what register `base` is before instruction i. Widens it
++ * by what else the block does with the register from there on. */
++static void look_ahead(struct reach* reach, int i, int last, int base, int stores_only)
++{
++    const struct basic_block* block = &g_blocks[g_current];
++    int32_t moved = 0; /* the register, since then */
++    struct access a;
++
++    for (; i <= last; ++i) {
++        const uint32_t w = g_instr[i].word;
++        if (access_of(i, &a) && a.base == base && (a.is_store || !stores_only)) {
++            const int32_t from = moved + a.offset, to = from + a.size;
++            const int32_t lo = from < reach->lo ? from : reach->lo, hi = to > reach->hi ? to : reach->hi;
++            if (hi - lo <= WINDOW_SIZE - 4 && (a.align <= reach->align || !is_optional(block, i))) {
++                reach->lo = lo;
++                reach->hi = hi;
++                if (a.align > reach->align) { reach->align = a.align; reach->aligned_at = from; }
++            }
++        }
++        if (written_by(i) == base) {
++            const uint32_t primary = w >> 26;
++            if ((primary != 0x08 && primary != 0x09) || field_rs(w) != base) { break; }
++            moved += field_imm(w);
++        }
++    }
++    reach->lo -= (reach->lo - reach->aligned_at) & (reach->align - 1);
++    if (reach->lo < INT16_MIN) { /* only possible with addresses that are not aligned */
++        reach->hi += INT16_MIN - reach->lo;
++        reach->lo = INT16_MIN;
++    }
++}
++
++static void raise_by(uint32_t offset) { if (offset) { i32c(offset); op(W_I32_ADD); } }
++
++/* Puts the physical address of the register plus `at` into the register's
++ * local, and on the stack whether any of lo..hi from there is outside RDRAM. */
++static void push_outside(int r, int at, int lo, int hi, int align)
++{
++    push32(r);
++    raise_by(at);
++    i32c(UINT32_C(0xdfffffff));
 +    op(W_I32_AND);
 +    i32c(UINT32_C(0x80000000));
 +    op(W_I32_XOR);
-+    tee(ADDRESS);
-+    i32c(g_dram_size - (size > (int) align ? size - align : 0));
-+    op(W_I32_GE_U);
-+    hand_over_if(i, at_branch);
-+    return DYNAMIC;
++    tee(place(r));
++    raise_by(lo);
++    if (align > 1) { /* makes a big number of one that is not a multiple */
++        i32c(align == 4 ? 30 : 31);
++        op(W_I32_ROTL);
++    }
++    i32c((g_dram_size - (hi - lo)) / align);
++    op(W_I32_GT_U);
 +}
 +
-+static void push_address(int mode, uint32_t fixed, uint32_t flip)
++/* Checks that all of `reach` is in RDRAM. Puts on the stack whether it is not. */
++static void open_window(int r, const struct reach* reach)
 +{
-+    if (mode == FIXED) { i32c(fixed ^ flip); return; }
-+    get(ADDRESS);
-+    if (flip) { i32c(flip); op(W_I32_XOR); }
++    struct window* window = &S.v.window[r];
++    push_outside(r, reach->lo, 0, reach->hi - reach->lo, reach->align);
++    S.v.placed |= 1u << r;
++    window->at = reach->lo;
++    window->lo = window->free_lo = window->free_hi = 0;
++    window->hi = reach->hi - reach->lo;
++    window->align = reach->align;
++}
++
++static int is_in_window(const struct access* a)
++{
++    const struct window* window = &S.v.window[a->base];
++    const int32_t from = a->offset - window->at;
++    return (S.v.placed & (1u << a->base)) && from >= window->lo && from + a->size <= window->hi && a->align <= window->align;
++}
++
++/* The register has been raised by `by`, the memory has stayed where it was. */
++static void shift_window(int r, const struct window* old, int32_t by)
++{
++    struct window* window = &S.v.window[r];
++    *window = *old;
++    if (r == SP && g_knows_stack && old->at == 0 && (by & 3) == 0 && by >= -STACK_ABOVE && by <= STACK_ABOVE
++        && old->lo > -0x4000 && old->hi < 0x4000) {
++        /* so that it is the same everywhere */
++        get(place(r));
++        raise_by(by);
++        set(place(r));
++        window->lo -= by;
++        window->hi -= by;
++        window->free_lo -= by;
++        window->free_hi -= by;
++    } else {
++        if (old->at - by < INT16_MIN || old->at - by > INT16_MAX) { return; }
++        window->at -= by;
++    }
++    S.v.placed |= 1u << r;
++}
++
++/* Nothing has happened in the block yet, so this is the place to find out
++ * whether it can run at all: leaving is easy. With `loop_end` >= 0 only what
++ * stays the same in the closed loop from here to that block. */
++static void check_block(int b, int loop_end)
++{
++    const struct basic_block* block = &g_blocks[b];
++    const int last = last_instr(block);
++    uint32_t done = 1; /* registers that are dealt with, or changed before they are used */
++    int32_t moved[32] = { 0 };
++    int i, checks = 0;
++
++    if (loop_end >= 0) {
++        for (i = block->start; i <= last_instr(&g_blocks[loop_end]); ++i) {
++            if (g_flags[i] & DECODED) { done |= 1u << written_by(i); }
++        }
++    }
++    for (i = block->start; i <= last && !is_optional(block, i); ++i) {
++        const uint32_t w = g_instr[i].word;
++        const int r = written_by(i);
++        struct access a;
++
++        if (is_cop1(w) && !S.v.cop1) {
++            load_at(W_I32_LOAD, 2, &r4300_cp0_regs(&g_cpu->cp0)[CP0_STATUS_REG]);
++            i32c(CP0_STATUS_CU1);
++            op(W_I32_AND);
++            op(W_I32_EQZ);
++            if (checks++) { op(W_I32_OR); }
++            S.v.cop1 = 1;
++        }
++        if (access_of(i, &a) && !(done & (1u << a.base))) {
++            done |= 1u << a.base;
++            a.offset += moved[a.base];
++            if (!is_in_window(&a)) {
++                struct reach reach = reach_of(&a);
++                look_ahead(&reach, block->start, last, a.base, 0);
++                open_window(a.base, &reach);
++                if (checks++) { op(W_I32_OR); }
++            }
++        }
++        if (((w >> 26) == 0x08 || (w >> 26) == 0x09) && field_rs(w) == r) { moved[r] += field_imm(w); }
++        else { done |= 1u << r; }
++    }
++    if (checks) { hand_over_if(block->start, -1); }
++}
++
++/* Where an access goes: to `offset`, counted from the local `from` unless that
++ * is -1. */
++struct spot { int from; uint32_t offset; };
++
++static void push_spot(const struct spot* spot) { if (spot->from >= 0) { get(spot->from); } else { i32c(0); } }
++
++/* Decoded code in the way of a store has to be marked as out of date first.
++ * What the block stores near there later is seen to as well. */
++static void clear_way(int i, int at_branch, const struct access* a)
++{
++    struct window* window = &S.v.window[a->base];
++    struct reach reach = reach_of(a);
++    int32_t lo = a->offset - window->at, hi = lo + a->size;
++
++    if (window->free_lo <= lo && hi <= window->free_hi) { return; }
++    look_ahead(&reach, i, at_branch >= 0 ? i : last_instr(&g_blocks[g_current]), a->base, 1);
++    lo = reach.lo - window->at;
++    hi = reach.hi - window->at;
++    if (lo < window->lo) { lo = window->lo; }
++    if (hi > window->hi) { hi = window->hi; }
++    get(place(a->base));
++    raise_by(lo);
++    i32c(12);
++    op(W_I32_SHR_U);
++    mem(W_I32_LOAD8_U, 0, (uint32_t) (uintptr_t) (hi - lo > a->align ? g_pages_busy : g_page_busy));
++    open_rare();
++    get(place(a->base));
++    raise_by(lo);
++    i32c(hi - lo);
++    call(FN_TOUCH);
++    close();
++    if (window->free_lo < window->free_hi && lo <= window->free_hi && window->free_lo <= hi) {
++        if (window->free_lo < lo) { lo = window->free_lo; }
++        if (window->free_hi > hi) { hi = window->free_hi; }
++    }
++    window->free_lo = lo;
++    window->free_hi = hi;
++}
++
++/* Finds out where instruction i loads or stores. Returns 0 when that is not in
++ * RDRAM; the code has already left then. */
++static int find_spot(int i, int at_branch, struct spot* spot)
++{
++    const struct window* window;
++    struct access a = { 0 };
++    uint32_t offset;
++    int flip; /* bytes and half-words are in the other half of a word */
++
++    access_of(i, &a);
++    flip = a.size < 4 ? 4 - a.size : 0;
++    if (a.base == 0 || (S.known & BIT(a.base))) {
++        const uint32_t address = (a.base ? S.value[a.base] : 0) + a.offset;
++        const uint32_t phys = (address & UINT32_C(0x1fffffff)) & ~(a.align - 1);
++        if ((address & UINT32_C(0xc0000000)) != UINT32_C(0x80000000) || phys + a.size > g_dram_size) {
++            hand_over(i, at_branch);
++            g_dead = 1;
++            return 0;
++        }
++        if (a.is_store) {
++            load_at(W_I32_LOAD8_U, 0, (a.size > a.align ? g_pages_busy : g_page_busy) + (phys >> 12));
++            open_rare();
++            i32c(phys);
++            i32c(a.size);
++            call(FN_TOUCH);
++            close();
++        }
++        spot->from = -1;
++        spot->offset = phys ^ flip;
++        return 1;
++    }
++
++    if (!is_in_window(&a)) {
++        struct reach reach = reach_of(&a);
++        look_ahead(&reach, i, at_branch >= 0 ? i : last_instr(&g_blocks[g_current]), a.base, 0);
++        flush(); /* so that leaving is easy */
++        open_window(a.base, &reach);
++        hand_over_if(i, at_branch);
++    }
++    if (a.is_store) { clear_way(i, at_branch, &a); }
++    window = &S.v.window[a.base];
++    spot->from = place(a.base);
++    offset = (uint32_t) (a.offset - window->at) & ~(a.align - 1);
++    if (flip && window->align < 4) {
++        get(spot->from);
++        raise_by(offset);
++        i32c(flip);
++        op(W_I32_XOR);
++        set(ADDRESS);
++        spot->from = ADDRESS;
++        spot->offset = 0;
++    } else {
++        spot->offset = offset ^ flip;
++    }
++    return 1;
 +}
 +
 +static void gen_load(int i, int at_branch)
 +{
-+    const uint32_t w = g_instr[i].word;
-+    const int rt = field_rt(w), base = field_rs(w);
-+    uint32_t align = 4, flip = 0, fixed = 0;
++    const int rt = field_rt(g_instr[i].word);
 +    uint8_t code = W_I32_LOAD;
-+    int size = 4, align_log = 2, mode;
++    int align_log = 2;
++    struct spot spot;
 +
 +    switch (g_instr[i].op) {
-+    case R4300_OP_LB: code = W_I32_LOAD8_S; align = size = 1; flip = 3; align_log = 0; break;
-+    case R4300_OP_LBU: code = W_I32_LOAD8_U; align = size = 1; flip = 3; align_log = 0; break;
-+    case R4300_OP_LH: code = W_I32_LOAD16_S; align = size = 2; flip = 2; align_log = 1; break;
-+    case R4300_OP_LHU: code = W_I32_LOAD16_U; align = size = 2; flip = 2; align_log = 1; break;
++    case R4300_OP_LB: code = W_I32_LOAD8_S; align_log = 0; break;
++    case R4300_OP_LBU: code = W_I32_LOAD8_U; align_log = 0; break;
++    case R4300_OP_LH: code = W_I32_LOAD16_S; align_log = 1; break;
++    case R4300_OP_LHU: code = W_I32_LOAD16_U; align_log = 1; break;
 +    case R4300_OP_LWU: code = W_I64_LOAD32_U; break;
-+    case R4300_OP_LD: code = W_I64_LOAD; size = 8; break;
++    case R4300_OP_LD: code = W_I64_LOAD; break;
 +    }
-+    mode = rdram_address(i, at_branch, base, field_imm(w), align, size, &fixed);
-+    if (mode == NEVER) { return; }
-+    push_address(mode, fixed, flip);
-+    mem(code, align_log, g_dram);
++    if (!find_spot(i, at_branch, &spot)) { return; }
++    push_spot(&spot);
++    mem(code, align_log, g_dram + spot.offset);
 +    if (code == W_I64_LOAD) { i64c(32); op(W_I64_ROTL); }
 +    if (code == W_I64_LOAD || code == W_I64_LOAD32_U) { pop64(rt); } else { pop32(rt); }
 +}
 +
-+/* Runs the plain store when the page holds no decoded code. */
-+static void open_page_check(int mode, uint32_t fixed)
-+{
-+    if (mode == FIXED) {
-+        load_at(W_I32_LOAD8_U, 0, g_page_free + (fixed >> 12));
-+    } else {
-+        get(ADDRESS);
-+        i32c(12);
-+        op(W_I32_SHR_U);
-+        mem(W_I32_LOAD8_U, 0, (uint32_t) (uintptr_t) g_page_free);
-+    }
-+    open(W_IF, OTHER, 0);
-+}
-+
 +static void gen_store(int i, int at_branch)
 +{
-+    const uint32_t w = g_instr[i].word;
-+    const int rt = field_rt(w), base = field_rs(w);
-+    uint32_t align = 4, flip = 0, fixed = 0;
++    const int rt = field_rt(g_instr[i].word);
 +    uint8_t code = W_I32_STORE;
-+    int align_log = 2, mode, kind = STORE_WORD;
++    int align_log = 2;
++    struct spot spot;
 +
 +    switch (g_instr[i].op) {
-+    case R4300_OP_SB: code = W_I32_STORE8; align = 1; flip = 3; align_log = 0; kind = STORE_BYTE; break;
-+    case R4300_OP_SH: code = W_I32_STORE16; align = 2; flip = 2; align_log = 1; kind = STORE_HALF; break;
++    case R4300_OP_SB: code = W_I32_STORE8; align_log = 0; break;
++    case R4300_OP_SH: code = W_I32_STORE16; align_log = 1; break;
++    case R4300_OP_SD: code = W_I64_STORE; break;
 +    }
-+    mode = rdram_address(i, at_branch, base, field_imm(w), align, align, &fixed);
-+    if (mode == NEVER) { return; }
-+    ensure32(rt);
-+    open_page_check(mode, fixed);
-+    push_address(mode, fixed, flip);
-+    push32(rt);
-+    mem(code, align_log, g_dram);
-+    op(W_ELSE);
-+    push_address(mode, fixed, 0);
-+    push32(rt);
-+    i32c(kind);
-+    call(FN_STORE);
-+    close();
-+}
-+
-+/* The 64-bit value is in the wide scratch local. */
-+static void gen_store64(int mode, uint32_t fixed)
-+{
-+    open_page_check(mode, fixed);
-+    push_address(mode, fixed, 0);
-+    get(wide_scratch());
-+    i64c(32);
-+    op(W_I64_ROTL);
-+    mem(W_I64_STORE, 2, g_dram);
-+    op(W_ELSE);
-+    push_address(mode, fixed, 0);
-+    get(wide_scratch());
-+    call(FN_STORE64);
-+    close();
++    if (!find_spot(i, at_branch, &spot)) { return; }
++    push_spot(&spot);
++    if (code == W_I64_STORE) { push64(rt); i64c(32); op(W_I64_ROTL); } else { push32(rt); }
++    mem(code, align_log, g_dram + spot.offset);
 +}
 +
 +/* ------------------------------------------------------------------------
@@ -1722,48 +2196,33 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +
 +static void gen_fpu_memory(int i, int at_branch)
 +{
-+    const uint32_t w = g_instr[i].word;
-+    const int ft = field_rt(w), base = field_rs(w), opcode = g_instr[i].op;
-+    const int wide = opcode == R4300_OP_LDC1 || opcode == R4300_OP_SDC1;
-+    uint32_t fixed = 0;
-+    int mode;
++    const int ft = field_rt(g_instr[i].word), opcode = g_instr[i].op;
++    struct spot spot;
 +
 +    check_cop1(i, at_branch);
-+    mode = rdram_address(i, at_branch, base, field_imm(w), 4, wide ? 8 : 4, &fixed);
-+    if (mode == NEVER) { return; }
++    if (!find_spot(i, at_branch, &spot)) { return; }
++    if (opcode == R4300_OP_LWC1 || opcode == R4300_OP_LDC1) { at(); }
++    push_spot(&spot);
 +    switch (opcode) {
 +    case R4300_OP_LWC1:
-+        at();
-+        push_address(mode, fixed, 0);
-+        mem(W_I32_LOAD, 2, g_dram);
++        mem(W_I32_LOAD, 2, g_dram + spot.offset);
 +        store_at(W_I32_STORE, 2, single(ft));
 +        break;
 +    case R4300_OP_LDC1:
-+        at();
-+        push_address(mode, fixed, 0);
-+        mem(W_I64_LOAD, 2, g_dram);
++        mem(W_I64_LOAD, 2, g_dram + spot.offset);
 +        i64c(32);
 +        op(W_I64_ROTL);
 +        store_at(W_I64_STORE, 3, pair(ft));
 +        break;
 +    case R4300_OP_SWC1:
 +        load_at(W_I32_LOAD, 2, single(ft));
-+        set(VALUE);
-+        open_page_check(mode, fixed);
-+        push_address(mode, fixed, 0);
-+        get(VALUE);
-+        mem(W_I32_STORE, 2, g_dram);
-+        op(W_ELSE);
-+        push_address(mode, fixed, 0);
-+        get(VALUE);
-+        i32c(STORE_WORD);
-+        call(FN_STORE);
-+        close();
++        mem(W_I32_STORE, 2, g_dram + spot.offset);
 +        break;
 +    case R4300_OP_SDC1:
 +        load_at(W_I64_LOAD, 3, pair(ft));
-+        set(wide_scratch());
-+        gen_store64(mode, fixed);
++        i64c(32);
++        op(W_I64_ROTL);
++        mem(W_I64_STORE, 2, g_dram + spot.offset);
 +        break;
 +    }
 +}
@@ -1939,23 +2398,25 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    pop64(rd);
 +}
 +
++/* The interpreter's function for an instruction for which is_decoded() is true. */
++static void (*plain_op(const struct precomp_instr* inst))(void)
++{
++    return inst->heat >= WASM_JIT_STALE || inst->ops == cached_interp_UNCHECKED ? inst->orig : inst->ops;
++}
++
 +static void gen_call_op(int i, int at_branch)
 +{
 +    const uint32_t w = g_instr[i].word;
 +    const int opcode = g_instr[i].op, rt = field_rt(w);
-+    const int memory = (w >> 26) >= 0x1a;
-+    uint32_t fixed;
++    struct spot spot;
 +
 +    if (is_cop1(w)) { check_cop1(i, at_branch); }
-+    if (memory) {
-+        const uint32_t align = opcode == R4300_OP_LDL || opcode == R4300_OP_LDR || opcode == R4300_OP_SDL || opcode == R4300_OP_SDR ? 8 : 4;
-+        if (rdram_address(i, at_branch, field_rs(w), field_imm(w), align, align, &fixed) == NEVER) { return; }
-+    }
++    if (is_memory(w) && !find_spot(i, at_branch, &spot)) { return; }
 +    flush();
 +    at();
 +    i32c(ptr_of(i));
 +    store_at(W_I32_STORE, 2, &g_cpu->pc);
-+    i32c((uint32_t) (uintptr_t) wasm_jit_single_op(g_page->block + i));
++    i32c((uint32_t) (uintptr_t) plain_op(g_page->block + i));
 +    op(W_CALL_INDIRECT);
 +    num(TY_V);
 +    num(0);
@@ -1992,18 +2453,9 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    case R4300_OP_LW: case R4300_OP_LWU: case R4300_OP_LD:
 +        gen_load(i, at_branch);
 +        break;
-+    case R4300_OP_SB: case R4300_OP_SH: case R4300_OP_SW:
++    case R4300_OP_SB: case R4300_OP_SH: case R4300_OP_SW: case R4300_OP_SD:
 +        gen_store(i, at_branch);
 +        break;
-+    case R4300_OP_SD: {
-+        uint32_t fixed = 0;
-+        const int mode = rdram_address(i, at_branch, rs, imm, 4, 8, &fixed);
-+        if (mode == NEVER) { break; }
-+        push64(rt);
-+        set(wide_scratch());
-+        gen_store64(mode, fixed);
-+        break;
-+    }
 +    case R4300_OP_LWC1: case R4300_OP_LDC1: case R4300_OP_SWC1: case R4300_OP_SDC1:
 +        gen_fpu_memory(i, at_branch);
 +        break;
@@ -2014,7 +2466,14 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    case R4300_OP_ADDI: case R4300_OP_ADDIU:
 +        if (rs == 0) { set_known(rt, imm); }
 +        else if (S.known & BIT(rs)) { set_known(rt, (int32_t) ((uint32_t) S.value[rs] + (uint32_t) imm)); }
-+        else { push32(rs); if (imm) { i32c(imm); op(W_I32_ADD); } pop32(rt); }
++        else {
++            const int placed = rs == rt && (S.v.placed & (1u << rs));
++            const struct window window = S.v.window[rs];
++            push32(rs);
++            if (imm) { i32c(imm); op(W_I32_ADD); }
++            pop32(rt);
++            if (placed) { shift_window(rt, &window, imm); }
++        }
 +        break;
 +    case R4300_OP_ADD: case R4300_OP_ADDU:
 +        push32(rs);
@@ -2145,13 +2604,61 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +
 +static void meet(struct valid* a, const struct valid* b)
 +{
++    uint32_t left;
 +    a->v32 &= b->v32;
 +    a->v64 &= b->v64;
 +    a->sx &= b->sx;
 +    a->cop1 &= b->cop1;
++    a->placed &= b->placed;
++    for (left = a->placed; left != 0; left &= left - 1) {
++        const int r = __builtin_ctz(left);
++        struct window* x = &a->window[r];
++        const struct window* y = &b->window[r];
++        if (y->lo > x->lo) { x->lo = y->lo; }
++        if (y->hi < x->hi) { x->hi = y->hi; }
++        if (x->at != y->at || x->lo >= x->hi) { a->placed &= ~(1u << r); continue; }
++        if (y->align < x->align) { x->align = y->align; }
++        if (y->free_lo > x->free_lo) { x->free_lo = y->free_lo; }
++        if (y->free_hi < x->free_hi) { x->free_hi = y->free_hi; }
++        if (x->free_lo >= x->free_hi) { x->free_lo = x->free_hi = x->lo; }
++    }
 +}
 +
-+static const struct valid k_everything = { ALL_REGS, ALL_REGS, ALL_REGS, 1 };
++/* Is everything `promised` about windows still so? */
++static int keeps_windows(const struct valid* promised, const struct valid* now)
++{
++    uint32_t left;
++    if (promised->placed & ~now->placed) { return 0; }
++    for (left = promised->placed; left != 0; left &= left - 1) {
++        const struct window* x = &promised->window[__builtin_ctz(left)];
++        const struct window* y = &now->window[__builtin_ctz(left)];
++        if (x->at != y->at || x->lo < y->lo || x->hi > y->hi || x->align > y->align) { return 0; }
++        if (x->free_lo < x->free_hi && (x->free_lo < y->free_lo || x->free_hi > y->free_hi)) { return 0; }
++    }
++    return 1;
++}
++
++/* The current state goes back to the start of the closed loop. */
++static void jumps_back(struct basic_block* to)
++{
++    if (!to->jumped_back) { to->jumped_back = 1; *to->back = S.v; }
++    else { meet(to->back, &S.v); }
++    if (!g_dry && ((to->loop->sx & ~S.v.sx) || !keeps_windows(to->loop, &S.v))) { FAIL(3); }
++}
++
++/* What is known when the dispatcher goes to the block. */
++static struct valid when_dispatched(const struct basic_block* block)
++{
++    struct valid v;
++    memset(&v, 0, sizeof(v));
++    if (g_knows_stack) {
++        v.placed = 1u << SP;
++        v.window[SP].lo = block->dispatched ? -DISPATCHED_BELOW : -STACK_BELOW;
++        v.window[SP].hi = STACK_ABOVE - (block->dispatched ? STACK_BELOW - DISPATCHED_BELOW : 0);
++        v.window[SP].align = 4;
++    }
++    return v;
++}
 +
 +/* The current state reaches the start of `block` from above. */
 +static void arrives_at(int block)
@@ -2167,7 +2674,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    const struct basic_block* to = &g_blocks[block];
 +    if (block > g_current) { return 0; }
 +    if (to->loop_end < g_current) { return 1; }
-+    return ((to->loop.v32 & ~S.v.v32) | (to->loop.v64 & ~S.v.v64)) != 0;
++    return ((to->loop->v32 & ~S.v.v32) | (to->loop->v64 & ~S.v.v64)) != 0;
 +}
 +
 +/* Jump to a block of the region. Registers are written back already. */
@@ -2180,12 +2687,13 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +        br(W_BR, FORWARD, block);
 +    } else if (to->loop_end >= g_current) {
 +        const struct valid before = S.v;
-+        meet(&to->back, &S.v);
-+        put_in_locals(&to->loop);
-+        if (!g_dry && (to->loop.sx & ~S.v.sx)) { FAIL(3); }
++        jumps_back(to);
++        put_in_locals(to->loop);
 +        br(W_BR, LOOP_START, block);
 +        S.v = before;
 +    } else {
++        const struct valid promised = when_dispatched(to);
++        if (!keeps_windows(&promised, &S.v)) { FAIL(NOT_THE_STACK); }
 +        i32c(to->number);
 +        set(STEP);
 +        br(W_BR, DISPATCH, 0);
@@ -2239,7 +2747,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    /* the new cycle count is on the stack */
 +    i32c(0);
 +    op(W_I32_GE_S);
-+    open(W_IF, OTHER, 0);
++    open_rare();
 +}
 +
 +static void take_jump(uint32_t target, int block)
@@ -2264,9 +2772,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +        flush();
 +        count_to(i + 2, 0);
 +        get(TAKEN);
-+        get(CYCLES);
-+        call(FN_JUMP);
-+        op(W_RETURN);
++        go_out(FN_JUMP);
 +        return;
 +    }
 +
@@ -2345,11 +2851,19 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +
 +    count_to(i + 2, 1);
 +    open_if_interrupt_due();
-+    get(TAKEN);
-+    open(W_IF, OTHER, 0);
-+    leave_to(target);
-+    close();
-+    leave_at(i + 2);
++    if (target_block >= 0) {
++        i32c(ptr_of(g_blocks[target_block].start));
++        i32c(ptr_of(i + 2));
++        get(TAKEN);
++        op(W_SELECT);
++        go_out(FN_LEAVE);
++    } else {
++        get(TAKEN);
++        open(W_IF, OTHER, 0);
++        leave_to(target);
++        close();
++        leave_at(i + 2);
++    }
 +    close();
 +
 +    get(TAKEN);
@@ -2357,8 +2871,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +        arrives_at(target_block);
 +        br(W_BR_IF, FORWARD, target_block);
 +    } else if (target_block >= 0 && !jump_needs_code(target_block)) {
-+        meet(&g_blocks[target_block].back, &S.v);
-+        if (!g_dry && (g_blocks[target_block].loop.sx & ~S.v.sx)) { FAIL(4); }
++        jumps_back(&g_blocks[target_block]);
 +        br(W_BR_IF, LOOP_START, target_block);
 +    } else {
 +        open(W_IF, OTHER, 0);
@@ -2381,6 +2894,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    S.flag = 0;
 +    S.last = block->start;
 +
++    check_block(b, -1);
 +    for (i = block->start; i < block->end; ++i) {
 +        gen_instr(i, -1);
 +        if (g_dead) { return; }
@@ -2445,15 +2959,30 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    for (j = 0; j < n; ++j) {
 +        b = g_order[base + j];
 +        if (inside_loop && b == first) {
-+            gen_block(b, &g_blocks[b].loop);
++            gen_block(b, g_blocks[b].loop);
 +            continue;
 +        }
 +        if (g_blocks[b].labelled) { close(); }
-+        if (!g_blocks[b].reached || g_blocks[b].number >= 0) { memset(&g_blocks[b].in, 0, sizeof(struct valid)); }
++        if (g_blocks[b].number >= 0) {
++            const struct valid v = when_dispatched(&g_blocks[b]);
++            if (g_blocks[b].reached) { meet(&g_blocks[b].in, &v); } else { g_blocks[b].in = v; }
++        } else if (!g_blocks[b].reached) {
++            memset(&g_blocks[b].in, 0, sizeof(struct valid));
++        }
 +        if (g_blocks[b].loop_end >= 0) { gen_loop(b); }
 +        else { gen_block(b, &g_blocks[b].in); }
 +    }
 +    g_order_size = base;
++}
++
++/* What stays the same in the closed loop is checked only once. */
++static void before_loop(int head, const struct valid* in)
++{
++    S.v = *in;
++    S.dirty = S.known = 0;
++    S.last = g_blocks[head].start;
++    g_current = head;
++    check_block(head, g_blocks[head].loop_end);
 +}
 +
 +/* Which registers the loop wants in locals is found by generating it without
@@ -2463,28 +2992,40 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    struct basic_block* block = &g_blocks[head];
 +    const int end = block->loop_end;
 +    const struct valid in = block->in;
++    struct valid start; /* what every pass can count on */
++    struct valid loop, back;
 +    const uint64_t outer32 = g_need32, outer64 = g_need64, outer_written = g_written;
-+    uint64_t sx = in.sx, need32, need64;
++    uint64_t need32, need64;
 +    int pass, b, r;
 +    /* what the blocks after the loop had been promised */
 +    struct { uint8_t reached; struct valid in; } *saved = malloc(sizeof(*saved) * (g_block_count - head));
 +
++    block->loop = &loop;
++    block->back = &back;
 +    ++g_dry;
++    before_loop(head, &in);
++    start = S.v;
 +    for (pass = 0; ; ++pass) {
 +        for (b = head + 1; b < g_block_count; ++b) {
 +            if (pass == 0) { saved[b - head].reached = g_blocks[b].reached; saved[b - head].in = g_blocks[b].in; }
 +            if (b <= end) { g_blocks[b].reached = 0; }
 +        }
 +        g_need32 = g_need64 = g_written = 0;
-+        block->loop = in;
-+        block->loop.sx = sx;
-+        block->back = k_everything;
++        loop = start;
++        block->jumped_back = 0;
 +        open(W_LOOP, LOOP_START, head);
 +        gen_blocks(head, end, 1);
 +        close();
 +        for (b = head + 1; b < g_block_count; ++b) { g_blocks[b].reached = saved[b - head].reached; g_blocks[b].in = saved[b - head].in; }
-+        if ((sx & block->back.sx) == sx) { break; }
-+        sx = pass >= 3 || g_dry > 2 ? 0 : sx & block->back.sx;
++        if (!block->jumped_back) { break; }
++        if ((start.sx & ~back.sx) == 0 && keeps_windows(&start, &back)) { break; }
++        {
++            const struct valid before = start;
++            meet(&start, &back);
++            start.v32 = before.v32;
++            start.v64 = before.v64;
++        }
++        if (pass >= 3 || g_dry > 2) { start.sx = 0; start.placed = 0; }
 +    }
 +    --g_dry;
 +    need32 = g_need32;
@@ -2494,18 +3035,15 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    g_written = outer_written;
 +    free(saved);
 +
-+    /* before the loop */
-+    S.v = in;
-+    S.dirty = S.known = 0;
++    before_loop(head, &in);
 +    for (r = 1; r < GUEST_REGS; ++r) {
 +        if (need32 & BIT(r)) { ensure32(r); }
 +        if (need64 & BIT(r)) { ensure64(r); }
 +    }
-+    block->loop.v32 = need32 | (in.v32 & block->back.v32);
-+    block->loop.v64 = need64 | (in.v64 & block->back.v64);
-+    block->loop.sx = sx;
-+    block->loop.cop1 = in.cop1;
-+    block->back = k_everything;
++    loop = start;
++    loop.v32 = need32 | (block->jumped_back ? start.v32 & back.v32 : start.v32);
++    loop.v64 = need64 | (block->jumped_back ? start.v64 & back.v64 : start.v64);
++    block->jumped_back = 0;
 +    for (b = head + 1; b <= end; ++b) { g_blocks[b].reached = 0; }
 +
 +    open(W_LOOP, LOOP_START, head);
@@ -2523,7 +3061,13 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +        op(W_I32_AND);
 +        i32c(*status & CP0_STATUS_FR);
 +        op(W_I32_NE);
-+        open(W_IF, OTHER, 0);
++    }
++    if (g_knows_stack) {
++        push_outside(SP, 0, -STACK_BELOW, STACK_ABOVE, 4);
++        if (g_uses_cop1) { op(W_I32_OR); }
++    }
++    if (g_uses_cop1 || g_knows_stack) {
++        open_rare();
 +        call(FN_REFUSE);
 +        op(W_RETURN);
 +        close();
@@ -2547,27 +3091,51 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    }
 +}
 +
++/* Where the jumps out of the region end. */
++static void gen_way_out(int fn)
++{
++    close();
++    get(STEP);
++    get(CYCLES);
++    call(fn);
++    op(W_RETURN);
++}
++
 +/* Appends the function to the code section. Returns 0 when this code cannot
 + * be compiled. */
-+static int gen_region(void)
++static int gen_region(int number)
 +{
 +    struct bytes head = { 0, 0, 0 };
++    uint32_t i, at;
++    int b;
 +
-+    g_body.size = 0;
++    g_body.size = g_rare.size = 0;
++    g_rare_count = 0;
 +    g_dry = g_failed = g_label_count = g_order_size = 0;
 +    g_written = g_need32 = g_need64 = 0;
 +    memset(&S, 0, sizeof(S));
++    for (b = 0; b < g_block_count; ++b) { g_blocks[b].reached = g_blocks[b].jumped_back = 0; }
 +
 +    gen_prologue();
++    open(W_BLOCK, WAY_OUT, FN_HAND_OVER);
++    open(W_BLOCK, WAY_OUT, FN_LEAVE);
++    open(W_BLOCK, WAY_OUT, FN_JUMP);
 +    if (g_needs_dispatch_loop) { open(W_LOOP, DISPATCH, 0); }
 +    gen_blocks(0, g_block_count - 1, 0);
 +    if (g_needs_dispatch_loop) { close(); }
 +    op(W_UNREACHABLE);
++    gen_way_out(FN_JUMP);
++    gen_way_out(FN_LEAVE);
++    gen_way_out(FN_HAND_OVER);
 +    op(W_END);
++    if (g_failed == NOT_THE_STACK) {
++        g_knows_stack = 0;
++        return gen_region(number);
++    }
 +    if (g_failed || g_label_count != 0) { return 0; }
 +
 +    add_unsigned(&head, 4);
-+    add_unsigned(&head, FIRST_REG32 + g_used_count);
++    add_unsigned(&head, FIRST_REG32 + g_used_count + g_place_count);
 +    add_byte(&head, W_I32);
 +    add_unsigned(&head, 1 + g_used_count);
 +    add_byte(&head, W_I64);
@@ -2578,6 +3146,15 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    add_unsigned(&g_code, head.size + g_body.size);
 +    add_bytes(&g_code, head.data, head.size);
 +    add_bytes(&g_code, g_body.data, g_body.size);
++
++    add_unsigned(&g_hints, FN_IMPORTS + number);
++    add_unsigned(&g_hints, g_rare_count);
++    for (i = 0; i < g_rare.size; i += sizeof(at)) {
++        memcpy(&at, g_rare.data + i, sizeof(at));
++        add_unsigned(&g_hints, head.size + at);
++        add_byte(&g_hints, 1); /* one byte follows: */
++        add_byte(&g_hints, 0); /* unlikely */
++    }
 +    free(head.data);
 +    return 1;
 +}
@@ -2586,24 +3163,43 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 + * Batches
 + * ------------------------------------------------------------------------ */
 +
-+struct region { uint32_t page, generation, slot; int first_entry, entry_count; };
++struct entry { uint16_t instr, number; };
++
++/* A compiled function that is in use. */
++struct piece {
++    uint32_t page, slot;
++    int next;              /* of the same page, or of the unused ones; 0: none */
++    uint16_t first, last;  /* it was made from the instructions in between */
++    uint8_t stale;         /* the page has been reset since it was last compared with memory */
++    uint16_t entry_count;
++    struct entry* entries;
++};
++static struct piece* g_pieces; /* number 0 is never used */
++static int g_piece_room, g_unused_piece;
++static int* g_page_pieces;     /* by page */
++static uint32_t* g_page_resets;
++
++/* A function in the batch that the browser has, or is about to get. */
++struct region {
++    uint32_t page, slot, resets;
++    uint16_t first, last;
++    uint8_t outdated;
++    int instrs;
++    int first_entry, entry_count;
++};
 +
 +static struct precomp_instr* g_queue[MAX_QUEUE];
 +static int g_queue_size;
 +static struct region g_regions[MAX_BATCH];
-+static int g_region_count;
-+static struct { uint16_t instr, number; } *g_entries;
++static int g_region_count, g_installed_count;
++static struct entry* g_entries;
 +static int g_entry_count, g_entry_room;
 +static volatile int g_browser_state; /* 0 idle, 1 compiling, 2 ready, 3 failed */
 +
-+/* Table slots of a page, linked. */
-+static uint32_t* g_page_slots;      /* by page; slot + 1, 0: none */
-+static uint32_t* g_page_generation;
-+static uint32_t* g_slot_next;       /* by slot - g_slot_base */
 +static uint32_t* g_free_slots;
-+static uint32_t g_slot_base, g_slot_count, g_free_count;
++static uint32_t g_slot_count, g_free_count;
 +
-+static uint32_t g_stat_regions, g_stat_batches, g_stat_bytes, g_stat_instrs, g_stat_failed;
++static uint32_t g_stat_regions, g_stat_batches, g_stat_bytes, g_stat_instrs, g_stat_failed, g_stat_kept, g_stat_dropped;
 +
 +EM_JS(uint32_t, wasm_jit_grow_table, (uint32_t count), {
 +    var table = Module['asm']['__indirect_function_table'];
@@ -2636,12 +3232,9 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    if (g_free_count == 0) {
 +        uint32_t i;
 +        const uint32_t base = wasm_jit_grow_table(SLOT_CHUNK);
-+        if (g_slot_count == 0) { g_slot_base = base; }
-+        /* Nobody else grows the table while a game runs. */
-+        g_slot_next = realloc(g_slot_next, (base - g_slot_base + SLOT_CHUNK) * sizeof(*g_slot_next));
-+        g_free_slots = realloc(g_free_slots, (base - g_slot_base + SLOT_CHUNK) * sizeof(*g_free_slots));
++        g_slot_count += SLOT_CHUNK;
++        g_free_slots = realloc(g_free_slots, g_slot_count * sizeof(*g_free_slots));
 +        for (i = SLOT_CHUNK; i > 0; --i) { g_free_slots[g_free_count++] = base + i - 1; }
-+        g_slot_count = base - g_slot_base + SLOT_CHUNK;
 +    }
 +    return g_free_slots[--g_free_count];
 +}
@@ -2652,30 +3245,137 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    g_free_slots[g_free_count++] = slot;
 +}
 +
++/* 0: there are too many. */
++static int new_piece(void)
++{
++    int number = g_unused_piece;
++    if (number == 0) {
++        int i;
++        const int room = g_piece_room ? g_piece_room * 2 : 1024;
++        if (room > UINT16_MAX + 1) { return 0; } /* precomp_instr.entry has to hold the number */
++        g_pieces = realloc(g_pieces, room * sizeof(*g_pieces));
++        for (i = room - 1; i >= (g_piece_room ? g_piece_room : 1); --i) {
++            g_pieces[i].next = number;
++            number = i;
++        }
++        g_piece_room = room;
++    }
++    g_unused_piece = g_pieces[number].next;
++    return number;
++}
++
++static void set_entries(const struct piece* piece, struct precomp_instr* code, void (*ops)(void), int heat)
++{
++    int i;
++    for (i = 0; i < piece->entry_count; ++i) {
++        struct precomp_instr* inst = code + piece->entries[i].instr;
++        inst->ops = ops;
++        inst->heat = heat;
++        inst->entry = heat == WASM_JIT_STALE ? piece - g_pieces : piece->entries[i].number;
++    }
++}
++
++static void not_inside(const struct precomp_block* block, int first, int last)
++{
++    int i;
++    for (i = first; i <= last; ++i) { block->block[i].inside = 0; }
++}
++
++static void release_piece(int number)
++{
++    struct piece* piece = &g_pieces[number];
++    int* link = &g_page_pieces[piece->page];
++    not_inside(g_dev.r4300.cached_interp.blocks[piece->page], piece->first, piece->last);
++    while (*link != number) { link = &g_pieces[*link].next; }
++    *link = piece->next;
++    release_slot(piece->slot);
++    free(piece->entries);
++    piece->next = g_unused_piece;
++    g_unused_piece = number;
++}
++
++/* Main-loop step: compiled code starts here, but does it still fit? */
++static void op_check(void)
++{
++    struct precomp_instr* inst = g_dev.r4300.pc;
++    wasm_jit_check(inst);
++    inst->ops();
++}
++
++void wasm_jit_check(struct precomp_instr* inst)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++    const int number = inst->entry;
++    struct piece* piece = &g_pieces[number];
++    const struct precomp_block* block = r4300->cached_interp.blocks[piece->page];
++    const uint32_t* words = fast_mem_access(r4300, block->start);
++
++    if (memcmp(block->words + piece->first, words + piece->first, (piece->last - piece->first + 1) * sizeof(*words)) == 0) {
++        piece->stale = 0;
++        set_entries(piece, block->block, (void (*)(void)) (uintptr_t) piece->slot, WASM_JIT_ENTRY);
++        ++g_stat_kept;
++    } else {
++        set_entries(piece, block->block, cached_interp_UNCHECKED, 0);
++        release_piece(number);
++        ++g_stat_dropped;
++    }
++}
++
++void wasm_jit_page_reset(struct precomp_block* block)
++{
++    const uint32_t page = block->start >> 12;
++    int number;
++    if (!g_enabled) { return; }
++    ++g_page_resets[page];
++    if ((page & 0xc0000) == 0x80000 && (page & 0x1ffff) < (RDRAM_MAX_SIZE >> 12)) { set_page_busy(page & 0x1ffff, 1); }
++    for (number = g_page_pieces[page]; number != 0; number = g_pieces[number].next) {
++        if (g_pieces[number].stale) { continue; }
++        g_pieces[number].stale = 1;
++        set_entries(&g_pieces[number], block->block, op_check, WASM_JIT_STALE);
++    }
++}
++
 +void wasm_jit_drop_page(uint32_t page)
 +{
-+    uint32_t link;
++    int i;
 +    if (!g_enabled) { return; }
-+    ++g_page_generation[page];
-+    if ((page & 0xc0000) == 0x80000 && (page & 0x1ffff) < (RDRAM_MAX_SIZE >> 12)) { g_page_free[page & 0x1ffff] = 0; }
-+    for (link = g_page_slots[page]; link != 0; ) {
-+        const uint32_t slot = link - 1;
-+        link = g_slot_next[slot - g_slot_base];
-+        release_slot(slot);
++    if ((page & 0xc0000) == 0x80000 && (page & 0x1ffff) < (RDRAM_MAX_SIZE >> 12)) { set_page_busy(page & 0x1ffff, 1); }
++    for (i = 0; i < g_region_count; ++i) {
++        if (g_regions[i].page == page) { g_regions[i].outdated = 1; }
 +    }
-+    g_page_slots[page] = 0;
++    while (g_page_pieces[page] != 0) { release_piece(g_page_pieces[page]); }
++}
++
++void wasm_jit_word_changed(struct precomp_block* block, int i)
++{
++    const uint32_t page = block->start >> 12;
++    int number, next;
++    if (!g_enabled) { return; }
++    for (number = 0; number < g_region_count; ++number) {
++        struct region* region = &g_regions[number];
++        if (region->page == page && region->first <= i && i <= region->last) { region->outdated = 1; }
++    }
++    for (number = g_page_pieces[page]; number != 0; number = next) {
++        const struct piece* piece = &g_pieces[number];
++        next = piece->next;
++        if (piece->first <= i && i <= piece->last) {
++            set_entries(piece, block->block, cached_interp_UNCHECKED, 0);
++            release_piece(number);
++            ++g_stat_dropped;
++        }
++    }
 +}
 +
 +void wasm_jit_code_invalidated(void)
 +{
-+    if (g_enabled) { memset(g_page_free, 1, sizeof(g_page_free)); }
++    if (g_enabled) { set_all_pages_free(); }
 +}
 +
 +#ifdef WASM_JIT_TEST
 +EMSCRIPTEN_KEEPALIVE int wasm_jit_mode;
 +
 +static void start_batch(void);
-+static void finish_batch(int usable);
++static void finish_batch(int usable, int instrs);
 +
 +EM_JS(void, wasm_jit_compile_now, (const uint8_t* bytes, uint32_t size, const uint32_t* functions, uint32_t count), {
 +    var table = Module['asm']['__indirect_function_table'];
@@ -2694,7 +3394,7 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +        g_queue[0] = inst;
 +        g_queue_size = 1;
 +        start_batch();
-+        finish_batch(1);
++        finish_batch(1, INT32_MAX);
 +        return;
 +    }
 +#endif
@@ -2714,7 +3414,12 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +        return 0;
 +    }
 +    g_page = cinterp->blocks[page];
-+    if (inst < g_page->block || inst >= g_page->block + PAGE_INSTR) { return 0; }
++    if (inst < g_page->block || inst >= g_page->block + PAGE_INSTR || !g_page->words) { return 0; }
++    if (inst->inside > 0 && inst->inside < INSIDE_ROUNDS) {
++        ++inst->inside;
++        inst->heat = 0;
++        return 0;
++    }
 +    g_words = fast_mem_access(g_cpu, g_page->start);
 +    memset(g_flags, 0, sizeof(g_flags));
 +    g_limit = (g_page->end & UINT32_C(0x1fffffff)) + 0x1000 <= g_dram_size ? ROOM_INSTR - 2 : PAGE_INSTR;
@@ -2723,15 +3428,28 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    make_blocks();
 +    find_loops();
 +    find_used_registers();
-+    if (g_block_count == 0 || !gen_region()) {
++    if (g_block_count == 0 || !gen_region(g_region_count)) {
 +        ++g_stat_failed;
 +        return 0;
 +    }
 +
-+    region = &g_regions[g_region_count++];
++    region = &g_regions[g_region_count];
 +    region->page = page;
-+    region->generation = g_page_generation[page];
++    region->resets = g_page_resets[page];
 +    region->slot = take_slot();
++    region->first = region->last = g_blocks[0].start;
++    for (b = 0; b < g_limit; ++b) {
++        if (g_flags[b] & DECODED) {
++            if (b < region->first) { region->first = b; }
++            region->last = b;
++        }
++        if ((g_flags[b] & INSIDE) && !g_page->block[b].inside) { g_page->block[b].inside = 1; }
++    }
++    /* Words in between that are not part of it are simply taken as well. */
++    for (b = region->first; b <= region->last; ++b) { cached_interp_note_word(g_page, b, g_words[b]); }
++    region->outdated = 0;
++    region->instrs = g_count;
++    ++g_region_count;
 +    region->first_entry = g_entry_count;
 +    for (b = 0; b < g_block_count; ++b) {
 +        if (!(g_flags[g_blocks[b].start] & ENTRY)) { continue; }
@@ -2764,14 +3482,15 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +static void start_batch(void)
 +{
 +    static const uint8_t header[] = { 0, 'a', 's', 'm', 1, 0, 0, 0 };
++    static const char k_hints[] = "metadata.code.branch_hint";
 +    void* const functions[FN_IMPORTS] = {
-+        jit_jump, jit_leave, jit_hand_over, jit_refuse, jit_count, jit_store, jit_store64, jit_div, jit_divu,
++        jit_jump, jit_leave, jit_hand_over, jit_refuse, jit_count, jit_touch, jit_div, jit_divu,
 +    };
 +    struct bytes section = { 0, 0, 0 };
 +    int i, taken = 0, instrs = 0;
 +
-+    g_region_count = g_entry_count = 0;
-+    g_code.size = g_module.size = 0;
++    g_region_count = g_installed_count = g_entry_count = 0;
++    g_code.size = g_module.size = g_hints.size = 0;
 +    for (; taken < g_queue_size && g_region_count < MAX_BATCH && instrs < MAX_BATCH_INSTR; ++taken) {
 +        if (compile_region(g_queue[taken])) { instrs += g_count; }
 +    }
@@ -2812,6 +3531,13 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    add_section(9, &section);
 +
 +    section.size = 0;
++    add_unsigned(&section, sizeof(k_hints) - 1);
++    add_bytes(&section, k_hints, sizeof(k_hints) - 1);
++    add_unsigned(&section, g_region_count);
++    add_bytes(&section, g_hints.data, g_hints.size);
++    add_section(0, &section);
++
++    section.size = 0;
 +    add_unsigned(&section, g_region_count);
 +    add_bytes(&section, g_code.data, g_code.size);
 +    add_section(10, &section);
@@ -2828,33 +3554,50 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    wasm_jit_compile(g_module.data, g_module.size, (const uint32_t*) functions, FN_IMPORTS, &g_browser_state);
 +}
 +
-+static void finish_batch(int usable)
++/* Puts some of the batch to use, or all of it away. */
++static void finish_batch(int usable, int instrs)
 +{
-+    int i, j;
-+    for (i = 0; i < g_region_count; ++i) {
-+        const struct region* region = &g_regions[i];
-+        struct precomp_instr* code;
-+        int used = 0;
-+        if (usable && region->generation == g_page_generation[region->page]) {
-+            code = g_cpu->cached_interp.blocks[region->page]->block;
-+            for (j = 0; j < region->entry_count; ++j) {
-+                struct precomp_instr* inst = code + g_entries[region->first_entry + j].instr;
-+                if (inst->heat == WASM_JIT_ENTRY) { continue; }
-+                inst->orig = inst->ops;
-+                inst->ops = (void (*)(void)) (uintptr_t) region->slot;
-+                inst->entry = g_entries[region->first_entry + j].number;
-+                inst->heat = WASM_JIT_ENTRY;
-+                used = 1;
-+            }
-+        }
-+        if (used) {
-+            g_slot_next[region->slot - g_slot_base] = g_page_slots[region->page];
-+            g_page_slots[region->page] = region->slot + 1;
-+        } else {
++    int j;
++    while (g_installed_count < g_region_count && instrs > 0) {
++        const struct region* region = &g_regions[g_installed_count++];
++        const struct entry* entries = g_entries + region->first_entry;
++        struct precomp_block* block = g_cpu->cached_interp.blocks[region->page];
++        struct piece* piece;
++        int number = 0;
++
++        if (usable && !region->outdated) { number = new_piece(); }
++        if (number == 0) {
 +            release_slot(region->slot);
++            not_inside(block, region->first, region->last);
++            for (j = 0; block->words && j < region->entry_count; ++j) {
++                struct precomp_instr* inst = block->block + entries[j].instr;
++                if (inst->heat == WASM_JIT_HOT) { inst->heat = 0; }
++            }
++            continue;
 +        }
++        instrs -= region->instrs;
++        piece = &g_pieces[number];
++        piece->page = region->page;
++        piece->slot = region->slot;
++        piece->first = region->first;
++        piece->last = region->last;
++        piece->stale = region->resets != g_page_resets[region->page];
++        piece->entry_count = 0;
++        piece->entries = malloc(region->entry_count * sizeof(*piece->entries));
++        for (j = 0; j < region->entry_count; ++j) {
++            struct precomp_instr* inst = block->block + entries[j].instr;
++            if (inst->heat >= WASM_JIT_STALE) { continue; } /* another one starts there too */
++            if (inst->ops == cached_interp_NOTCOMPILED || inst->ops == cached_interp_FIN_BLOCK) { continue; }
++            if (inst->ops != cached_interp_UNCHECKED) { inst->orig = inst->ops; }
++            piece->entries[piece->entry_count++] = entries[j];
++        }
++        piece->next = g_page_pieces[region->page];
++        g_page_pieces[region->page] = number;
++        if (piece->entry_count == 0) { release_piece(number); }
++        else if (piece->stale) { set_entries(piece, block->block, op_check, WASM_JIT_STALE); }
++        else { set_entries(piece, block->block, (void (*)(void)) (uintptr_t) piece->slot, WASM_JIT_ENTRY); }
 +    }
-+    g_region_count = 0;
++    if (g_installed_count == g_region_count) { g_region_count = g_installed_count = 0; }
 +}
 +
 +void wasm_jit_tick(struct r4300_core* r4300)
@@ -2862,7 +3605,8 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    if (!g_enabled || g_browser_state == 1) { return; }
 +    g_cpu = r4300;
 +    if (g_browser_state != 0) {
-+        finish_batch(g_browser_state == 2);
++        finish_batch(g_browser_state == 2, INSTALL_INSTR);
++        if (g_region_count > 0) { return; }
 +        g_browser_state = 0;
 +    }
 +    if (g_queue_size > 0) { start_batch(); }
@@ -2880,22 +3624,25 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +    g_queue_size = 0;
 +    /* A fraction of a count per instruction cannot be added up in advance. */
 +    g_enabled = enabled && r4300->cp0.count_per_op_denom_pot == 0;
-+    if (g_enabled && !g_page_slots) {
-+        g_page_slots = calloc(0x100000, sizeof(*g_page_slots));
-+        g_page_generation = calloc(0x100000, sizeof(*g_page_generation));
++    if (g_enabled && !g_page_pieces) {
++        g_page_pieces = calloc(0x100000, sizeof(*g_page_pieces));
++        g_page_resets = calloc(0x100000, sizeof(*g_page_resets));
 +    }
-+    memset(g_page_free, 1, sizeof(g_page_free));
++    set_all_pages_free();
 +}
 +
-+/* For measurements and tests: regions, batches, bytes, instructions, failures. */
++/* For measurements and tests: regions, batches, bytes, instructions, failures;
++ * how often one was still right after a reset, how often not. */
 +EMSCRIPTEN_KEEPALIVE const uint32_t* wasm_jit_stats(void)
 +{
-+    static uint32_t stats[5];
++    static uint32_t stats[7];
 +    stats[0] = g_stat_regions;
 +    stats[1] = g_stat_batches;
 +    stats[2] = g_stat_bytes;
 +    stats[3] = g_stat_instrs;
 +    stats[4] = g_stat_failed;
++    stats[5] = g_stat_kept;
++    stats[6] = g_stat_dropped;
 +    return stats;
 +}
 +
@@ -2904,10 +3651,10 @@ index 0000000000000000000000000000000000000000..3b7882d0e8f46e82bfe07b203001bd3b
 +#endif
 diff --git a/src/device/r4300/wasm_jit.h b/src/device/r4300/wasm_jit.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..5c276db6c1714bb621fbad02e3cacf406784ec58
+index 0000000000000000000000000000000000000000..fac2cdd7ac713619583a910d573b0979f55d6b4d
 --- /dev/null
 +++ b/src/device/r4300/wasm_jit.h
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,72 @@
 +/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
 + *   Mupen64plus - wasm_jit.h                                              *
 + *   Whole-function recompiler for the web build.                          *
@@ -2929,8 +3676,9 @@ index 0000000000000000000000000000000000000000..5c276db6c1714bb621fbad02e3cacf40
 +
 +/* precomp_instr.heat: how often a jump landed here, up to WASM_JIT_HOT;
 + * WASM_JIT_ENTRY once `ops` is a compiled function (`orig` then keeps the
-+ * interpreter's own function). */
-+enum { WASM_JIT_ENTRY = 255 };
++ * interpreter's own function). WASM_JIT_STALE: the page has been reset since,
++ * and `ops` finds out whether the function still fits. */
++enum { WASM_JIT_STALE = 254, WASM_JIT_ENTRY = 255 };
 +#ifdef WASM_JIT_TEST /* see wasm_jit_test.h */
 +enum { WASM_JIT_AS_USUAL, WASM_JIT_NEVER, WASM_JIT_AT_ONCE };
 +extern int wasm_jit_mode;
@@ -2947,8 +3695,18 @@ index 0000000000000000000000000000000000000000..5c276db6c1714bb621fbad02e3cacf40
 +
 +void wasm_jit_request(struct precomp_instr* inst);
 +
-+/* The decoded instructions of a 4 KB page are being reset. */
++/* The decoded instructions of a 4 KB page are out of date, perhaps. */
++void wasm_jit_page_reset(struct precomp_block* block);
++
++/* They are gone. */
 +void wasm_jit_drop_page(uint32_t page);
++
++/* Instruction i is not what it was when code was compiled. */
++void wasm_jit_word_changed(struct precomp_block* block, int i);
++
++/* For a WASM_JIT_STALE instruction: makes it a WASM_JIT_ENTRY again, or an
++ * ordinary one. */
++void wasm_jit_check(struct precomp_instr* inst);
 +
 +/* All decoded code is being marked as out of date. */
 +void wasm_jit_code_invalidated(void);
@@ -2962,18 +3720,19 @@ index 0000000000000000000000000000000000000000..5c276db6c1714bb621fbad02e3cacf40
 +
 +/* What the interpreter must run for this instruction when it wants exactly
 + * one instruction (a delay slot), even if compiled code starts here. */
-+static inline void (*wasm_jit_single_op(const struct precomp_instr* inst))(void)
++static inline void (*wasm_jit_single_op(struct precomp_instr* inst))(void)
 +{
++    if (inst->heat == WASM_JIT_STALE) { wasm_jit_check(inst); }
 +    return inst->heat == WASM_JIT_ENTRY ? inst->orig : inst->ops;
 +}
 +
 +#endif /* M64P_DEVICE_R4300_WASM_JIT_H */
 diff --git a/src/device/r4300/wasm_jit_test.h b/src/device/r4300/wasm_jit_test.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037b5bff0e7
+index 0000000000000000000000000000000000000000..ec1c0ac4092ab6cca478ae9c551b1209571b1844
 --- /dev/null
 +++ b/src/device/r4300/wasm_jit_test.h
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,513 @@
 +/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
 + *   Mupen64plus - wasm_jit_test.h                                         *
 + *   Checks of the recompiler.                                             *
@@ -2990,7 +3749,8 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 + * - wasm_jit_state() sums up everything a game can see. Two runs of a game with
 + *   the same input must agree at every picture.
 + * - wasm_jit_random_programs() makes up programs and runs each of them twice
-+ *   from the same state, interpreted and compiled.
++ *   from the same state, interpreted and compiled. Often a slightly different
++ *   program has been compiled in the same place just before.
 + */
 +
 +#include <math.h>
@@ -3024,7 +3784,9 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 + * Random programs
 + * ------------------------------------------------------------------------ */
 +
-+enum { T_CODE = 0x80300000, T_STOP = 0x80310000, T_DATA = 0x80320000, T_DATA_SIZE = 0x2000, T_MAX = 1200 };
++enum { T_CODE = 0x80300000, T_STOP = 0x80310000, T_MAX = 1200,
++    /* Programs start in the middle, T_MIDDLE, and do not get as far as its ends. */
++    T_DATA = 0x8032c000, T_MIDDLE = 0x80330000, T_DATA_SIZE = 0x8000, T_DATA_PAGES = T_DATA_SIZE >> 12, T_EDGE = 0x4000 };
 +
 +static uint32_t t_seed;
 +static uint32_t rnd(void)
@@ -3044,6 +3806,7 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 +    int cycles;
 +    uint8_t data[T_DATA_SIZE];
 +    uint8_t sp[SP_MEM_SIZE];
++    uint8_t first[T_EDGE], last[T_EDGE]; /* of RDRAM; no program gets further than that */
 +};
 +
 +static uint8_t* t_dram(uint32_t address) { return (uint8_t*) g_dev.rdram.dram + (address & 0x1fffffff); }
@@ -3061,6 +3824,8 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 +    s->cycles = *r4300_cp0_cycle_count(&r->cp0);
 +    memcpy(s->data, t_dram(T_DATA), T_DATA_SIZE);
 +    memcpy(s->sp, g_dev.sp.mem, SP_MEM_SIZE);
++    memcpy(s->first, t_dram(0), T_EDGE);
++    memcpy(s->last, t_dram(g_dev.rdram.dram_size - T_EDGE), T_EDGE);
 +}
 +
 +static void t_load(const struct t_state* s)
@@ -3075,6 +3840,8 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 +    set_fpr_pointers(&r->cp1, s->cp0[CP0_STATUS_REG]);
 +    memcpy(t_dram(T_DATA), s->data, T_DATA_SIZE);
 +    memcpy(g_dev.sp.mem, s->sp, SP_MEM_SIZE);
++    memcpy(t_dram(0), s->first, T_EDGE);
++    memcpy(t_dram(g_dev.rdram.dram_size - T_EDGE), s->last, T_EDGE);
 +}
 +
 +static int64_t t_value(void)
@@ -3105,14 +3872,53 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 +    return v.u;
 +}
 +
-+/* r16..r19 point at data, r26 counts loops, r27 and r28 are left alone. */
++/* r16..r19 and r29 point at data, r26 counts loops, r27 and r28 are left alone. */
 +static uint32_t t_src(void) { return below(8) ? 1 + below(15) : below(26); }
 +static uint32_t t_dst(void) { return below(20) ? 1 + below(15) : below(2) ? 0 : 20 + below(6); }
 +static uint32_t r_type(uint32_t f, uint32_t rs, uint32_t rt, uint32_t rd, uint32_t sa) { return (rs << 21) | (rt << 16) | (rd << 11) | (sa << 6) | f; }
 +static uint32_t i_type(uint32_t o, uint32_t rs, uint32_t rt, uint32_t imm) { return (o << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff); }
 +static uint32_t f_type(uint32_t fmt, uint32_t ft, uint32_t fs, uint32_t fd, uint32_t f) { return (0x11u << 26) | (fmt << 21) | (ft << 16) | (fs << 11) | (fd << 6) | f; }
 +
-+static uint32_t t_offset(int align) { const uint32_t v = below(0x700); return below(12) ? v & ~(align - 1) : v; }
++/* What kind of program it is: how many registers point at data, and how much of
++ * it (of 100) is loads and stores on top of the usual. */
++static uint32_t t_bases, t_first_base, t_memory;
++
++static uint32_t t_base(void)
++{
++    static const uint8_t k[] = { 16, 29, 17, 18, 19 };
++    return k[(t_first_base + below(t_bases)) % 5];
++}
++
++/* Mostly close together, like the fields of a structure. */
++static uint32_t t_offset(int align)
++{
++    const uint32_t v = below(3) ? below(0x60) : below(0x700), a = below(12) ? v & ~(align - 1) : v;
++    return below(6) ? a : -a;
++}
++
++static uint32_t t_pointer(void) { return (below(3) ? T_MIDDLE : T_MIDDLE | 0x20000000) - 0x800 + below(0x100) * 8; }
++
++/* What programs find in memory can end up as an address: nothing there may lead
++ * to memory that is not put back afterwards. */
++static uint32_t t_harmless(uint32_t w)
++{
++    const uint32_t phys = w & 0x1fffffff;
++    return (w & 0xc0000000) != 0x80000000 || phys < 0x100 || phys - (T_DATA & 0x1fffffff) < T_DATA_SIZE ? w : t_pointer();
++}
++
++/* Changes a register that points at data. */
++static uint32_t t_move(void)
++{
++    const uint32_t r = t_base();
++    switch (below(8)) {
++    case 0: return i_type(9, r, r, below(7) - 3);
++    case 1: return i_type(0x23, t_base(), r, t_offset(4)); /* a pointer, if it is lucky */
++    case 2: return r_type(below(2) ? 0x25 : 0x2d, t_base(), 0, r, 0);
++    case 3: return i_type(0x0f, 0, r, T_MIDDLE >> 16);
++    case 4: return i_type(9, t_base(), r, (below(9) - 4) * 8);
++    default: return i_type(below(5) ? 9 : 8, r, r, below(3) ? (below(9) - 4) * 4 : (below(33) - 16) * 8);
++    }
++}
 +
 +static uint32_t t_plain(int fpu)
 +{
@@ -3121,7 +3927,9 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 +    static const uint8_t im[] = { 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x18, 0x19 };
 +    static const uint8_t md[] = { 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f };
 +    static const uint8_t mem_op[] = { 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2e, 0x37, 0x3f, 0x1a, 0x1b, 0x2c, 0x2d, 0x30, 0x38 };
-+    const uint32_t kind = below(fpu ? 24 : 12);
++    uint32_t kind = below(fpu ? 24 : 12);
++    if (below(12) == 0) { return t_move(); }
++    if (below(100) < t_memory) { kind = 9; }
 +    switch (kind) {
 +    case 0: case 1: case 2: return r_type(r3[below(sizeof(r3))], t_src(), t_src(), t_dst(), 0);
 +    case 3: case 4: return r_type(sh[below(sizeof(sh))], 0, t_src(), t_dst(), below(32));
@@ -3132,9 +3940,9 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 +        const uint32_t o = mem_op[below(sizeof(mem_op))];
 +        const int align = o == 0x20 || o == 0x24 || o == 0x28 ? 1 : o == 0x21 || o == 0x25 || o == 0x29 ? 2 : o == 0x37 || o == 0x3f || o == 0x34 || o == 0x3c ? 8 : (o == 0x22 || o == 0x26 || o == 0x2a || o == 0x2e || o == 0x1a || o == 0x1b || o == 0x2c || o == 0x2d) ? 1 : 4;
 +        const int store = (o >= 0x28 && o <= 0x2e) || o == 0x38 || o == 0x3c || o == 0x3f;
-+        return i_type(o, 16 + below(4), store ? t_src() : t_dst(), t_offset(align));
++        return i_type(o, t_base(), store ? t_src() : t_dst(), t_offset(align));
 +    }
-+    case 11: return below(3) ? i_type(0x23, 16 + below(4), t_dst(), t_offset(4))
++    case 11: return below(3) ? i_type(0x23, t_base(), t_dst(), t_offset(4))
 +        : below(2) ? (0x10u << 26) | (t_dst() << 16) | ((below(2) ? CP0_COUNT_REG : CP0_STATUS_REG + below(4)) << 11) /* MFC0 */
 +        : below(4) ? 0 /* a trap now and then */
 +        : below(2) ? r_type("\x30\x31\x32\x33\x34\x36"[below(6)], t_src(), t_src(), 0, 0) : i_type(1, t_src(), "\x08\x09\x0a\x0b\x0c\x0e"[below(6)], t_value());
@@ -3148,8 +3956,8 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 +        case 4: return f_type(0x14 + below(2), 0, b, c, 0x20 + below(2));
 +        case 5: return f_type(fmt, a, b, 0, 0x30 + below(16));
 +        case 6: { static const uint8_t m[] = { 0, 1, 2, 4, 5 }; const uint32_t x = m[below(5)]; return f_type(x, x == 2 ? t_dst() : x < 4 ? t_dst() : t_src(), x == 2 ? (below(2) ? 31 : 0) : a, 0, 0); }
-+        case 7: return i_type(below(2) ? 0x31 : 0x39, 16 + below(4), a, t_offset(4));
-+        case 8: return i_type(below(2) ? 0x35 : 0x3d, 16 + below(4), a, t_offset(8));
++        case 7: return i_type(below(2) ? 0x31 : 0x39, t_base(), a, t_offset(4));
++        case 8: return i_type(below(2) ? 0x35 : 0x3d, t_base(), a, t_offset(8));
 +        default: return f_type(6, t_src(), 31, 0, 0); /* CTC1 */
 +        }
 +    }
@@ -3210,66 +4018,231 @@ index 0000000000000000000000000000000000000000..e79ff0514576a4b575d618c84ac39037
 +    const struct t_state* end; /* how the last program ended: interpreted, compiled */
 +} t_report;
 +
++/* The words of the data pages that the program last looked at writes, in the
++ * order it writes them. */
++static uint32_t t_written[256];
++static int t_writes, t_looks;
++
++static void t_note_writes(struct r4300_core* r)
++{
++    const uint32_t* word = (const uint32_t*) t_dram(r->pc->addr);
++    /* a branch also runs the instruction after it */
++    const uint32_t w = t_is_branch(word[0]) ? word[1] : word[0], primary = w >> 26;
++    const uint32_t address = (uint32_t) r4300_regs(r)[field_rs(w)] + field_imm(w);
++    const int is_double = primary == 0x2c || primary == 0x2d || primary == 0x3c || primary == 0x3d || primary == 0x3f;
++    int i;
++    if (primary < 0x28 || primary == 0x2f || (primary >= 0x30 && primary < 0x38)) { return; }
++    for (i = 0; i <= is_double; ++i) {
++        const uint32_t at = ((address & UINT32_C(0xdffffffc)) & ~(4 * is_double)) + 4 * i;
++        if (t_writes < 256 && at - T_DATA < T_DATA_SIZE) { t_written[t_writes++] = at; }
++    }
++}
++
++static void t_run(const struct t_state* start, int first, int mode)
++{
++    struct r4300_core* r = &g_dev.r4300;
++    int steps = 0;
++    t_load(start);
++    wasm_jit_mode = mode;
++    r->delay_slot = 0;
++    r->skip_jump = 0;
++    generic_jump_to(r, T_CODE + 4 * first);
++    r->cp0.last_addr = T_CODE + 4 * first;
++    while (steps < 200000 && (r->pc->addr >> 13) == (T_CODE >> 13)) {
++        ++steps;
++        if (t_looks) { t_note_writes(r); }
++        r->pc->ops();
++    }
++    wasm_jit_mode = WASM_JIT_NEVER;
++    if (steps >= 200000) { ++t_report.endless; }
++}
++
++/* Nothing that was decoded or compiled in the test's pages is kept. */
++static void t_forget(void)
++{
++    struct precomp_block** blocks = g_dev.r4300.cached_interp.blocks;
++    int i;
++    for (i = 0; i < 2 * (3 + T_DATA_PAGES); ++i) {
++        const uint32_t page = i / 2 < 2 ? T_CODE + i / 2 * 0x1000 : i / 2 == 2 ? T_STOP : T_DATA + (i / 2 - 3) * 0x1000;
++        struct precomp_block* block = blocks[(page + (i % 2) * 0x20000000) >> 12];
++        if (block) { free(block->words); block->words = NULL; }
++    }
++    invalidate_r4300_cached_code(&g_dev.r4300, 0, 0);
++}
++
++/* The way DMA writes code. */
++static void t_put_code(const uint32_t* code, size_t size)
++{
++    memcpy(t_dram(T_CODE), code, size);
++    invalidate_r4300_cached_code(&g_dev.r4300, T_CODE, size);
++    invalidate_r4300_cached_code(&g_dev.r4300, T_CODE | 0x20000000, size);
++}
++
++/* The program and the state it starts from, for one seed. */
++static struct { int first, size; uint32_t code[T_MAX + 64]; } t_program;
++
++static void t_begin(uint32_t seed, struct t_state* start)
++{
++    struct r4300_core* r = &g_dev.r4300;
++    int i, fpu, size = 10;
++    t_seed = seed * 7919;
++    fpu = below(4) != 0;
++    size += below(90);
++    t_bases = below(3) ? 1 + below(2) : 5;
++    t_first_base = below(2);
++    t_memory = below(3) * 30;
++    /* now and then a program that runs on over the end of the page */
++    t_program.first = below(4) ? below(200) : 1024 - below(size);
++    t_program.size = size;
++    memset(t_program.code, 0, sizeof(t_program.code));
++    t_make(t_program.code, t_program.first, size, fpu);
++
++    for (i = 0; i < 34; ++i) { start->regs[i] = t_value(); }
++    start->regs[0] = 0;
++    for (i = 16; i < 20; ++i) { start->regs[i] = (int32_t) t_pointer(); }
++    start->regs[29] = (int32_t) t_pointer();
++    if (below(3) == 0) {
++        const uint32_t end = 0x80000000 + g_dev.rdram.dram_size;
++        uint32_t p;
++        switch (below(6)) {
++        case 0: p = 0x00001000; break; /* no mapping */
++        case 1: p = 0xa4001000; break; /* RSP memory */
++        case 2: p = end - below(0x40) * 4; break;
++        case 3: p = end - below(0x800); break;
++        case 4: p = 0x80000000 + below(0x400) * 4; break;
++        default: p = t_pointer() + below(8); break;
++        }
++        start->regs[t_base()] = (int32_t) p;
++    }
++    start->regs[26] = 1 + below(40);
++    for (i = 0; i < 32; ++i) { start->fpr[i] = t_float(); }
++    memcpy(start->cp0, r4300_cp0_regs(&r->cp0), sizeof(start->cp0));
++    start->cp0[CP0_STATUS_REG] = (start->cp0[CP0_STATUS_REG] & ~(CP0_STATUS_CU1 | CP0_STATUS_FR | CP0_STATUS_EXL | CP0_STATUS_ERL)) | (below(15) ? CP0_STATUS_CU1 : 0) | (below(3) ? CP0_STATUS_FR : 0);
++    start->cp0[CP0_COUNT_REG] = 0x10000000;
++    start->fcr31 = below(2) ? 0 : 0x800000 | below(4);
++    start->llbit = 0;
++    start->cycles = -100000000;
++    for (i = 0; i < T_DATA_SIZE; i += 8) {
++        const uint32_t p = t_pointer();
++        uint64_t v = below(3) == 0 ? ((uint64_t) p << 32) | p : below(2) ? t_float() : (uint64_t) t_value();
++        v = ((uint64_t) t_harmless(v >> 32) << 32) | t_harmless(v);
++        memcpy(start->data + i, &v, 8);
++    }
++    memset(start->first, 0x11, T_EDGE);
++    memset(start->last, 0x22, T_EDGE);
++    for (i = 0; i < SP_MEM_SIZE; ++i) { start->sp[i] = rnd(); }
++}
++
++/* To look at one: where it starts, its size, and its page. */
++EMSCRIPTEN_KEEPALIVE const uint32_t* wasm_jit_random_program(uint32_t seed)
++{
++    static struct t_state start;
++    t_begin(seed, &start);
++    return (const uint32_t*) &t_program;
++}
++
++/* One of the data pages also holds decoded code: mostly a single word that the
++ * program writes, so that exactly that write matters. Otherwise more of it. */
++static void t_decode_data(uint32_t seed)
++{
++    struct r4300_core* r = &g_dev.r4300;
++    const int single = t_writes > 0 && seed % 8 != 1;
++    const uint32_t start = single ? t_written[seed / 16 % t_writes] : (seed % 7 < 4 ? T_MIDDLE - 0x1000 : T_MIDDLE) + seed / 2 % 1024 * 4;
++    const uint32_t page = start & ~UINT32_C(0xfff), first = (start & 0xfff) / 4;
++    const uint32_t part = seed % 5 < 2 ? UINT32_C(0x80000000) : UINT32_C(0x10000000);
++    struct precomp_instr* code;
++    uint32_t i;
++    generic_jump_to(r, start | (seed & 8 ? 0x20000000 : 0));
++    cached_interp_recompile_block(r, (uint32_t*) t_dram(page), r->cached_interp.actual, r->pc->addr);
++    code = r->cached_interp.actual->block;
++    for (i = first; i < 1024; ++i) {
++        if (single ? i != first : (i + seed) * UINT32_C(0x9e3779b1) >= part) { code[i].ops = cached_interp_NOTCOMPILED; }
++    }
++}
++
++/* Which of the data pages, in both of their places, hold decoded code that is
++ * out of date: one bit each. */
++static uint32_t t_outdated(void)
++{
++    const char* invalid = g_dev.r4300.cached_interp.invalid_code;
++    uint32_t bits = 0;
++    int i;
++    for (i = 0; i < 2 * T_DATA_PAGES; ++i) { if (invalid[(T_DATA >> 12) + i / 2 + (i % 2) * 0x20000]) { bits |= 1u << i; } }
++    return bits;
++}
++
 +EMSCRIPTEN_KEEPALIVE const uint32_t* wasm_jit_random_programs(uint32_t seed, int count)
 +{
-+    static struct t_state start, end[2];
-+    static uint32_t code[T_MAX + 64];
++    /* The game goes on afterwards as if nothing had happened. */
++    static struct t_state start, end[2], game;
++    static struct mem_handler handlers[0x2000];
 +    struct r4300_core* r = &g_dev.r4300;
++    void* const game_memory = malloc(g_dev.rdram.dram_size);
 +    const int mode = wasm_jit_mode;
 +    uint32_t last;
 +    int i;
 +
++    /* No hardware but RSP memory: everything else is as empty as 0x01000000. */
++    memcpy(handlers, r->mem->handlers, sizeof(handlers));
++    for (i = RDRAM_MAX_SIZE >> 16; i < 0x2000; ++i) {
++        if (i != 0x0400) { r->mem->handlers[i] = handlers[0x0100]; }
++    }
++    t_save(&game);
++    memcpy(game_memory, g_dev.rdram.dram, g_dev.rdram.dram_size);
 +    g_cpu = r;
 +    memset(&t_report, 0, sizeof(t_report));
 +    for (last = seed + count; seed != last; ++seed) {
-+        int pass, first, fpu, size = 10;
-+        t_seed = seed * 7919;
-+        fpu = below(4) != 0;
-+        size += below(90);
-+        /* now and then a program that runs on over the end of the page */
-+        first = below(4) ? below(200) : 1024 - below(size);
-+        memset(code, 0, sizeof(code));
-+        t_make(code, first, size, fpu);
-+        memcpy(t_dram(T_CODE), code, sizeof(code));
++        const uint32_t* code = t_program.code;
++        uint32_t outdated[2];
++        int pass, first, size;
++        t_begin(seed, &start);
++        first = t_program.first;
++        size = t_program.size;
 +
-+        for (i = 0; i < 34; ++i) { start.regs[i] = t_value(); }
-+        start.regs[0] = 0;
-+        for (i = 16; i < 20; ++i) { start.regs[i] = (int32_t) ((below(3) ? T_DATA : T_DATA | 0x20000000) + below(0x100) * 8 + 0x800); }
-+        if (below(6) == 0) { start.regs[16 + below(4)] = (int32_t) (below(2) ? 0x00001000 : 0xa4000000); } /* no mapping, or RSP memory */
-+        start.regs[26] = 1 + below(40);
-+        for (i = 0; i < 32; ++i) { start.fpr[i] = t_float(); }
-+        memcpy(start.cp0, r4300_cp0_regs(&r->cp0), sizeof(start.cp0));
-+        start.cp0[CP0_STATUS_REG] = (start.cp0[CP0_STATUS_REG] & ~(CP0_STATUS_CU1 | CP0_STATUS_FR | CP0_STATUS_EXL | CP0_STATUS_ERL)) | (below(15) ? CP0_STATUS_CU1 : 0) | (below(3) ? CP0_STATUS_FR : 0);
-+        start.cp0[CP0_COUNT_REG] = 0x10000000;
-+        start.fcr31 = below(2) ? 0 : 0x800000 | below(4);
-+        start.llbit = 0;
-+        start.cycles = -100000000;
-+        for (i = 0; i < T_DATA_SIZE; i += 8) { const uint64_t v = below(2) ? t_float() : (uint64_t) t_value(); memcpy(start.data + i, &v, 8); }
-+        for (i = 0; i < SP_MEM_SIZE; ++i) { start.sp[i] = rnd(); }
++        t_writes = 0;
++        if (seed & 1) {
++            t_forget();
++            t_put_code(code, sizeof(t_program.code));
++            t_looks = 1;
++            t_run(&start, first, WASM_JIT_NEVER);
++            t_looks = 0;
++        }
 +
 +        for (pass = 0; pass < 2; ++pass) {
-+            int steps = 0;
++            t_forget();
 +            t_load(&start);
-+            invalidate_r4300_cached_code(r, 0, 0);
-+            if (seed & 1) { /* the data page also holds decoded code */
-+                generic_jump_to(r, T_DATA + 4 * (seed / 2 % 1024));
-+                cached_interp_recompile_block(r, (uint32_t*) t_dram(T_DATA), r->cached_interp.actual, r->pc->addr);
++            if (seed & 1) { t_decode_data(seed); }
++            if (pass == 1 && seed % 3) {
++                static uint32_t other[T_MAX + 64];
++                const int changes = below(4);
++                memcpy(other, code, sizeof(other));
++                for (i = 0; i < changes; ++i) {
++                    const int at = first + below(size);
++                    if (!t_is_branch(other[at]) && other[at] != i_type(9, 26, 26, -1)) { other[at] = below(3) ? 0 : i_type(9, 0, t_dst(), rnd()); }
++                }
++                t_put_code(other, sizeof(other));
++                t_run(&start, first, seed % 3 == 1 ? WASM_JIT_AT_ONCE : WASM_JIT_NEVER);
 +            }
-+            wasm_jit_mode = pass ? WASM_JIT_AT_ONCE : WASM_JIT_NEVER;
-+            r->delay_slot = 0;
-+            r->skip_jump = 0;
-+            generic_jump_to(r, T_CODE + 4 * first);
-+            r->cp0.last_addr = T_CODE + 4 * first;
-+            while (steps < 200000 && (r->pc->addr >> 13) == (T_CODE >> 13)) { ++steps; r->pc->ops(); }
-+            wasm_jit_mode = WASM_JIT_NEVER;
++            t_put_code(code, sizeof(t_program.code));
++            t_run(&start, first, pass ? WASM_JIT_AT_ONCE : WASM_JIT_NEVER);
 +            t_save(&end[pass]);
-+            if (steps >= 200000) { ++t_report.endless; }
++            outdated[pass] = t_outdated();
 +        }
 +        ++t_report.ran;
 +        if (end[0].pc != T_STOP) { ++t_report.left_early; }
-+        if (memcmp(&end[0], &end[1], sizeof(end[0])) != 0 && ++t_report.different == 1) { t_report.seed = seed; }
++        /* Compiled code may call more code out of date than necessary, not less. */
++        if ((memcmp(&end[0], &end[1], sizeof(end[0])) != 0 || (outdated[0] & ~outdated[1])) && ++t_report.different == 1) { t_report.seed = seed; }
 +    }
++    t_forget();
++    t_load(&game);
++    memcpy(g_dev.rdram.dram, game_memory, g_dev.rdram.dram_size);
++    free(game_memory);
++    memcpy(r->mem->handlers, handlers, sizeof(handlers));
 +    wasm_jit_mode = mode;
++    r->delay_slot = 0;
++    r->skip_jump = 0;
++    generic_jump_to(r, game.pc);
++    r->cp0.last_addr = game.last_addr;
 +    t_report.end = end;
 +    return (const uint32_t*) &t_report;
 +}
@@ -3348,10 +4321,10 @@ index cbdfa32f0b4722fa052a59e43675e09bbdd71b36..6d7513a732407fa3e248d5914ea067b3
  
          sp_delay_time = 0;
 diff --git a/src/jslib/corelib.js b/src/jslib/corelib.js
-index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..41227d041a39805912fb74f24f63481f72917f3e 100644
+index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..487da902c2c8a65f3698e0dc136fb396553af768 100644
 --- a/src/jslib/corelib.js
 +++ b/src/jslib/corelib.js
-@@ -6,12 +6,37 @@ mergeInto(LibraryManager.library, {
+@@ -6,12 +6,48 @@ mergeInto(LibraryManager.library, {
      }
    },
  
@@ -3363,14 +4336,25 @@ index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..41227d041a39805912fb74f24f63481f
      }
    },
  
-+  // Is it time for the next VI? `more`: for another one before the screen refreshes.
-+  webViDue: function(rate, more) {
-+    return Module.viDue ? Number(Module.viDue(rate, more !== 0)) : Number(more === 0);
++  // A turn begins. 0: nothing to do before the next screen refresh, 1: run a VI,
++  // 2: have the next turn soon, 3: show the picture that is held back and ask again.
++  webTurn: function(rate, held) {
++    return Module.turn ? Number(Module.turn(rate, held !== 0)) : held ? 3 : 1;
++  },
++
++  // A VI has been run. Have the next turn soon, instead of at the next refresh?
++  webTurnEnded: function(rate) {
++    return Module.turnEnded ? Number(Module.turnEnded(rate)) : 0;
 +  },
 +
 +  // Is the game so late that this picture had better not be drawn?
 +  webLeaveOutPicture: function() {
 +    return Module.leaveOutPicture ? Number(Module.leaveOutPicture()) : 0;
++  },
++
++  // A picture is ready. Hold it back until webTurn asks for it?
++  webHoldPicture: function() {
++    return Module.holdPicture ? Number(Module.holdPicture()) : 0;
 +  },
 +
 +  // Take the next turn as soon as the browser has seen to its events, instead of
@@ -3391,7 +4375,7 @@ index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..41227d041a39805912fb74f24f63481f
    // See https://emscripten.org/docs/porting/connecting_cpp_and_javascript/Interacting-with-code.html#javascript-limits-in-library-files
    requestFileSync__postset: '_requestFileSync();',
    requestFileSync: function() {
-@@ -146,152 +171,6 @@ mergeInto(LibraryManager.library, {
+@@ -146,152 +182,6 @@ mergeInto(LibraryManager.library, {
      }
    },
  
@@ -3545,7 +4529,7 @@ index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..41227d041a39805912fb74f24f63481f
      if (!Module.blockAccesses) {
        Module.blockAccesses = {};
 diff --git a/src/main/main.c b/src/main/main.c
-index 25cf8f8068140ae8d449b3956572770083ce15cb..74e884a0ddfbfa039a9be8a4828b9f3f8eb5b6e0 100644
+index 25cf8f8068140ae8d449b3956572770083ce15cb..b5ac86455fc4da9d8e7c82196b2cc413f7c3e9b3 100644
 --- a/src/main/main.c
 +++ b/src/main/main.c
 @@ -879,6 +879,7 @@ void new_frame(void)
@@ -3564,7 +4548,7 @@ index 25cf8f8068140ae8d449b3956572770083ce15cb..74e884a0ddfbfa039a9be8a4828b9f3f
  
  /* TODO: make a GameShark module and move that there */
  static void gs_apply_cheats(struct cheat_ctx* ctx)
-@@ -987,6 +989,51 @@ static void pause_loop(void)
+@@ -987,6 +989,74 @@ static void pause_loop(void)
      }
  }
  
@@ -3580,15 +4564,22 @@ index 25cf8f8068140ae8d449b3956572770083ce15cb..74e884a0ddfbfa039a9be8a4828b9f3f
 +});
 +
 +/* The browser's frame loop runs one VI per turn. The page keeps the time: it
-+ * says when the next VI is due, so nothing here ever has to wait. */
++ * says at the start of a turn what to do, so nothing here ever has to wait. */
++enum { TURN_WAIT, TURN_RUN, TURN_SOON, TURN_SHOW };
++
 +extern uint32_t viArrived;
 +extern uint32_t netplayPaused;
-+extern int webViDue(double rate, int more);
++extern int webTurn(double rate, int picture_held);
++extern int webTurnEnded(double rate);
 +extern void webGoOnSoon(void);
++extern int rice_web_picture_held(void);
++extern void rice_web_show_picture(void);
 +extern void beginStats(void);
 +extern void endStats(uint32_t recompiles, double rsp_ms, double dlist_ms, double rdp_ms, double present_ms, double audio_ms,
 +                     uint32_t pictures, uint32_t gl_calls, uint32_t sound_callbacks, uint32_t short_sound_callbacks,
-+                     uint32_t sound_gaps, uint32_t max_sound_callback_gap_ms, uint32_t sound_buffered_ms);
++                     uint32_t sound_gaps, uint32_t max_sound_callback_gap_ms, uint32_t sound_buffered_ms, double show_ms);
++
++static double web_show_ms; /* since the last turn that ran a VI */
 +
 +static double web_rate(void)
 +{
@@ -3597,26 +4588,42 @@ index 25cf8f8068140ae8d449b3956572770083ce15cb..74e884a0ddfbfa039a9be8a4828b9f3f
 +
 +int web_turn_begin(void)
 +{
-+    if (netplayPaused || !webViDue(web_rate(), 0)) { return 0; }
-+    n64_web_timing_reset();
-+    beginStats();
-+    return 1;
++    if (netplayPaused) { return 0; }
++    for (;;) {
++        switch (webTurn(web_rate(), rice_web_picture_held())) {
++        case TURN_RUN:
++            n64_web_timing_reset();
++            beginStats();
++            return 1;
++        case TURN_SHOW: { /* the picture that was held back; then ask again */
++            const double start = emscripten_get_now();
++            rice_web_show_picture();
++            web_show_ms += emscripten_get_now() - start;
++            break;
++        }
++        case TURN_SOON: /* as soon as the browser has seen to its events */
++            webGoOnSoon();
++            return 0;
++        default: /* at the next screen refresh */
++            return 0;
++        }
++    }
 +}
 +
 +void web_turn_end(uint32_t recompiles)
 +{
 +    const struct n64_web_timing* t = n64_web_timing_get();
 +    endStats(recompiles, t->rsp_ms, t->dlist_ms, t->rdp_ms, t->present_ms, t->audio_ms, t->pictures, t->gl_calls,
-+             t->sound[0], t->sound[1], t->sound[2], t->sound[3], t->sound[4]);
-+    /* Behind: go on as soon as the browser has seen to its events. */
-+    if (webViDue(web_rate(), 1)) { webGoOnSoon(); }
++             t->sound[0], t->sound[1], t->sound[2], t->sound[3], t->sound[4], web_show_ms);
++    web_show_ms = 0;
++    if (webTurnEnded(web_rate())) { webGoOnSoon(); }
 +}
 +#endif
 +
  /* called on vertical interrupt.
   * Allow the core to perform various things */
  void new_vi(void)
-@@ -995,14 +1042,24 @@ void new_vi(void)
+@@ -995,14 +1065,24 @@ void new_vi(void)
      timed_sections_refresh();
  #endif
  

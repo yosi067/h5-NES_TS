@@ -138,6 +138,7 @@ export let n64AudioOutputDiagnostics = createAudioOutputDiagnostics(audioOutputD
 
 let n64Telemetry = createN64Telemetry({
   readLeftOut: () => n64Pacer.leftOut,
+  readPlayback: () => n64Controls?.getAudioOutputDiagnostics?.().playback ?? null,
   onReport: report => {
     if (n64GlCallCounter) {
       const glCalls = n64GlCallCounter.snapshot();
@@ -174,14 +175,18 @@ let n64Telemetry = createN64Telemetry({
     const speed = report.emulationSpeed === null
       ? 'speed unknown'
       : `${report.emulatedViPerSecond?.toFixed(1)} VI/s = ${(report.emulationSpeed * 100).toFixed(1)}% speed`;
+    const { playback } = report;
+    const sound = playback
+      ? `sound broke off ${report.audioGaps} times (${playback.silentMs.toFixed(0)} ms), ` +
+        `stretched ${playback.stretches}, skipped ${playback.skips}, at least ${playback.leastMs?.toFixed(0) ?? '?'} ms left`
+      : `sound broke off ${report.audioGaps} times, short ${report.audioShortCallbacks}/${report.audioCallbacks} callbacks, ` +
+        `buffered ${report.audioBufferedMs.toFixed(0)} ms, max callback gap ${report.audioMaxCallbackGapMs.toFixed(0)} ms`;
     console.info(
       `[N64 perf] ${speed}, ${report.loopsPerSecond.toFixed(1)} loops/s, ` +
       `loop avg/max ${report.averageLoopMs.toFixed(1)}/${report.longestLoopMs.toFixed(1)} ms, over 25 ms ${report.longLoops}, ` +
       `core/RSP/present/audio ${perLoop(report.coreResidualMs)}/${perLoop(report.rspMs)}/${perLoop(report.presentMs)}/${perLoop(report.audioMs)} ms, ` +
-      `pictures ${(report.pictures * 1000 / report.elapsedMs).toFixed(1)}/s, left out ${report.leftOutPictures}, ` +
-      `WebGL commands ${(report.glCommands / Math.max(1, report.pictures)).toFixed(0)}/picture, recompiles ${report.recompiles}, ` +
-      `sound broke off ${report.audioGaps} times, short ${report.audioShortCallbacks}/${report.audioCallbacks} callbacks, ` +
-      `buffered ${report.audioBufferedMs.toFixed(0)} ms, max callback gap ${report.audioMaxCallbackGapMs.toFixed(0)} ms`,
+      `pictures ${(report.pictures * 1000 / report.elapsedMs).toFixed(1)}/s, left out ${report.leftOutPictures}, handed over ${n64Pacer.delay} refreshes later, ` +
+      `WebGL commands ${(report.glCommands / Math.max(1, report.pictures)).toFixed(0)}/picture, recompiles ${report.recompiles}, ${sound}`,
     );
 
     const benchmarkEvent = n64BenchmarkSession?.record(report);
@@ -372,8 +377,10 @@ export async function startN64Game(
       canvas: n64Canvas,
       romData,
       preMainLoop: gate.mayRun,
-      viDue: pacer.viDue,
+      turn: pacer.turn,
+      turnEnded: pacer.turnEnded,
       leaveOutPicture: pacer.leaveOutPicture,
+      holdPicture: pacer.holdPicture,
       beginStats: () => {
         finalizeN64Canvas();
         n64Telemetry.beginStats();

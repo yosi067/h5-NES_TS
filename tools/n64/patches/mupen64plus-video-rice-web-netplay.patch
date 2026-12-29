@@ -10,6 +10,609 @@ index fe1343a45f6246057ec072716635d9c6aac489be..8d2d2825267403addb5b79b75476a24b
  	$(SRCDIR)/RenderExt.cpp \
  	$(SRCDIR)/RenderTexture.cpp \
  	$(SRCDIR)/RSP_Parser.cpp \
+diff --git a/src/OGLCombiner.cpp b/src/OGLCombiner.cpp
+index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a93851a29 100644
+--- a/src/OGLCombiner.cpp
++++ b/src/OGLCombiner.cpp
+@@ -156,6 +156,65 @@ static const char *fragmentShaderFooter =
+ "gl_FragColor = outColor;\n"
+ "}\n";
+ 
++// Compiling a program takes the browser many milliseconds. Meanwhile this one does
++// the same with numbers in place of code: each input is made up of the two texels,
++// the shade and the result of cycle 1, as much of each as the uniforms say, and a
++// constant. What the shaders above do to the result comes after that.
++static const char *fragmentShaderAny =
++"#version " GLSL_VERSION "\n"
++"#ifdef GL_ES\n"
++"precision lowp float;\n"
++"#endif\n"
++"uniform vec4 uColorFrom[8];\n"
++"uniform vec4 uAlphaFrom[8];\n"
++"uniform vec4 uGreyFrom[2];\n" // C of the colours can be an alpha
++"uniform vec4 uConstant[8];\n"
++"uniform vec4 uBlendColor;\n"
++"uniform vec4 uFogColor;\n"
++"uniform vec4 uCoverage;\n"
++"uniform float uSecondCycle;\n"
++"uniform float uUseFog;\n"
++"uniform sampler2D uTex0;\n"
++"uniform sampler2D uTex1;\n"
++"varying vec2 vertexTexCoord0;\n"
++"varying vec2 vertexTexCoord1;\n"
++"varying float vertexFog;\n"
++"varying vec4 vertexShadeColor;\n"
++"\n"
++"#define COLOR(i) (texel0.rgb * uColorFrom[i].x + texel1.rgb * uColorFrom[i].y + vertexShadeColor.rgb * uColorFrom[i].z + outColor.rgb * uColorFrom[i].w + uConstant[i].rgb)\n"
++"#define ALPHA(i) (dot(alphas, uAlphaFrom[i]) + uConstant[i].a)\n"
++"#define COMBINE(a, b, c, d, cycle) vec4((COLOR(a) - COLOR(b)) * (COLOR(c) + dot(alphas, uGreyFrom[cycle])) + COLOR(d), (ALPHA(a) - ALPHA(b)) * ALPHA(c) + ALPHA(d))\n"
++"\n"
++"void main()\n"
++"{\n"
++"vec4 texel0 = texture2D(uTex0,vertexTexCoord0);\n"
++"vec4 texel1 = texture2D(uTex1,vertexTexCoord1);\n"
++"vec4 outColor = vec4(0.0);\n"
++"vec4 alphas = vec4(texel0.a, texel1.a, vertexShadeColor.a, 0.0);\n"
++"outColor = COMBINE(0, 1, 2, 3, 0);\n"
++"if( uSecondCycle > 0.5 ) {\n"
++"    alphas.w = outColor.a;\n"
++"    outColor = COMBINE(4, 5, 6, 7, 1);\n"
++"}\n"
++"float coverage = 1.0;\n"
++"if( uCoverage.x > 0.5 ) coverage = coverage * outColor.a;\n"
++"if( uCoverage.y > 0.5 ) {\n"
++"    coverage = step( 0.5, coverage );\n"
++"    outColor.a = coverage;\n"
++"}\n"
++"if( coverage < 0.1 ) discard;\n"
++"if( uCoverage.z > 0.5 && outColor.a < uBlendColor.a ) discard;\n"
++"if( uCoverage.w > 0.5 && outColor.a < fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))* 43758.5453) ) discard;\n"
++"if( uUseFog > 0.5 ) outColor.rgb = mix(uFogColor.rgb, outColor.rgb, vertexFog);\n"
++"gl_FragColor = outColor;\n"
++"}\n";
++
++#if EMSCRIPTEN
++#include <emscripten.h>
++#define COMPLETION_STATUS 0x91B1
++EM_JS(int, rice_web_tells_when_done, (void), { return GLctx.getExtension('KHR_parallel_shader_compile') ? 1 : 0; });
++#endif
++
+ static GLuint createShader( GLenum shaderType, const char* shaderSrc )
+ {
+     assert( shaderSrc != NULL );
+@@ -165,7 +224,13 @@ static GLuint createShader( GLenum shaderType, const char* shaderSrc )
+     glShaderSource(shader, 1, &shaderSrc, NULL); OPENGL_CHECK_ERRORS
+     glCompileShader(shader); OPENGL_CHECK_ERRORS
+ 
+-    GLint status;
++    return shader;
++};
++
++// Asks whether the shader could be compiled; the browser waits for that.
++static bool checkShader( GLuint shader, GLenum shaderType, const char* shaderSrc )
++{
++    GLint status = GL_FALSE;
+     glGetShaderiv(shader, GL_COMPILE_STATUS, &status); OPENGL_CHECK_ERRORS
+     if (status == GL_FALSE)
+     {
+@@ -196,12 +261,11 @@ static GLuint createShader( GLenum shaderType, const char* shaderSrc )
+         printf("Info log:\n%s\n", pInfoLog);
+         printf("GLSL code:\n%s\n", shaderSrc);
+ 
+-        glDeleteShader(shader); OPENGL_CHECK_ERRORS
+         delete[] pInfoLog;
+     }
+ 
+-    return shader;
+-};
++    return status != GL_FALSE;
++}
+ 
+ static GLuint createProgram(const GLuint vShader, GLuint fShader)
+ {
+@@ -221,7 +285,16 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
+ 
+     glLinkProgram(program);
+ 
+-    GLint status;
++    glDetachShader(program, vShader); OPENGL_CHECK_ERRORS
++    glDetachShader(program, fShader); OPENGL_CHECK_ERRORS
++
++    return program;
++}
++
++// Asks whether the program could be linked; the browser waits for that.
++static bool checkProgram( GLuint program )
++{
++    GLint status = GL_FALSE;
+     glGetProgramiv(program, GL_LINK_STATUS, &status); OPENGL_CHECK_ERRORS
+     if (status == GL_FALSE)
+     {
+@@ -237,38 +310,48 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
+         glGetProgramInfoLog(program, infoLogLength, NULL, pInfoLog); OPENGL_CHECK_ERRORS
+         printf("Info log:\n%s\n", pInfoLog);
+ 
+-        glDeleteProgram(program); OPENGL_CHECK_ERRORS
+         delete[] pInfoLog;
+     }
+ 
+-    glDetachShader(program, vShader); OPENGL_CHECK_ERRORS
+-    glDetachShader(program, fShader); OPENGL_CHECK_ERRORS
+-
+-    return program;
++    return status != GL_FALSE;
+ }
+ 
++static COGLColorCombiner *theCombiner = NULL;
++
+ COGLColorCombiner::COGLColorCombiner(CRender *pRender) :
+     CColorCombiner(pRender),
+     m_pOGLRender((OGLRender*)pRender),
++    m_tellsWhenDone(false),
+     m_currentProgram(CC_NULL_PROGRAM)
+ {
++    theCombiner = this;
++    for( int i=0; i<256; i++ ) m_found[i].id = -1;
++
+     m_vtxShader = createShader( GL_VERTEX_SHADER, vertexShaderStr );
++    checkShader( m_vtxShader, GL_VERTEX_SHADER, vertexShaderStr );
+ 
+     // Generate Fill program
+     GLuint frgShaderFill = createShader( GL_FRAGMENT_SHADER, fragmentFill );
+     m_fillProgram  = createProgram(m_vtxShader, frgShaderFill);
+     m_fillColorLoc = glGetUniformLocation(m_fillProgram,"uFillColor"); OPENGL_CHECK_ERRORS
+     glDeleteShader( frgShaderFill ); OPENGL_CHECK_ERRORS
++
++    GenerateAnyProgram();
+ }
+ 
+ COGLColorCombiner::~COGLColorCombiner()
+ {
++    if( theCombiner == this ) theCombiner = NULL;
++
+     if( glIsShader( m_vtxShader ) == GL_TRUE )
+         glDeleteShader(m_vtxShader); OPENGL_CHECK_ERRORS
+ 
+     if ( glIsProgram( m_fillProgram ) == GL_TRUE )
+         glDeleteProgram( m_fillProgram ); OPENGL_CHECK_ERRORS
+ 
++    if ( m_any.program != CC_NULL_PROGRAM )
++        glDeleteProgram( m_any.program ); OPENGL_CHECK_ERRORS
++
+     // Remove every created OpenGL programs
+     ShaderSaveType* saveType = NULL;
+     for( size_t i=0; i<m_generatedPrograms.size(); i++ )
+@@ -300,13 +383,11 @@ void COGLColorCombiner::InitCombinerCycleCopy(void)
+         shaderId = GenerateCopyProgram();
+     }
+ 
+-    const GLuint &program = m_generatedPrograms[shaderId].program;
+-    useProgram( program );
++    UseShader( shaderId );
+ 
+     m_pOGLRender->EnableTexUnit(0,TRUE);
+ 
+     GenerateCombinerSetting();
+-    GenerateCombinerSettingConstants( shaderId );
+ 
+     glEnableVertexAttribArray(VS_POSITION);
+     OPENGL_CHECK_ERRORS
+@@ -1140,15 +1221,6 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
+     genFragmentBlenderStr( newFrgStr );
+     strcat( newFrgStr, fragmentShaderFooter ); // (always the same)
+ 
+-    ////////////////////////////////////////////////////////////////////////////
+-    // Create the program
+-    ////////////////////////////////////////////////////////////////////////////
+-    GLuint frgShader = createShader( GL_FRAGMENT_SHADER, newFrgStr );
+-
+-    GLuint program = createProgram( m_vtxShader, frgShader );
+-
+-    glDeleteShader(frgShader); OPENGL_CHECK_ERRORS
+-
+     ////////////////////////////////////////////////////////////////////////////
+     // Generate and store the save ype
+     ////////////////////////////////////////////////////////////////////////////
+@@ -1169,13 +1241,8 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
+     //saveType.cvg_dst       = gRDP.otherMode.cvg_dst;
+     saveType.fog_enabled   = gRSP.bFogEnabled;
+     saveType.fog_in_blender = gRDP.bFogEnableInBlender;
+-    saveType.program       = program;
+-
+-    StoreUniformLocations( saveType );
+-
+-    m_generatedPrograms.push_back( saveType );
+ 
+-    return m_generatedPrograms.size()-1; // id of the shader save type
++    return StoreProgram( saveType );
+ }
+ 
+ GLuint COGLColorCombiner::GenerateCopyProgram()
+@@ -1188,15 +1255,6 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
+     genFragmentBlenderStr(newFrgStr);
+     strcat(newFrgStr, fragmentShaderFooter); // (always the same)
+ 
+-    ////////////////////////////////////////////////////////////////////////////
+-    // Create the program
+-    ////////////////////////////////////////////////////////////////////////////
+-    GLuint frgShader = createShader( GL_FRAGMENT_SHADER, newFrgStr );
+-
+-    GLuint program = createProgram( m_vtxShader, frgShader );
+-
+-    glDeleteShader(frgShader); OPENGL_CHECK_ERRORS
+-
+     ////////////////////////////////////////////////////////////////////////////
+     // Generate and store the save type
+     ////////////////////////////////////////////////////////////////////////////
+@@ -1212,15 +1270,254 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
+     saveType.cvg_x_alpha   = gRDP.otherMode.cvg_x_alpha;
+     saveType.fog_enabled   = gRSP.bFogEnabled;
+     saveType.fog_in_blender = gRDP.bFogEnableInBlender;
+-    saveType.program       = program;
+ 
+-    StoreUniformLocations( saveType );
++    return StoreProgram( saveType );
++}
++
++// Makes the program for the fragment shader in newFrgStr. Returns the id of the shader save type.
++int COGLColorCombiner::StoreProgram( ShaderSaveType &saveType )
++{
++    saveType.source = newFrgStr;
++
++    // Not everything that is told apart makes a difference
++    for( size_t i=0; i<m_generatedPrograms.size(); i++ )
++    {
++        if( m_generatedPrograms[i].source != saveType.source ) continue;
++        ShaderSaveType same = m_generatedPrograms[i];
++        same.combineMode1   = saveType.combineMode1;
++        same.combineMode2   = saveType.combineMode2;
++        same.cycle_type     = saveType.cycle_type;
++        same.key_enabled    = saveType.key_enabled;
++        same.alpha_compare  = saveType.alpha_compare;
++        same.aa_en          = saveType.aa_en;
++        same.alpha_cvg_sel  = saveType.alpha_cvg_sel;
++        same.cvg_x_alpha    = saveType.cvg_x_alpha;
++        same.fog_enabled    = saveType.fog_enabled;
++        same.fog_in_blender = saveType.fog_in_blender;
++        m_generatedPrograms.push_back( same );
++        return m_generatedPrograms.size()-1;
++    }
+ 
++    const GLuint frgShader = createShader( GL_FRAGMENT_SHADER, newFrgStr );
++    saveType.program   = createProgram( m_vtxShader, frgShader );
++    glDeleteShader(frgShader); OPENGL_CHECK_ERRORS
++    saveType.ready     = false;
+     m_generatedPrograms.push_back( saveType );
+ 
++    const Unfinished unfinished = { saveType.program, RiceGL::PictureNumber() };
++    m_unfinished.push_back( unfinished );
++    RiceGL::WatchProgress( true );
++
+     return m_generatedPrograms.size()-1;
+ }
+ 
++void COGLColorCombiner::GenerateAnyProgram()
++{
++    const GLuint shader = createShader( GL_FRAGMENT_SHADER, fragmentShaderAny );
++    m_any.program = createProgram( m_vtxShader, shader );
++    glDeleteShader( shader ); OPENGL_CHECK_ERRORS
++    if( !checkProgram( m_any.program ) )
++    {
++        glDeleteProgram( m_any.program ); OPENGL_CHECK_ERRORS
++        m_any.program = CC_NULL_PROGRAM;
++        return;
++    }
++    char name[] = "uColorFrom[0]", alphaName[] = "uAlphaFrom[0]", constantName[] = "uConstant[0]", greyName[] = "uGreyFrom[0]";
++    for( int i=0; i<8; i++ )
++    {
++        name[11] = alphaName[11] = constantName[10] = '0' + i;
++        m_any.colorFromLoc[i] = glGetUniformLocation( m_any.program, name );
++        m_any.alphaFromLoc[i] = glGetUniformLocation( m_any.program, alphaName );
++        m_any.constantLoc[i]  = glGetUniformLocation( m_any.program, constantName );
++    }
++    for( int i=0; i<2; i++ )
++    {
++        greyName[10] = '0' + i;
++        m_any.greyFromLoc[i] = glGetUniformLocation( m_any.program, greyName );
++    }
++    m_any.fogMaxMinLoc   = glGetUniformLocation( m_any.program, "uFogMinMax"   );
++    m_any.blendColorLoc  = glGetUniformLocation( m_any.program, "uBlendColor"  );
++    m_any.fogColorLoc    = glGetUniformLocation( m_any.program, "uFogColor"    );
++    m_any.tex0Loc        = glGetUniformLocation( m_any.program, "uTex0"        );
++    m_any.tex1Loc        = glGetUniformLocation( m_any.program, "uTex1"        );
++    m_any.secondCycleLoc = glGetUniformLocation( m_any.program, "uSecondCycle" );
++    m_any.coverageLoc    = glGetUniformLocation( m_any.program, "uCoverage"    );
++    m_any.useFogLoc      = glGetUniformLocation( m_any.program, "uUseFog"      );
++    m_tellsWhenDone = rice_web_tells_when_done() != 0;
++}
++
++// What the shaders for the current state do not do right either is left to them.
++bool COGLColorCombiner::AnyProgramCanDo()
++{
++    if( m_any.program == CC_NULL_PROGRAM ) return false;
++    if( gRDP.otherMode.cycle_type == CYCLE_TYPE_COPY ) return true;
++    if( gRDP.otherMode.cycle_type == CYCLE_TYPE_2 && gRDP.otherMode.key_en ) return false;
++    // There is no result yet in cycle 1
++    return m_sources[CS_COLOR_A0] != CCMUX_COMBINED && m_sources[CS_COLOR_B0] != CCMUX_COMBINED && m_sources[CS_COLOR_B0] != CCMUX_CENTER
++        && m_sources[CS_COLOR_C0] != CCMUX_COMBINED && m_sources[CS_COLOR_C0] != CCMUX_SCALE && m_sources[CS_COLOR_C0] != CCMUX_COMBINED_ALPHA
++        && m_sources[CS_COLOR_D0] != CCMUX_COMBINED && m_sources[CS_ALPHA_A0] != ACMUX_COMBINED && m_sources[CS_ALPHA_B0] != ACMUX_COMBINED
++        && m_sources[CS_ALPHA_D0] != ACMUX_COMBINED;
++}
++
++// Takes over a program that the browser has compiled. Asking for the result makes the page wait until
++// the browser has worked off everything it was given before: milliseconds in the middle of a picture.
++void COGLColorCombiner::FinishProgram( GLuint program )
++{
++    for( size_t i=0; i<m_unfinished.size(); i++ )
++    {
++        if( m_unfinished[i].program == program ) { m_unfinished.erase( m_unfinished.begin()+i ); break; }
++    }
++    if( m_unfinished.empty() ) RiceGL::WatchProgress( false );
++
++    const bool works = checkProgram( program );
++    bool explained = works;
++    for( size_t i=0; i<m_generatedPrograms.size(); i++ )
++    {
++        ShaderSaveType &saveType = m_generatedPrograms[i];
++        if( saveType.program != program ) continue;
++        saveType.ready = true;
++        if( works )
++        {
++            StoreUniformLocations( saveType );
++            continue;
++        }
++        if( !explained )
++        {
++            const GLuint shader = createShader( GL_FRAGMENT_SHADER, saveType.source.c_str() );
++            checkShader( shader, GL_FRAGMENT_SHADER, saveType.source.c_str() );
++            glDeleteShader( shader ); OPENGL_CHECK_ERRORS
++            explained = true;
++        }
++        // Without a program nothing is drawn
++        saveType.program = CC_NULL_PROGRAM;
++        saveType.fogMaxMinLoc = saveType.blendColorLoc = saveType.primColorLoc = saveType.envColorLoc = CC_INACTIVE_UNIFORM;
++        saveType.chromaKeyCenterLoc = saveType.chromaKeyScaleLoc = saveType.chromaKeyWidthLoc = CC_INACTIVE_UNIFORM;
++        saveType.lodFracLoc = saveType.primLodFracLoc = saveType.k5Loc = saveType.k4Loc = CC_INACTIVE_UNIFORM;
++        saveType.tex0Loc = saveType.tex1Loc = saveType.fogColorLoc = CC_INACTIVE_UNIFORM;
++    }
++    if( !works ) glDeleteProgram( program ); OPENGL_CHECK_ERRORS
++}
++
++// Called once per VI: finishes the next program when that is quick, because the browser has nothing else to do.
++void COGLColorCombiner::FinishOneProgram(void)
++{
++    if( theCombiner == NULL || theCombiner->m_unfinished.empty() ) return;
++
++    const std::vector<Unfinished> &unfinished = theCombiner->m_unfinished;
++    const bool quick = RiceGL::Idle();
++    for( size_t i=0; i<unfinished.size(); i++ )
++    {
++        // Always busy? The program that stands in takes the GPU longer, so not for ever
++        if( !quick && RiceGL::PictureNumber() - unfinished[i].startedIn < 200 ) return;
++        GLint done = GL_TRUE;
++        if( theCombiner->m_tellsWhenDone ) glGetProgramiv( unfinished[i].program, COMPLETION_STATUS, &done );
++        if( !done ) continue;
++        theCombiner->FinishProgram( unfinished[i].program );
++        return;
++    }
++}
++
++void COGLColorCombiner::UseShader( int shaderId )
++{
++    ShaderSaveType &saveType = m_generatedPrograms[shaderId];
++
++    if( !saveType.ready && !AnyProgramCanDo() ) FinishProgram( saveType.program );
++
++    if( saveType.ready )
++    {
++        useProgram( saveType.program );
++        GenerateCombinerSettingConstants( shaderId );
++    }
++    else
++    {
++        UseAnyProgram();
++    }
++}
++
++static void setVector( float *to, const float *from, int count ) { for( int i=0; i<count; i++ ) to[i] = from[i]; }
++
++void COGLColorCombiner::UseAnyProgram()
++{
++    enum { TEXEL0, TEXEL1, SHADE, RESULT };
++    const uint8 colors[8] = { m_sources[CS_COLOR_A0], m_sources[CS_COLOR_B0], m_sources[CS_COLOR_C0], m_sources[CS_COLOR_D0],
++                              m_sources[CS_COLOR_A1], m_sources[CS_COLOR_B1], m_sources[CS_COLOR_C1], m_sources[CS_COLOR_D1] };
++    const uint8 alphas[8] = { m_sources[CS_ALPHA_A0], m_sources[CS_ALPHA_B0], m_sources[CS_ALPHA_C0], m_sources[CS_ALPHA_D0],
++                              m_sources[CS_ALPHA_A1], m_sources[CS_ALPHA_B1], m_sources[CS_ALPHA_C1], m_sources[CS_ALPHA_D1] };
++    const bool copy = gRDP.otherMode.cycle_type == CYCLE_TYPE_COPY;
++    const float keyCenter[3] = { gRDP.keyCenterR/255.0f, gRDP.keyCenterG/255.0f, gRDP.keyCenterB/255.0f };
++    const float keyScale[3]  = { gRDP.keyScaleR/255.0f,  gRDP.keyScaleG/255.0f,  gRDP.keyScaleB/255.0f  };
++
++    useProgram( m_any.program );
++
++    for( int i=0; i<8; i++ )
++    {
++        const char input = "ABCDABCD"[i];
++        float color[4] = { 0 }, alpha[4] = { 0 }, grey[4] = { 0 }, constant[4] = { 0 };
++        const float *vector = NULL; // the constant colour
++        float same = 0.0f;          // or the same for red, green and blue
++
++        switch( copy ? (i == 3 ? CCMUX_TEXEL0 : CCMUX_0) : colors[i] )
++        {
++            case CCMUX_COMBINED :        color[RESULT] = 1.0f; break;
++            case CCMUX_TEXEL0 :          color[TEXEL0] = 1.0f; break;
++            case CCMUX_TEXEL1 :          color[TEXEL1] = 1.0f; break;
++            case CCMUX_PRIMITIVE :       vector = gRDP.fvPrimitiveColor; break;
++            case CCMUX_SHADE :           color[SHADE] = 1.0f; break;
++            case CCMUX_ENVIRONMENT :     vector = gRDP.fvEnvColor; break;
++            case 6 :                     // CCMUX_1, CCMUX_CENTER, CCMUX_SCALE
++                if( input == 'B' ) vector = keyCenter; else if( input == 'C' ) vector = keyScale; else same = 1.0f;
++                break;
++            case 7 :                     // CCMUX_K4, CCMUX_COMBINED_ALPHA; noise is 0
++                if( input == 'B' ) same = gRDP.K4/255.0f; else if( input == 'C' ) grey[RESULT] = 1.0f;
++                break;
++            case CCMUX_TEXEL0_ALPHA :    if( input == 'C' ) grey[TEXEL0] = 1.0f; break;
++            case CCMUX_TEXEL1_ALPHA :    if( input == 'C' ) grey[TEXEL1] = 1.0f; break;
++            case CCMUX_PRIMITIVE_ALPHA : if( input == 'C' ) same = gRDP.fvPrimitiveColor[3]; break;
++            case CCMUX_SHADE_ALPHA :     if( input == 'C' ) grey[SHADE] = 1.0f; break;
++            case CCMUX_ENV_ALPHA :       if( input == 'C' ) same = gRDP.fvEnvColor[3]; break;
++            case CCMUX_LOD_FRACTION :    if( input == 'C' ) same = gRDP.LODFrac/255.0f; break;
++            case CCMUX_PRIM_LOD_FRAC :   if( input == 'C' ) same = gRDP.primLODFrac/255.0f; break;
++            case CCMUX_K5 :              if( input == 'C' ) same = gRDP.K5/255.0f; break;
++            default :                    break;
++        }
++        if( vector ) setVector( constant, vector, 3 ); else constant[0] = constant[1] = constant[2] = same;
++
++        switch( copy ? (i == 3 ? ACMUX_TEXEL0 : ACMUX_0) : alphas[i] )
++        {
++            case 0 : // ACMUX_COMBINED, ACMUX_LOD_FRACTION
++                if( input == 'C' ) constant[3] = gRDP.LODFrac/255.0f; else alpha[RESULT] = 1.0f;
++                break;
++            case ACMUX_TEXEL0 :      alpha[TEXEL0] = 1.0f; break;
++            case ACMUX_TEXEL1 :      alpha[TEXEL1] = 1.0f; break;
++            case ACMUX_PRIMITIVE :   constant[3] = gRDP.fvPrimitiveColor[3]; break;
++            case ACMUX_SHADE :       alpha[SHADE] = 1.0f; break;
++            case ACMUX_ENVIRONMENT : constant[3] = gRDP.fvEnvColor[3]; break;
++            case 6 : // ACMUX_1, ACMUX_PRIM_LOD_FRAC
++                constant[3] = input == 'C' ? gRDP.primLODFrac/255.0f : 1.0f;
++                break;
++            default :                break;
++        }
++
++        glUniform4f( m_any.colorFromLoc[i], color[0], color[1], color[2], color[3] );
++        glUniform4f( m_any.alphaFromLoc[i], alpha[0], alpha[1], alpha[2], alpha[3] );
++        glUniform4f( m_any.constantLoc[i], constant[0], constant[1], constant[2], constant[3] );
++        if( input == 'C' ) glUniform4f( m_any.greyFromLoc[i/4], grey[0], grey[1], grey[2], grey[3] );
++    }
++
++    glUniform2f( m_any.fogMaxMinLoc, gRSPfFogMin, gRSPfFogMax );
++    glUniform4f( m_any.blendColorLoc, gRDP.fvBlendColor[0], gRDP.fvBlendColor[1], gRDP.fvBlendColor[2], gRDP.fvBlendColor[3] );
++    glUniform4f( m_any.fogColorLoc, gRDP.fvFogColor[0], gRDP.fvFogColor[1], gRDP.fvFogColor[2], gRDP.fvFogColor[3] );
++    glUniform1i( m_any.tex0Loc, 0 );
++    glUniform1i( m_any.tex1Loc, 1 );
++    glUniform1f( m_any.secondCycleLoc, gRDP.otherMode.cycle_type == CYCLE_TYPE_2 ? 1.0f : 0.0f );
++    glUniform4f( m_any.coverageLoc, gRDP.otherMode.cvg_x_alpha ? 1.0f : 0.0f,
++                                    gRDP.otherMode.alpha_cvg_sel ? 1.0f : 0.0f,
++                                    gRDP.otherMode.alpha_compare == RDP_ALPHA_COMPARE_THRESHOLD ? 1.0f : 0.0f,
++                                    gRDP.otherMode.alpha_compare == RDP_ALPHA_COMPARE_DITHER ? 1.0f : 0.0f );
++    glUniform1f( m_any.useFogLoc, gRDP.bFogEnableInBlender && gRSP.bFogEnabled ? 1.0f : 0.0f );
++    OPENGL_CHECK_ERRORS
++}
++
+ // Set vertex attribute pointers.
+ // The program must be bind before use this.
+ void COGLColorCombiner::GenerateCombinerSetting()
+@@ -1359,10 +1656,7 @@ void COGLColorCombiner::InitCombinerCycle12(void)
+         shaderId = GenerateCycle12Program();
+     }
+ 
+-    const GLuint &program = m_generatedPrograms[shaderId].program;
+-    useProgram( program );
+-
+-    GenerateCombinerSettingConstants( shaderId );
++    UseShader( shaderId );
+     GenerateCombinerSetting();
+     
+     m_pOGLRender->SetAllTexelRepeatFlag();
+@@ -1395,6 +1689,15 @@ void COGLColorCombiner::StoreUniformLocations( ShaderSaveType &saveType )
+ // Return -1 if no shader is found
+ int COGLColorCombiner::FindCompiledShaderId()
+ {
++    // The same few states come again and again
++    const bool copy = gRDP.otherMode.cycle_type == CYCLE_TYPE_COPY;
++    const uint32 mode1 = copy ? 0 : m_combineMode1, mode2 = copy ? 0 : m_combineMode2;
++    const uint32 other = gRDP.otherMode.cycle_type | (copy ? 0 : gRDP.otherMode.key_en) << 2 | gRDP.otherMode.alpha_compare << 3
++        | gRDP.otherMode.aa_en << 5 | gRDP.otherMode.alpha_cvg_sel << 6 | gRDP.otherMode.cvg_x_alpha << 7
++        | (gRSP.bFogEnabled ? 1 : 0) << 8 | (gRDP.bFogEnableInBlender ? 1 : 0) << 9;
++    Found &found = m_found[(mode1*0x9E3779B1u ^ mode2*0x85EBCA6Bu ^ other*0xC2B2AE35u) >> 24];
++    if( found.id >= 0 && found.mode1 == mode1 && found.mode2 == mode2 && found.other == other ) return found.id;
++
+     int shaderId = -1;
+     ShaderSaveType* saveType = NULL;
+     for( size_t i=0; i<m_generatedPrograms.size(); i++ )
+@@ -1439,6 +1742,10 @@ int COGLColorCombiner::FindCompiledShaderId()
+         } // end switch cycle type
+     } // end loop
+ 
++    found.mode1 = mode1;
++    found.mode2 = mode2;
++    found.other = other;
++    found.id    = shaderId;
+     return shaderId;
+ }
+ 
+diff --git a/src/OGLCombiner.h b/src/OGLCombiner.h
+index 83a31dffd7390f12426ffee535982acb549d1860..908eefa60bd55e64451bd963cf1af80a90449dc2 100644
+--- a/src/OGLCombiner.h
++++ b/src/OGLCombiner.h
+@@ -22,6 +22,7 @@
+ #ifndef _OGL_COMBINER_H_
+ #define _OGL_COMBINER_H_
+ 
++#include <string>
+ #include <vector>
+ 
+ #include "osal_opengl.h"
+@@ -38,6 +39,7 @@ class COGLColorCombiner : public CColorCombiner
+ public:
+     bool Initialize(void);
+     void InitCombinerBlenderForSimpleTextureDraw(uint32 tile=0);
++    static void FinishOneProgram(void);
+ protected:
+     friend class OGLDeviceBuilder;
+ 
+@@ -73,6 +75,8 @@ private:
+         //unsigned int clr_on_cvg;
+         //unsigned int cvg_dst;
+         GLuint program;
++        bool ready;          // the browser has compiled it, and the locations are known
++        std::string source;  // of the fragment shader
+         // Progam uniform locations
+         GLint fogMaxMinLoc;
+         GLint blendColorLoc;
+@@ -90,6 +94,19 @@ private:
+         GLint fogColorLoc;
+     } ShaderSaveType;
+ 
++    // A program that the browser may still be compiling
++    struct Unfinished { GLuint program; uint32 startedIn; }; // in which picture
++
++    // The program that was found for a state last
++    struct Found { uint32 mode1, mode2, other; int id; };
++
++    // The program that can do what the others do. The first four inputs are A, B, C and D of cycle 1.
++    struct AnyProgram {
++        GLuint program;
++        GLint colorFromLoc[8], alphaFromLoc[8], greyFromLoc[2], constantLoc[8];
++        GLint fogMaxMinLoc, blendColorLoc, fogColorLoc, tex0Loc, tex1Loc, secondCycleLoc, coverageLoc, useFogLoc;
++    };
++
+     void   genFragmentBlenderStr( char *newFrgStr );
+     GLuint GenerateCycle12Program();
+     GLuint GenerateCopyProgram();
+@@ -97,13 +114,23 @@ private:
+     void   GenerateCombinerSettingConstants( int shaderId );
+     void   StoreUniformLocations( ShaderSaveType &saveType );
+     int    FindCompiledShaderId();
++    int    StoreProgram( ShaderSaveType &saveType );
++    void   GenerateAnyProgram();
++    bool   AnyProgramCanDo();
++    void   FinishProgram( GLuint program );
++    void   UseShader( int shaderId );
++    void   UseAnyProgram();
+     void   useProgram( const GLuint &program );
+ 
+     GLuint m_vtxShader;    // Generate vertex shader once as it never change
+     GLuint m_fillProgram;  // Generate fill program once as it never change
+     GLint  m_fillColorLoc; // fill color uniform's program location
+ 
++    AnyProgram m_any;
++    bool   m_tellsWhenDone; // the browser can be asked whether it has compiled a program
++    std::vector<Unfinished> m_unfinished; // the oldest first
+     std::vector<ShaderSaveType> m_generatedPrograms;
++    Found  m_found[256];
+     GLuint m_currentProgram; // Used to avoid multiple glUseProgram calls
+ };
+ 
 diff --git a/src/OGLGraphicsContext.cpp b/src/OGLGraphicsContext.cpp
 index c3d4d0df4eafba68f7307864a42f313b190964ce..359b6f36f92eea71ecd580260ef5d301d6d4083a 100644
 --- a/src/OGLGraphicsContext.cpp
@@ -96,10 +699,10 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a42a272ec4970ecab3f59e5a8b7374d4
          TriggerDPInterrupt();
 diff --git a/src/RiceGLState.cpp b/src/RiceGLState.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f546294ceb98d
+index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d479fb9069
 --- /dev/null
 +++ b/src/RiceGLState.cpp
-@@ -0,0 +1,707 @@
+@@ -0,0 +1,743 @@
 +/* RiceGLState.cpp - what the plugin's OpenGL calls become in the web build.
 + *
 + * This program is free software; you can redistribute it and/or modify
@@ -120,7 +723,9 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 + *   the triangles are simply added to the last draw.
 + * - All vertices have one layout and are collected in one array.
 + * - At the end of the picture the vertices are uploaded in one go and the
-+ *   commands are carried out.
++ *   commands are carried out. The page can have that wait until the moment the
++ *   picture is to be shown: some pictures take longer to make than others, and
++ *   shown as soon as they are ready they would come at uneven intervals.
 + */
 +#if EMSCRIPTEN
 +
@@ -128,10 +733,18 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +#include "osal_opengl.h"
 +#include "RiceGLState.h"
 +
++#include <emscripten.h>
 +#include <stdint.h>
 +#include <string.h>
 +
 +#include <vector>
++
++/* A mark behind everything the browser was given so far. */
++EM_JS(void, rice_web_set_mark, (void), {
++    if (!GLctx.fenceSync) return;
++    if (GLctx.h5Mark) GLctx.deleteSync(GLctx.h5Mark);
++    GLctx.h5Mark = GLctx.fenceSync(GLctx.SYNC_GPU_COMMANDS_COMPLETE, 0);
++});
 +
 +namespace
 +{
@@ -158,6 +771,9 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +uint32_t lists;              /* display lists since the game last changed pictures */
 +uint32_t listsPerPicture = 1;
 +uint32_t pictures, glCalls;  /* for the statistics */
++uint32_t pictureNumber;
++bool held;                   /* a complete picture waits to be shown */
++bool watched;                /* see Idle */
 +
 +Command &Add(Op op, GLuint a = 0, GLuint b = 0)
 +{
@@ -441,9 +1057,24 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +    }
 +}
 +
++void Show()
++{
++    held = false;
++    if (commands.empty() && !pictureOpen) { return; }
++    Flush();
++    if (watched) { rice_web_set_mark(); }
++    glFlush();
++    pictureOpen = false;
++    ++pictureNumber;
++}
++
++/* What is listed has to be carried out before the next call. */
++void CatchUp() { if (held) { Show(); } else { Flush(); } }
++
 +/* Room for `count` more vertices, to be drawn in the wanted state. */
 +Vertex *Reserve(int count)
 +{
++    if (held) { Show(); }
 +    if (vertexCount + count > MAX_VERTICES) { Flush(); }
 +    for (GLuint unit = 0; unit < UNITS; ++unit) { wanted.texture[unit] = UsesUnit(unit) ? bound[unit] : listed.texture[unit]; }
 +    if (memcmp(&wanted, &listed, sizeof(listed)) != 0 || ObjectsDirty())
@@ -465,7 +1096,7 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +void PrepareUpload()
 +{
 +    const GLuint name = bound[wantedUnit];
-+    if (textures[name].list == listNumber) { Flush(); }
++    if (textures[name].list == listNumber) { CatchUp(); }
 +    SetUnit(UPLOAD_UNIT);
 +    glBindTexture(GL_TEXTURE_2D, name);
 +}
@@ -598,26 +1229,29 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +    vertexCount = 0;
 +}
 +
-+static void Show()
-+{
-+    if (commands.empty() && !pictureOpen) { return; }
-+    Flush();
-+    glFlush();
-+    pictureOpen = false;
-+}
++EM_JS(int, rice_web_passed_mark, (void), {
++    return GLctx.h5Mark && GLctx.getSyncParameter(GLctx.h5Mark, GLctx.SYNC_STATUS) === GLctx.SIGNALED ? 1 : 0;
++});
++
++void RiceGL::WatchProgress(bool on) { watched = on; }
++bool RiceGL::Idle() { return watched && commands.empty() && !pictureOpen && rice_web_passed_mark(); }
++
++extern "C" int webHoldPicture(void);
 +
 +/* The game has finished a display list. That is the whole picture, unless the
-+ * last one took more of them; show it now and not only when the game changes to
-+ * it, which is one VI later. */
++ * last one took more of them; show it now, or when the page wants it, and not
++ * only when the game changes to it, which is one VI later. */
 +void RiceGL::EndList()
 +{
-+    if (++lists >= listsPerPicture) { Show(); }
++    if (++lists < listsPerPicture) { return; }
++    /* The browser shows what has been drawn already, so it has to be all or nothing. */
++    if (!pictureOpen && !commands.empty() && webHoldPicture()) { held = true; } else { Show(); }
 +}
 +
 +/* The game changes to the next picture. */
 +void RiceGL::EndFrame()
 +{
-+    Show();
++    if (!held) { Show(); }
 +    if (lists > 0) {
 +        listsPerPicture = lists;
 +        lists = 0;
@@ -625,7 +1259,11 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +    }
 +}
 +
++uint32_t RiceGL::PictureNumber() { return pictureNumber; }
++
 +extern "C" int rice_web_picture_open(void) { return pictureOpen; }
++extern "C" int rice_web_picture_held(void) { return held; }
++extern "C" void rice_web_show_picture(void) { Show(); }
 +
 +extern "C" void rice_web_take_counts(uint32_t *pictureCount, uint32_t *callCount)
 +{
@@ -650,6 +1288,7 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +
 +void RiceGL::Clear(GLbitfield mask)
 +{
++    if (held) { Show(); }
 +    ListClearState();
 +    if ((mask & GL_COLOR_BUFFER_BIT) && memcmp(clearColor, listedClearColor, sizeof(clearColor)) != 0)
 +    {
@@ -670,7 +1309,7 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +
 +void RiceGL::DeleteProgram(GLuint program)
 +{
-+    Flush();
++    CatchUp();
 +    glDeleteProgram(program);
 +    if (program < programs.size()) { programs[program] = Program(); }
 +}
@@ -681,7 +1320,7 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +    {
 +        const GLuint name = names[i];
 +        if (name == 0 || name >= textures.size()) { continue; }
-+        if (textures[name].list == listNumber) { Flush(); }
++        if (textures[name].list == listNumber) { CatchUp(); }
 +        /* Deleting unbinds, and the name can be used for a new texture. */
 +        for (int unit = 0; unit < ALL_UNITS; ++unit) { if (bound[unit] == name) { bound[unit] = 0; } }
 +        for (int unit = 0; unit < UNITS; ++unit) { if (listed.texture[unit] == name) { listed.texture[unit] = 0; } }
@@ -753,7 +1392,7 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 +
 +void RiceGL::ReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels)
 +{
-+    Flush();
++    CatchUp();
 +    glReadPixels(x, y, width, height, format, type, pixels);
 +}
 +
@@ -810,10 +1449,10 @@ index 0000000000000000000000000000000000000000..a4992de734f55681adcbbed5b32f5462
 \ No newline at end of file
 diff --git a/src/RiceGLState.h b/src/RiceGLState.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..74f67b7e00a18a5cc8d88f4a77c4823340ecaa8b
+index 0000000000000000000000000000000000000000..fd51e7711df1e3e7f81b9b48f410c24852587ee4
 --- /dev/null
 +++ b/src/RiceGLState.h
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,106 @@
 +/* RiceGLState.h - what the plugin's OpenGL calls become in the web build.
 + * See RiceGLState.cpp. Included at the end of osal_opengl.h.
 + *
@@ -834,6 +1473,12 @@ index 0000000000000000000000000000000000000000..74f67b7e00a18a5cc8d88f4a77c48233
 +    void EndList();
 +    /* The game changes to the next picture. */
 +    void EndFrame();
++    /* Goes up with every picture. */
++    uint32_t PictureNumber();
++    /* Is the browser done with all it was given? Asking it for anything makes
++     * the page wait for that. Known only while it is being watched. */
++    void WatchProgress(bool on);
++    bool Idle();
 +
 +    void ActiveTexture(GLenum unit);
 +    void AttachShader(GLuint program, GLuint shader);
@@ -929,6 +1574,30 @@ index 3b55ff959a58c51b2b8c998a40a3d45eb5dd8cca..48e98f46435d5e747f8bcd5338088de7
  
          pEntry->pTexture->EndUpdate(&di);
          return;
+diff --git a/src/Video.cpp b/src/Video.cpp
+index f35592e54c467b25d30af0a8215fb703630aa66e..384a35bc39a4f1973537a0b390b8d62a85ba5500 100644
+--- a/src/Video.cpp
++++ b/src/Video.cpp
+@@ -38,6 +38,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "DeviceBuilder.h"
+ #include "FrameBuffer.h"
+ #include "GraphicsContext.h"
++#if EMSCRIPTEN
++#include "OGLCombiner.h"
++#endif
+ #include "RSP_Parser.h"
+ #include "Render.h"
+ #include "TextureFilters.h"
+@@ -864,6 +867,9 @@ RomOpen
+ //---------------------------------------------------------------------------------------
+ EXPORT void CALL UpdateScreen(void)
+ {
++#if EMSCRIPTEN
++    COGLColorCombiner::FinishOneProgram();
++#endif
+     if(options.bShowFPS)
+     {
+         static unsigned int lastTick=0;
 diff --git a/src/osal_opengl.h b/src/osal_opengl.h
 index 1f8ead67fd320aace53b6611ce0f6736b9872c27..51ad68291927bf607ddbdc19732838eb9b1f11b2 100644
 --- a/src/osal_opengl.h

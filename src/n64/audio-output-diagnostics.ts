@@ -1,3 +1,5 @@
+import type { N64AudioPlayback } from './telemetry';
+
 export interface N64AudioOutputBridge {
   port: MessagePort | null;
   sampleRate: number | null;
@@ -9,6 +11,7 @@ export interface N64AudioOutputBridge {
   routeState?: string;
   acknowledged?: boolean;
   heartbeatAgeMs?: number | null;
+  playback?: N64AudioPlayback | null;
   lastError?: string | null;
   failures?: number;
 }
@@ -31,6 +34,8 @@ export interface N64AudioOutputReport {
   longestGapFrames: number;
   droppedFrames: number;
   dropEvents: number;
+  stretchedFrames: number;
+  stretchEvents: number;
   queueMinFrames: number | null;
   queueMaxFrames: number | null;
 }

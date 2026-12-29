@@ -1,5 +1,5 @@
 diff --git a/src/main.c b/src/main.c
-index be6dbc1f900923c5046f3ec3ca2ad21458265ffe..d75e862eac2a1bfd139022d2bee495f120e066e0 100644
+index be6dbc1f900923c5046f3ec3ca2ad21458265ffe..227494b9a827d9eea4280bc57dbad6b70ff278f3 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -380,6 +380,15 @@ EXPORT void CALL AiLenChanged(void)
@@ -18,8 +18,34 @@ index be6dbc1f900923c5046f3ec3ca2ad21458265ffe..d75e862eac2a1bfd139022d2bee495f1
  EXPORT int CALL InitiateAudio(AUDIO_INFO Audio_Info)
  {
      if (!l_PluginInit)
+@@ -491,6 +500,11 @@ static int VolumeGetUnmutedLevel(void)
+     return VolPercent;
+ }
+ 
++int PlaybackVolume(void)
++{
++    return VolSDL;
++}
++
+ // Sets the volume level based on the contents of VolPercent and VolIsMuted
+ static void VolumeCommit(void)
+ {
+diff --git a/src/main.h b/src/main.h
+index 8f95d489157dd920b3f1fc1a41a93e35dd4b367d..687ab0110b60d78d1911f09f6822f25ea4699adb 100644
+--- a/src/main.h
++++ b/src/main.h
+@@ -40,6 +40,9 @@ enum {
+ 
+ void SetPlaybackVolume(void);
+ 
++/* From 0 to SDL_MIX_MAXVOLUME (128). */
++int PlaybackVolume(void);
++
+ size_t ResampleAndMix(void* resampler, const struct resampler_interface* iresampler,
+         void* mix_buffer,
+         const void* src, size_t src_size, unsigned int src_freq,
 diff --git a/src/sdl_backend.c b/src/sdl_backend.c
-index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b079939e0e 100644
+index 87719170767c519941ca7779f0633d398248db5c..1e55eed9a4eaa2326827e43f1279520c8114c423 100644
 --- a/src/sdl_backend.c
 +++ b/src/sdl_backend.c
 @@ -35,6 +35,7 @@
@@ -30,13 +56,12 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
  
  #define M64P_PLUGIN_PROTOTYPES 1
  #include "m64p_common.h"
-@@ -65,7 +66,13 @@
+@@ -65,7 +66,12 @@
  #define SDL_UnlockAudio() SDL_UnlockAudioDevice(sdl_backend->device)
  #define SDL_PauseAudio(A) SDL_PauseAudioDevice(sdl_backend->device, A)
  #define SDL_CloseAudio() SDL_CloseAudioDevice(sdl_backend->device)
 +#if EMSCRIPTEN
-+/* Take the browser's own rate: the samples are converted only once, and the
-+ * page's AudioWorklet gets them at the rate at which it plays them. */
++/* Take the browser's own rate, so that the samples are converted only once. */
 +#define SDL_OpenAudio(A, B) ((sdl_backend->device = SDL_OpenAudioDevice(NULL, 0, A, B, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE)) - 1)
 +#else
  #define SDL_OpenAudio(A, B) ((sdl_backend->device = SDL_OpenAudioDevice(NULL, 0, A, B, 0)) - 1)
@@ -44,7 +69,7 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
  struct sdl_backend
  {
      SDL_AudioDeviceID device;
-@@ -102,6 +109,16 @@ struct sdl_backend
+@@ -102,6 +108,16 @@ struct sdl_backend
  
      unsigned int underrun_count;
  
@@ -61,7 +86,7 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
      unsigned int error;
  
      /* Resampler */
-@@ -117,6 +134,7 @@ struct sdl_backend
+@@ -117,6 +133,7 @@ struct sdl_backend
          SDL_AUDIO_ISBIGENDIAN(x) ? "BE" : "LE"
  
  
@@ -69,26 +94,30 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
  static void my_audio_callback(void* userdata, unsigned char* stream, int len)
  {
      struct sdl_backend* sdl_backend = (struct sdl_backend*)userdata;
-@@ -146,6 +164,120 @@ static void my_audio_callback(void* userdata, unsigned char* stream, int len)
+@@ -146,6 +163,133 @@ static void my_audio_callback(void* userdata, unsigned char* stream, int len)
          memset(stream, 0, len);
      }
  }
 +#endif
 +
 +#if EMSCRIPTEN
-+EM_JS(void, audio_web_push_samples, (const void* stream, int len), {
-+    if (!Module.n64AudioWorkletPort || len <= 0)
-+        return;
-+    const sampleCount = len >> 1;
-+    const samples = new Float32Array(sampleCount);
-+    const source = stream >> 1;
-+    for (let index = 0; index < sampleCount; ++index)
-+        samples[index] = HEAP16[source + index] / 32768;
-+    Module.n64AudioWorkletPort.postMessage({ type: 'samples', samples }, [samples.buffer]);
-+});
-+
 +/* Sound in the browser
 + * --------------------
++ * The page's AudioWorklet (public/n64-audio-worklet.js) gets every piece of
++ * sound the moment the console makes it, and converts and paces it on the
++ * browser's sound thread. Only that way does the sound go on while the page is
++ * busy. Returns 0 while there is no AudioWorklet. */
++EM_JS(int, audio_web_send, (const void* samples, int len, unsigned int rate, int volume, int swapped), {
++    if (!Module.n64AudioWorkletPort)
++        return 0;
++    const copy = HEAP16.slice(samples >> 1, (samples + len) >> 1);
++    Module.n64AudioWorkletPort.postMessage(
++        { type: 'samples', samples: copy, rate, gain: volume / 128, swapped: !!swapped }, [copy.buffer]);
++    return 1;
++});
++
++/* Without it (it takes a moment to start, and pages without https have none)
++ * SDL asks for the sound here, on the busy main thread.
 + * The emulated console fills the buffer and the browser empties it, each with
 + * its own clock and its own hitches. Two rules keep the sound whole and close
 + * to the picture:
@@ -179,7 +208,6 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
 +        memset(stream + played * SDL_SAMPLE_BYTES, 0, len - played * SDL_SAMPLE_BYTES);
 +    }
 +    web->buffered_ms = (unsigned int)(sdl_backend->level * 1000 / sdl_backend->output_frequency);
-+    audio_web_push_samples(stream, played * SDL_SAMPLE_BYTES);
 +}
 +
 +const struct sdl_web_stats* sdl_get_web_stats(const struct sdl_backend* sdl_backend)
@@ -187,10 +215,20 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
 +    return &sdl_backend->web;
 +}
 +#endif
++
++#if EMSCRIPTEN
++static void start_filling(struct sdl_backend* sdl_backend)
++{
++    consume_cbuff_data(&sdl_backend->primary_buffer, sdl_backend->primary_buffer.head);
++    sdl_backend->filling = 1;
++    sdl_backend->level = sdl_backend->wanted = sdl_backend->target;
++    sdl_backend->raise = 0;
++}
++#endif
  
  static size_t new_primary_buffer_size(const struct sdl_backend* sdl_backend)
  {
-@@ -182,6 +314,9 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
+@@ -182,6 +326,9 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
      {
          DebugMessage(M64MSG_VERBOSE, "sdl_init_audio_device(): SDL Audio sub-system already initialized.");
  
@@ -200,7 +238,7 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
          SDL_PauseAudio(1);
          SDL_CloseAudio();
  
-@@ -218,7 +353,11 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
+@@ -218,7 +365,11 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
      desired.format = AUDIO_S16SYS;
      desired.channels = 2;
      desired.samples = sdl_backend->secondary_buffer_size;
@@ -212,7 +250,7 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
      desired.userdata = sdl_backend;
  
      DebugMessage(M64MSG_VERBOSE, "Requesting frequency: %iHz.", desired.freq);
-@@ -231,6 +370,9 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
+@@ -231,6 +382,9 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
          sdl_backend->error = 1;
          return;
      }
@@ -222,20 +260,18 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
      if (desired.format != obtained.format)
      {
          DebugMessage(M64MSG_WARNING, "Obtained audio format (" AFMT_FMTSPEC ") differs from requested (" AFMT_FMTSPEC ").", AFMT_ARGS(obtained.format), AFMT_ARGS(desired.format));
-@@ -256,6 +398,12 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
+@@ -256,6 +410,10 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
      resize_primary_buffer(sdl_backend, new_primary_buffer_size(sdl_backend));
      sdl_backend->mix_buffer = realloc(sdl_backend->mix_buffer, sdl_backend->secondary_buffer_size * SDL_SAMPLE_BYTES);
  
 +#if EMSCRIPTEN
-+    sdl_backend->filling = 1;
-+    sdl_backend->level = sdl_backend->wanted = sdl_backend->target;
-+    sdl_backend->raise = 0;
++    start_filling(sdl_backend);
 +#endif
 +
      /* preset the last callback time */
      if (sdl_backend->last_cb_time == 0) {
          sdl_backend->last_cb_time = SDL_GetTicks();
-@@ -274,6 +422,9 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
+@@ -274,6 +432,9 @@ static void sdl_init_audio_device(struct sdl_backend* sdl_backend)
  
  static void release_audio_device(struct sdl_backend* sdl_backend)
  {
@@ -245,7 +281,38 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
      if (SDL_WasInit(SDL_INIT_AUDIO) != 0) {
          SDL_PauseAudio(1);
          SDL_CloseAudio();
-@@ -423,6 +574,7 @@ void sdl_push_samples(struct sdl_backend* sdl_backend, const void* src, size_t s
+@@ -367,7 +528,14 @@ void sdl_set_frequency(struct sdl_backend* sdl_backend, unsigned int frequency)
+         return;
+ 
+     sdl_backend->input_frequency = frequency;
++#if EMSCRIPTEN
++    /* The browser plays at its own rate whatever the console's rate is. Opening
++     * the device again would only break the sound, for as long as it takes. */
++    resize_primary_buffer(sdl_backend, new_primary_buffer_size(sdl_backend));
++    start_filling(sdl_backend);
++#else
+     sdl_init_audio_device(sdl_backend);
++#endif
+ }
+ 
+ 
+@@ -384,6 +552,15 @@ void sdl_push_samples(struct sdl_backend* sdl_backend, const void* src, size_t s
+     }
+     size = (size / 4) * 4;
+ 
++#if EMSCRIPTEN
++    /* In memory the right channel comes first, see below. */
++    if (audio_web_send(src, size, sdl_backend->input_frequency * sdl_backend->speed_factor / 100,
++            PlaybackVolume(), !sdl_backend->swap_channels)) {
++        if (!sdl_backend->filling || sdl_backend->primary_buffer.head > 0) { start_filling(sdl_backend); }
++        return;
++    }
++#endif
++
+     /* We need to lock audio before accessing cbuff */
+     SDL_LockAudio();
+     unsigned char* dst = cbuff_head(&sdl_backend->primary_buffer, &available);
+@@ -423,6 +600,7 @@ void sdl_push_samples(struct sdl_backend* sdl_backend, const void* src, size_t s
  }
  
  
@@ -253,7 +320,7 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
  static size_t estimate_level_at_next_audio_cb(struct sdl_backend* sdl_backend)
  {
      size_t available;
-@@ -444,7 +596,19 @@ static size_t estimate_level_at_next_audio_cb(struct sdl_backend* sdl_backend)
+@@ -444,7 +622,19 @@ static size_t estimate_level_at_next_audio_cb(struct sdl_backend* sdl_backend)
  
      return expected_level;
  }
@@ -273,7 +340,7 @@ index 87719170767c519941ca7779f0633d398248db5c..53aa228d9faafc77798ac671f405a5b0
  void sdl_synchronize_audio(struct sdl_backend* sdl_backend)
  {
      enum { TOLERANCE_MS = 10 };
-@@ -479,6 +643,7 @@ void sdl_synchronize_audio(struct sdl_backend* sdl_backend)
+@@ -479,6 +669,7 @@ void sdl_synchronize_audio(struct sdl_backend* sdl_backend)
          sdl_backend->paused_for_sync = 0;
      }
  }

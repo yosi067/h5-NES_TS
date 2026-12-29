@@ -16,6 +16,8 @@ export interface N64LoopStats {
   audioMaxCallbackGapMs: number;
   /** 核心裡還有多少毫秒的聲音等著播放（平均）。 */
   audioBufferedMs: number;
+  /** 這一圈開始之前，把留著的畫面交給螢幕花的時間。 */
+  showMs: number;
 }
 
 /** 核心呼叫 endStats 時的參數順序。 */
@@ -25,11 +27,25 @@ export function readN64LoopStats(values: number[]): N64LoopStats {
     recompiles: at(0), rspMs: at(1), dlistMs: at(2), rdpMs: at(3), presentMs: at(4), audioMs: at(5),
     pictures: at(6), glCommands: at(7),
     audioCallbacks: at(8), audioShortCallbacks: at(9), audioGaps: at(10),
-    audioMaxCallbackGapMs: at(11), audioBufferedMs: at(12),
+    audioMaxCallbackGapMs: at(11), audioBufferedMs: at(12), showMs: at(13),
   };
 }
 
+/** 播放端（public/n64-audio-worklet.js）每秒交出來的數字；除了 leastMs，都從接上開始一直累加。 */
+export interface N64AudioPlayback {
+  /** 聲音斷了幾次、一共多久。 */
+  breaks: number;
+  silentMs: number;
+  /** 快不夠時多放一小段、剩太多時跳過一小段的次數；聽不太出來。 */
+  stretches: number;
+  skips: number;
+  /** 最近五秒裡，最少的時候還剩多少聲音沒放。 */
+  leastMs: number | null;
+}
+
 export interface N64TelemetryReport extends N64LoopStats {
+  /** null：聲音不是由 AudioWorklet 播放，看核心自己數的 audioGaps 等數字。 */
+  playback: N64AudioPlayback | null;
   /** 主迴圈一秒幾圈。新核心一圈一個 VI；舊核心一圈是一次換畫面。 */
   loopsPerSecond: number;
   loops: number;
@@ -80,6 +96,7 @@ interface TelemetryOptions {
   readCounters?: () => N64RuntimeCounters | null;
   /** 到現在為止少畫了幾張。 */
   readLeftOut?: () => number;
+  readPlayback?: () => N64AudioPlayback | null;
   onReport: (report: N64TelemetryReport) => void;
 }
 
@@ -91,11 +108,13 @@ export function createN64Telemetry({
   reportIntervalMs = 5000,
   readCounters = () => readN64RuntimeCounters(globalThis.__n64WebCounters),
   readLeftOut = () => 0,
+  readPlayback = () => null,
   onReport,
 }: TelemetryOptions): N64Telemetry {
   // undefined：重設後還沒讀過；null：這段時間開始時核心沒有給數字。
   let counterBaseline: N64RuntimeCounters | null | undefined;
   let leftOutBaseline = 0;
+  let playbackBaseline: N64AudioPlayback | null = null;
   let loopStart: number | null = null;
   let windowStart = now();
   let loops = 0;
@@ -133,6 +152,23 @@ export function createN64Telemetry({
     };
   };
 
+  const playbackDeltas = (): N64AudioPlayback | null => {
+    const current = readPlayback();
+    const before = playbackBaseline;
+    playbackBaseline = current;
+    if (!current) return null;
+    // 數字變小就是換過播放端，從頭算起。
+    const sincePrevious = before !== null && (['breaks', 'stretches', 'skips'] as const).every((key) => current[key] >= before[key]);
+    if (!sincePrevious) return current;
+    return {
+      breaks: current.breaks - before.breaks,
+      silentMs: current.silentMs - before.silentMs,
+      stretches: current.stretches - before.stretches,
+      skips: current.skips - before.skips,
+      leastMs: current.leastMs,
+    };
+  };
+
   return {
     beginStats() {
       if (counterBaseline === undefined) counterBaseline = readCounters();
@@ -140,13 +176,13 @@ export function createN64Telemetry({
     },
     endStats(...values) {
       const endedAt = now();
-      const loopMs = loopStart === null ? 0 : endedAt - loopStart;
       const stats = readN64LoopStats(values);
+      const loopMs = loopStart === null ? 0 : endedAt - loopStart + stats.showMs;
       loops++;
       totalLoopMs += loopMs;
       longestLoopMs = Math.max(longestLoopMs, loopMs);
       if (loopMs > 25) longLoops++;
-      for (const key of ['recompiles', 'rspMs', 'dlistMs', 'rdpMs', 'presentMs', 'audioMs', 'pictures', 'glCommands'] as const) {
+      for (const key of ['recompiles', 'rspMs', 'dlistMs', 'rdpMs', 'presentMs', 'audioMs', 'pictures', 'glCommands', 'showMs'] as const) {
         sum[key] += stats[key];
       }
       for (const key of COUNTED_SINCE_START) {
@@ -160,15 +196,18 @@ export function createN64Telemetry({
       if (elapsedMs < reportIntervalMs) return;
 
       const leftOut = readLeftOut();
+      const playback = playbackDeltas();
       onReport({
         ...sum,
+        audioGaps: playback?.breaks ?? sum.audioGaps,
+        playback,
         loopsPerSecond: loops * 1000 / elapsedMs,
         loops,
         averageLoopMs: totalLoopMs / loops,
         longestLoopMs,
         longLoops,
         elapsedMs,
-        coreResidualMs: Math.max(0, totalLoopMs - sum.rspMs - sum.presentMs - sum.audioMs),
+        coreResidualMs: Math.max(0, totalLoopMs - sum.rspMs - sum.presentMs - sum.showMs - sum.audioMs),
         leftOutPictures: Math.max(0, leftOut - leftOutBaseline),
         ...counterDeltas(elapsedMs),
       });
@@ -178,6 +217,7 @@ export function createN64Telemetry({
     reset() {
       counterBaseline = undefined;
       leftOutBaseline = 0;
+      playbackBaseline = null;
       last = readN64LoopStats([]);
       resetWindow();
     },
