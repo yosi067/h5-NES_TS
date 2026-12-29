@@ -1367,6 +1367,7 @@ body.mobile-landscape-mode #arcade-controller-area .dpad {
   width: clamp(116px, 18vw, 148px);
   height: clamp(116px, 18vw, 148px);
   filter: none;
+  box-shadow: none;
 }
 
 body.mobile-landscape-mode #nes-controller-area .ab-container {

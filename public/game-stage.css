@@ -19,6 +19,13 @@
   transition: opacity 50ms linear;
 }
 
+/* 會動、會變色的零件固定待在自己的圖層：按下去只重畫它自己。
+   少了這一條，每次按下或推搖桿都要連整片外殼一起重畫；外殼有雜訊和很多漸層，
+   A17 這一級的手機畫一次要 0.2 秒，遊戲的畫面和聲音都會跟著停。 */
+.pad-part {
+  will-change: transform;
+}
+
 /* 直立版控制區不遮擋畫面，只有橫向（按鍵疊在畫面旁）才淡出。 */
 body.mobile-landscape-mode .virtual-controller.pad-fader {
   opacity: 0.85;
@@ -36,8 +43,6 @@ body.mobile-landscape-mode .virtual-controller.pad-fader.pad-idle {
 .pad-float {
   --ox: 0px;
   --oy: 0px;
-  --kx: 0px;
-  --ky: 0px;
   position: absolute;
   left: var(--ox);
   top: var(--oy);
@@ -73,7 +78,8 @@ body.mobile-landscape-mode .virtual-controller.pad-fader.pad-idle {
   border-radius: 50%;
   background: linear-gradient(145deg, #c9d4d8, #6b777e);
   box-shadow: 0 0 16px rgba(110, 210, 255, 0.55), inset 0 2px 4px rgba(255, 255, 255, 0.4);
-  transform: translate(var(--kx), var(--ky));
+  transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
+  will-change: transform;
 }
 
 .pad-zone.is-floating .arcade-stick {

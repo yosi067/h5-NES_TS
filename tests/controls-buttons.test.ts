@@ -8,6 +8,7 @@ import {
   type HitButton,
 } from '../src/ui/controls/buttons';
 import { createArcadeProfile, getControllerProfile, selectProfileType } from '../src/ui/controls/profiles';
+import { createMeasured } from '../src/ui/controls/measured';
 import { PadBit } from '../src/ui/controls/types';
 
 const button = (id: string, bitmask: number, cx: number, cy = 0, radius = 30, autoFire = false): HitButton => ({
@@ -155,5 +156,24 @@ describe('controller profiles', () => {
   it('gives N64 two Z triggers', () => {
     const profile = getControllerProfile('N64_PS1');
     expect(profile.buttons.filter((entry) => entry.bitmask === PadBit.Z).length).toBe(2);
+  });
+});
+
+describe('createMeasured', () => {
+  it('手指移動時沿用量好的位置，半秒後或下一次碰到時重量', () => {
+    let time = 0, x = 10, measurements = 0;
+    const center = createMeasured(() => { measurements++; return x; }, () => time);
+    for (time = 0; time < 500; time += 16) expect(center.read()).toBe(10);
+    expect(measurements).toBe(1);
+
+    // 按著時把手機轉向：按鈕換了位置。
+    x = 80;
+    time = 500;
+    expect(center.read()).toBe(80);
+    expect(measurements).toBe(2);
+
+    x = 30;
+    center.forget();
+    expect(center.read()).toBe(30);
   });
 });
