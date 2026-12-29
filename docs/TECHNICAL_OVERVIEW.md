@@ -40,9 +40,9 @@ Browser / TypeScript UI
 
 ### Nintendo 64
 
-N64 正式遊玩路徑不是 `nes-wasm/src/n64` 的實驗 scaffold，而是獨立的 `mupen64plus-web` / Mupen64Plus runtime。它使用專用 WebGL2 canvas、Rice video plugin、SDL/Emscripten 音頻，以及依桌機、iOS、Android 能力選擇的效能 profile。
+N64 正式遊玩路徑不是 `nes-wasm/src/n64` 的實驗 scaffold，而是獨立的 `mupen64plus-web` / Mupen64Plus runtime。它使用專用 WebGL2 canvas、Rice video plugin 與 SDL/Emscripten 音頻，畫面大小依裝置選擇。
 
-N64 跨越到 3D 圖形、R4300 動態重編譯、RSP/RDP 微碼與更高記憶體需求，是目前瀏覽器端最具挑戰性的後端。專案另外維護可重建的行動版 runtime、版本化資產檢查與 VI/Rice/audio 遙測。
+N64 跨越到 3D 圖形、R4300 動態重編譯、RSP/RDP 微碼與更高記憶體需求，是目前瀏覽器端最具挑戰性的後端。專案維護自己的補丁與可重建的核心：把遊戲程式編譯成 WebAssembly、合併 WebGL 指令、由網頁決定步調，並有逐格比對的檢查，見 [N64 核心](N64_CORE_OPTIMIZATION_PLAN.md)。
 
 ### FBNeo Arcade
 
@@ -87,7 +87,7 @@ nes-wasm/src/
 ├── gg/                     # Game Gear / Master System
 └── snes/                   # SFC / SNES
 tests/                      # 前端、音訊、中文化、N64 runtime/效能測試
-tools/n64/                  # Mupen fork 取得與重建工具
+tools/n64/                  # N64 核心的補丁、重建與檢查工具
 artifacts/n64/              # 可重現的 N64 runtime 資產
 ```
 

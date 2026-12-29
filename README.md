@@ -36,11 +36,15 @@ H5-EMU 是一個在瀏覽器中運行的多平台模擬器研究專案，將 **N
 
 ## 技術價值
 
-### N64 iPhone 已接受基準（2026-09-12）
+### 在瀏覽器裡全速跑 N64（2026-12-29）
 
-目前保留 `7f0ebbf78c-64m2-lifecycle1`：修正 SDL 裝置重建時的 AudioWorklet 生命週期，加入可選的輸出／rectangle 診斷。實機 capture5 使用者回報「沒有雜訊、音質非常滿意」，但複雜場景仍卡頓；這不是零缺樣本、全遊戲或長時間穩定保證。
-維持 iPhone 320×240、emu1、triangle stream、SDL 3072/1024；cull cache 與 rectangle persistent buffers **預設關閉**，不加入新優化。桌面 emu2 的 `null function` 例外仍待定位，44.1/48 kHz 速率差僅是假設，未實作修正。
-詳見 [iPhone 實機結果、限制與診斷工具](docs/N64_IPHONE_AUDIO.md)。
+N64 用的是開源的 Mupen64Plus，這次把它的動態編譯、畫圖、步調和聲音重做：
+
+- 常跑的遊戲程式在背景編譯成 WebAssembly，結果和逐條解譯逐格比對，完全相同。
+- 手機最怕的 WebGL 指令，每格從兩千到五千多個降到兩三百個以下，畫面不變。
+- 手機聲音偏高和細碎的雜訊，原因是取樣率不對，已經修正。
+
+在電腦上把瀏覽器放慢 6 倍，六款遊戲仍是每秒 60 格；**真的手機還沒有重測**。做法與量測見 [N64 核心](docs/N64_CORE_OPTIMIZATION_PLAN.md) 和 [N64 聲音](docs/N64_IPHONE_AUDIO.md)。
 
 ### 足球小將 II 中文化實驗
 
@@ -106,7 +110,7 @@ N64 使用獨立 WebGL2 canvas 與 Mupen64Plus runtime，不走自製 Rust 核�
 - 桌機鍵盤、手機觸控與橫向全螢幕控制器；可加到主畫面以 PWA 模式執行。
 - 快速存檔／讀檔（`F5`／`F7`，另有 4 個欄位）、SRAM 電池存檔、暫停、重置與靜音。
 - 依主機切換 Canvas 尺寸、幀率、按鍵配置與音頻路徑。
-- N64 裝置效能 profile、版本化 runtime 與效能遙測。
+- N64 依裝置選畫面大小，落後時才少畫，並有效能與聲音的診斷。
 - FBNeo 完整街機 ZIP ROM set、畫面方向與六鍵控制支援。
 - FC 遊戲執行期中文化圖層與[翻譯工作室](translation-studio.html)，不修改原 ROM。
 - 大廳「最近玩過」可橫向滑動；在封面按 ☆ 加入最愛，該遊戲會排在主機列表最前面。
@@ -123,7 +127,7 @@ N64 使用獨立 WebGL2 canvas 與 Mupen64Plus runtime，不走自製 Rust 核�
 
 ## 快速開始
 
-環境需要 Node.js、Rust、`wasm-pack`；只有在重建 N64 fork 時需要 Docker。
+環境需要 Node.js、Rust、`wasm-pack`；只有在重建 N64 核心時需要 Docker。
 
 ```bash
 npm install
@@ -164,7 +168,7 @@ docs/                # 技術、除錯、規格與優化文件
 - [技術概覽與完整架構](docs/TECHNICAL_OVERVIEW.md)
 - [開發指南](docs/DEVELOPMENT.md)
 - [問題與修復紀錄](docs/TROUBLESHOOTING.md)
-- [N64 瀏覽器核心優化計畫](docs/N64_CORE_OPTIMIZATION_PLAN.md)
+- [N64 核心](docs/N64_CORE_OPTIMIZATION_PLAN.md)
 - [遊戲 Profile 與翻譯框架](docs/GAME_PROFILE_AUTHORING.md)
 - [ROM 遊戲庫稽核](docs/ROM_LIBRARY_AUDIT.md)
 - [Near 與 Snes9x 團隊的模擬器故事與致敬](docs/NEAR_AND_SNES9X_TRIBUTE.md)

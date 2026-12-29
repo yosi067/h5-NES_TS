@@ -1,7 +1,7 @@
 # 模擬核心優化與相容性計畫
 
 > 現況：各主機已不再靜默降級未支援的格式，並完成若干時序修正。下一步的重點是先擴充正式 Rust/Wasm 核心的 conformance 測試，再修改硬體時序。
-> N64 的詳細計畫另見 [N64_CORE_OPTIMIZATION_PLAN.md](N64_CORE_OPTIMIZATION_PLAN.md)。
+> N64 另見 [N64 核心](N64_CORE_OPTIMIZATION_PLAN.md)。
 
 ## 已完成
 
@@ -11,13 +11,6 @@
 - 伺服器提供 `Content-Length` 時顯示實際下載百分比；ZIP 解壓時顯示 JSZip 的實際進度；沒有可靠資料時不顯示百分比。
 - 點選遊戲畫面下方的 `H5-NES` 標題可以返回主機選單。確認後會先保存 SRAM，再停止模擬與 N64 backend，最後還原首頁。
 - 音訊輸出從 deprecated 的 `ScriptProcessorNode` 遷移到 AudioWorklet；模擬的開始、停止與靜音狀態會同步到音訊執行緒。
-
-**N64**
-
-- 所有手機 profile 都固定為 320x240。iOS 使用 cached interpreter、rAF 與 no-SkipFrame；Android 依 profile 使用 dynamic recompiler、timer 與 SkipFrame。
-- 手機使用 64 MiB fork + triangle streaming ring；桌機使用 npm runtime，可用 `?n64Runtime=npm` 回退。
-- SDL 發生 underrun 時保留可播放的前段，只對不足的尾端補靜音。
-- 首頁說明改為「建議在電腦上玩」。N64 profile 測試與完整 production build 均通過。
 
 **NES**
 
@@ -35,14 +28,13 @@
 **GB**
 
 - 未實作的 MBC 或 cartridge type 會明確拒絕載入，不再降級為 NoMBC。
+- 2026-12-29 照真機的時間重寫整顆核心，畫面和 SameBoy 逐格相同，見 [GB-2](TROUBLESHOOTING.md#gb-2照真機的時間重寫和-sameboy-逐格比對)。
 
 ## N64
 
-目前可玩的後端是 `mupen64plus-web` 1.5.7（Mupen64Plus + Rice/WebGL2）。手機使用可重建的 64 MiB fork 與 triangle streaming ring，桌機使用 npm runtime。`nes-wasm/src/n64` 只是 scaffold，還沒有音訊、RCP、PIF/SI 與完整 CPU，不能取代現有後端。主要瓶頸是 Rice 的 GL draw 入口與 WebGL 資料提交，不是 VR4300。
+處理器、畫圖、步調和聲音在 2026-12-29 重做，電腦和手機用同一份自己重建的 Mupen64Plus，見 [N64 核心](N64_CORE_OPTIMIZATION_PLAN.md) 和 [N64 聲音](N64_IPHONE_AUDIO.md)。剩下的是實機驗收：Android Chrome 和 iPhone Safari 各玩 15 分鐘。
 
-後續路線依序是：renderer batching 與同步等待；現有後端的低風險優化，包括逐遊戲 Rice override 與 context-loss UI；接著做替換核心 PoC。PoC 要使用維護中的成熟核心，必須包含 VR4300 dynarec、RSP、RDP、AI、PIF 與存檔，不延伸 Rust scaffold 自行開發；只有在目標手機至少快 20%，且三款驗收遊戲相容性不退步時才替換。最後才評估 WebGPU。WebGPU 只能改善 RDP 圖形工作，必須保留 WebGL2 fallback；Threads 版本需要 COOP/COEP。最終驗收要在 Android Chrome 與 iPhone Safari 各測 15 分鐘。
-
-完整的數據、決策與分階段計畫見 [N64_CORE_OPTIMIZATION_PLAN.md](N64_CORE_OPTIMIZATION_PLAN.md)，iPhone 音訊見 [N64_IPHONE_AUDIO.md](N64_IPHONE_AUDIO.md)。
+`nes-wasm/src/n64` 只是早期的骨架，沒有聲音、繪圖處理器和完整的 CPU，不在使用中。
 
 ## 各主機待辦
 
@@ -66,10 +58,13 @@
 
 ### Game Boy / Game Boy Color
 
-目前是 DMG 核心，支援 MBC1/MBC3/MBC5。副檔名接受 `.gbc`，但尚未證明支援完整的 CGB 模式。
+目前只做黑白機（DMG）。2026-12-29 照真機的時間重寫，五款遊戲的畫面和 SameBoy 逐格相同，硬體測試的結果和少數例外見 [GB-2](TROUBLESHOOTING.md#gb-2照真機的時間重寫和-sameboy-逐格比對)。支援 MBC1（含多合一）、MBC2、MBC3／MBC30（含時鐘）、MBC5、HuC1、MMM01。副檔名接受 `.gbc`，但一律用黑白模式跑。
+
+別人的測試程式不放進專案。要重跑時下載 [game-boy-test-roms](https://github.com/c-sp/game-boy-test-roms) v7.0，每一套的資料夾裡都有怎麼算通過的說明。
 
 - **P0**：若未實作 CGB VRAM/WRAM bank、彩色 palette、double speed 與 HDMA，UI 應標示為 DMG 相容模式，不宣稱完整支援 GBC。
-- 補 MBC2、HuC1/HuC3 與 RTC 持久化測試。
+- **P2**：卡帶的時鐘只跟著遊戲時間走。要讓它在關掉遊戲的時候也走，得另外存現實時間，不能改電池存檔的格式。
+- **P2**：HuC3、MBC6、MBC7、TAMA5、相機還沒做，載入時會拒絕。目錄裡沒有這些遊戲。
 
 ### Game Gear / Master System
 
@@ -91,7 +86,7 @@
 ## 測試基線說明
 
 - 測舊 TypeScript 核心的 `cpu/ppu/mapper` 測試已隨舊核心一併移除（它們從未測到正式的 Rust/Wasm 遊戲路徑）。
-- Rust 原始碼只有 N64 cartridge、NES mapper、GB MBC 與 SNES decimal ADC 的少量單元測試，距離 CPU/PPU/APU conformance coverage 還很遠。應先擴充正式核心測試，再修改硬體時序，以免修好一款遊戲卻弄壞另一款。
+- FC、GB、GG/SMS、超任四顆自製核心都照真機的時間重寫過，也各有自己的測試（`npm run test:rust`）；每一條修正都有測試守著。改硬體時序時，除了跑測試，還要照各章「整顆核心」那一條的方法和參考模擬器逐格比對，以免修好一款遊戲卻弄壞另一款。
 
 ## 效能量測與 Worker 評估（2026-10）
 
@@ -107,5 +102,5 @@
 
 - **FC 熱點**：具名剖析顯示每幀約三成花在 FCEUmm 品質的音訊 FIR 重取樣（1,024 階、每個輸出取樣約 2,000 次乘加）。已改寫內迴圈並重新啟用 wasm-opt，FC 每幀約 3.6 ms → 2.9 ms，輸出與舊版逐位元相同。
 - **Worker 結論：暫不遷移。** 桌機一般 CPU 下所有核心都只用掉不到三成預算，沒有長幀或斷音；只有 FC／SFC 自製核心在降速 4 倍時掉幀。遷移到 Worker 需要改寫輸入、畫面傳遞（OffscreenCanvas）、音訊、同步存檔與自動存檔、倒帶、以及每幀讀取核心記憶體的中文化圖層，風險高。
-- **2026-12 更新**：核心改出一般版與快速版兩份，FC 的畫面也不再每一點都檢查所有時機。降速 4 倍時，每個畫面 FC 約 10 ms、SFC 約 12 ms，都在 60 fps 上下，上表最後一欄的掉幀已經改善，更沒有遷移到 Worker 的必要。做法與數字見 [ARCHITECTURE.md](ARCHITECTURE.md)。
+- **2026-12 更新**：核心改出一般版與快速版兩份，四顆自製核心都照真機的時間重寫過，也都比以前快。降速 4 倍時，每個畫面 GB 約 0.3 ms、GG 約 0.7 ms、FC 約 1.6 ms、SFC 約 4～5 ms，都維持 60 fps，上表最後一欄的掉幀已經改善，更沒有遷移到 Worker 的必要。做法與數字見 [ARCHITECTURE.md](ARCHITECTURE.md)。
 - **下一步**：先用效能面板在實機手機收集數據。若實機上 FC／SFC 的模擬 fps 低於 60 或斷音數持續增加，再把自製核心遷移到 Worker 作為獨立專案。
