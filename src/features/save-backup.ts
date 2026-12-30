@@ -172,7 +172,8 @@ export async function listN64Saves(): Promise<Array<[string, Uint8Array]>> {
         if (!cursor) return;
         const key = cursor.key;
         const contents = (cursor.value as { contents?: unknown } | null)?.contents;
-        if (typeof key === 'string' && key.startsWith(N64_SAVE_PREFIX) && contents instanceof Uint8Array) {
+        // 核心自己存的是 Int8Array，從備份還原的是 Uint8Array。
+        if (typeof key === 'string' && key.startsWith(N64_SAVE_PREFIX) && (contents instanceof Uint8Array || contents instanceof Int8Array)) {
           result.push([key, new Uint8Array(contents)]);
         }
         cursor.continue();
