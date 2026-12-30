@@ -12,6 +12,7 @@ import { listN64Saves, N64_SAVE_PREFIX, writeN64Saves } from '../features/save-b
 import { getSaveTime, noteSaveTime } from '../features/save-meta';
 import { makeLocalRoom } from '../saves/local-space';
 import { queueSlotOperation, type SlotFormat } from '../saves/persistent-slot';
+import { n64Print } from '../saves/preset-records';
 import { getSaveKey } from '../saves/save-keys';
 import { slotFormatForTag } from '../saves/slot-formats';
 import { getSramKey } from '../saves/sram';
@@ -19,6 +20,15 @@ import { listBinaryStateKeys, readBinaryState, writeBinaryState } from '../stora
 import type { SaveStore } from './cloud';
 
 const STATE = 'emu_savestate_', LOCAL = ['emu_sram_', 'snes9x-save-cache:'], N64 = 'n64:';
+
+/** N64 的存檔是什麼時候寫的，上次列出來時記的。 */
+const n64Times = new Map<string, number>();
+
+/** 這次打開網頁以前就有的才算數：剛剛才建的多半是遊戲一打開就有的空檔，不能贏過雲端上真的進度。 */
+function n64Time(path: string): number | null {
+  const at = n64Times.get(path);
+  return at !== undefined && at < performance.timeOrigin ? at : null;
+}
 
 /** 很快的指紋，只用來看有沒有變。 */
 function quick(content: string | Uint8Array): string {
@@ -35,6 +45,23 @@ function fromLocal(key: string, text: string): Uint8Array | null {
   return value === null ? null : format.toBytes(value);
 }
 
+/** 核心照自己認得的名字取檔名，和我們架上的檔名不一樣；照卡帶開頭的編號對。 */
+const N64_NAMES: Record<string, string> = {
+  '693ba2aeb7f14e9f': 'Legend of Zelda, The - Ocarina of Time (U) (V1.2) [!]',
+  '635a2bff8b022326': 'Super Mario 64 (U) [!]',
+  '3e5055b62e92da52': 'Mario Kart 64 (U) [!]',
+  '492f4b6104e5146a': 'Wave Race 64 (U) (V1.1) [!]',
+};
+
+/** 現在這款遊戲自己存的進度放在哪幾個 key。 */
+export async function gameSaveKeys(): Promise<string[]> {
+  if (!isMupenN64Active()) return [getSramKey()];
+  const name = runtime.currentN64RomData && N64_NAMES[n64Print(runtime.currentN64RomData)];
+  if (!name) return [];
+  const paths = (await listN64Saves().catch(() => [])).map(([path]) => path);
+  return paths.filter((path) => path.startsWith(`${N64_SAVE_PREFIX}${name}.`)).map((path) => N64 + path);
+}
+
 export const deviceSaves: SaveStore = {
   async list() {
     const storage = getSafeStorage(), stamps = new Map<string, string>();
@@ -47,7 +74,7 @@ export const deviceSaves: SaveStore = {
       const key = storage.key(i)!, text = storage.getItem(key);
       if (text && (key.startsWith(STATE) || LOCAL.some((prefix) => key.startsWith(prefix)))) stamps.set(key, `L${quick(text)}`);
     }
-    for (const [path, bytes] of await listN64Saves().catch(() => [])) stamps.set(N64 + path, quick(bytes));
+    for (const [path, bytes] of await listN64Saves(n64Times).catch(() => [])) stamps.set(N64 + path, quick(bytes));
     return stamps;
   },
 
@@ -76,7 +103,7 @@ export const deviceSaves: SaveStore = {
     return put() || (await makeLocalRoom(true) > 0 && put());
   },
 
-  time: (key) => key.startsWith(STATE) ? getSaveTime(getSafeStorage(), key) : null,
+  time: (key) => key.startsWith(STATE) ? getSaveTime(getSafeStorage(), key) : key.startsWith(N64) ? n64Time(key.slice(N64.length)) : null,
 
   busy(key) {
     if (!runtime.gameSessionActive) return false;

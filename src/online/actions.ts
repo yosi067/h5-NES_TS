@@ -11,14 +11,13 @@ import { formatSaveTime } from '../features/save-meta';
 import { getSaveKey } from '../saves/save-keys';
 import { loadStateForUser } from '../saves/save-states';
 import { convertOldSave, oldSaveKey } from '../saves/old-core-saves';
-import { getSramKey } from '../saves/sram';
 import { showRomSelector } from '../session/game-loader';
 import { desktopStage } from '../ui/desktop-controls';
 import { showAppConfirm, showToast } from '../ui/dialogs';
 import { api, type Moment } from './api';
 import { type CardAction, openCard } from './cards';
 import type { Cloud } from './cloud';
-import { deviceSaves } from './device-saves';
+import { deviceSaves, gameSaveKeys } from './device-saves';
 import type { Help } from './help';
 import { showWaiting } from './hud';
 import type { Pads } from './pads';
@@ -177,7 +176,7 @@ export class Actions {
     if (!game) return;
     const keys: Array<[key: string, label: string, slot: number | 'auto' | null]> = [
       ...(backend.supportsSaveStates ? [[getSaveKey('auto'), '離開時自動存的', 'auto'], ...[0, 1, 2, 3, 4].map((slot) => [getSaveKey(slot), `第 ${slot + 1} 格`, slot])] as Array<[string, string, number | 'auto']> : []),
-      [getSramKey(), '遊戲裡存的', null],
+      ...(await gameSaveKeys()).map((key): [string, string, null] => [key, '遊戲裡存的', null]),
     ];
     const historyOf = async (key: string): Promise<Array<{ id: number; key: string; at: number }>> => {
       const saves = await api.history(key), oldKey = backend.id === 'wasm' ? oldSaveKey(key) : null;

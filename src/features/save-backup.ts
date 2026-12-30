@@ -152,7 +152,8 @@ async function n64DatabaseExists(): Promise<boolean> {
   }
 }
 
-export async function listN64Saves(): Promise<Array<[string, Uint8Array]>> {
+/** @param times 要的話，順便記下每個檔案是什麼時候寫的 */
+export async function listN64Saves(times?: Map<string, number>): Promise<Array<[string, Uint8Array]>> {
   if (typeof indexedDB === 'undefined' || !(await n64DatabaseExists())) return [];
   return new Promise((resolve) => {
     const request = indexedDB.open(N64_DB_NAME);
@@ -171,9 +172,11 @@ export async function listN64Saves(): Promise<Array<[string, Uint8Array]>> {
         const cursor = cursorRequest.result;
         if (!cursor) return;
         const key = cursor.key;
-        const contents = (cursor.value as { contents?: unknown } | null)?.contents;
-        if (typeof key === 'string' && key.startsWith(N64_SAVE_PREFIX) && contents instanceof Uint8Array) {
+        const { contents, timestamp } = (cursor.value ?? {}) as { contents?: unknown; timestamp?: unknown };
+        // 核心自己存的是 Int8Array，從備份還原的是 Uint8Array。
+        if (typeof key === 'string' && key.startsWith(N64_SAVE_PREFIX) && (contents instanceof Uint8Array || contents instanceof Int8Array)) {
           result.push([key, new Uint8Array(contents)]);
+          if (timestamp instanceof Date) times?.set(key, timestamp.getTime());
         }
         cursor.continue();
       };
