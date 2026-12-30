@@ -29,3 +29,42 @@ index fdf3f89451d8c9f1eb8b3d11f0fbf6ce86f87c02..46cc5158b52561aeb42cd5d911ea435b
  			-s USE_BOOST_HEADERS=1 \
  			-DEMSCRIPTEN=1 --pre-js $(PRE_JS) --post-js $(POST_JS)" \
  			all
+diff --git a/scripts/main.js b/scripts/main.js
+index ff18ea6d5a25894914aef9f9952a6ed18a103231..814703291d6a1c2cd57ce79ece2fa3ef87577469 100644
+--- a/scripts/main.js
++++ b/scripts/main.js
+@@ -85,12 +85,10 @@ const getAllSaveFiles = function() {
+ 
+ const createMupen64PlusWeb = function(extraModuleArgs) {
+ 
+-  console.log(baseModule);
++  // The module itself must never be logged: the browser keeps every logged object, and with it
++  // the whole memory of the console, for as long as the page is open.
+   const m = Object.assign({}, baseModule, extraModuleArgs);
+ 
+-  console.log(m);
+-  console.log("createMupen64PlusWeb main");
+-
+   if (!m.canvas) {
+     throw "No canvas element provided for mupen64PlusWeb to use!";
+   }
+@@ -107,18 +105,7 @@ const createMupen64PlusWeb = function(extraModuleArgs) {
+     m.netplayConfig.registrationId = Math.floor(Math.random() * (Math.pow(2, 31) - 1));
+   }
+   
+-  // As a default initial behavior, pop up an alert when webgl context is lost. To make your
+-  // application robust, you may want to override this behavior before shipping!
+-  // See http://www.khronos.org/registry/webgl/specs/latest/1.0/#5.15.2
+-  m.canvas.addEventListener("webglcontextlost", function(e) { alert('WebGL context lost. You will need to reload the page.'); e.preventDefault(); }, false);
+-
+-  console.log("module: %o", m);
+-
+-  window.onerror = function(event) {
+-    // TODO: do not warn on ok events like simulating an infinite loop or exitStatus
+-    console.error('Exception thrown: ', event);
+-    m.setErrorStatus(event);
+-  };
++  // The page looks after errors and a lost WebGL context itself.
+ 
+   return createModule(m).then((module) => {
+     return module.emulatorControls;

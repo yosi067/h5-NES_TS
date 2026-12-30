@@ -14,13 +14,15 @@ interface Device {
   spread?: number;
   /** 第五秒時忽然卡住這麼多毫秒。 */
   hiccupMs?: number;
+  /** 第五秒起，螢幕有這麼多毫秒不更新（顯示晶片在忙，網頁自己是閒的）。 */
+  stallMs?: number;
 }
 
 /**
  * 照瀏覽器和核心的做法跑 20 秒。畫在畫布上的東西，瀏覽器在螢幕更新的那一輪做完時才收走；
  * 收走之後還要合成（時間和裝置快慢成正比），趕不上就晚一次更新才出現。
  */
-function play({ hz, rate = 60, every = 2, pictureMs = 4, viMs = pictureMs / 3, spread = 0.25, hiccupMs = 0 }: Device) {
+function play({ hz, rate = 60, every = 2, pictureMs = 4, viMs = pictureMs / 3, spread = 0.25, hiccupMs = 0, stallMs = 0 }: Device) {
   const seconds = 20, refreshMs = 1000 / hz, end = seconds * 1000;
   let seed = 7;
   const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
@@ -36,12 +38,16 @@ function play({ hz, rate = 60, every = 2, pictureMs = 4, viMs = pictureMs / 3, s
   let held: number | null = null;
   let onCanvas: number | null = null;
   const shown: { from: number; at: number }[] = [];
+  /** 每個 VI 比「一直照著時間跑」晚了多少毫秒。聲音也是這時候做的，太晚就會斷。 */
+  const late: number[] = [];
+  const isStalled = (at: number) => at > 5000 && at < 5000 + stallMs;
+  let drawnInStall = 0;
   const pacer = createPacer(() => vi, { now: () => time, refresh: () => refreshAt });
 
   /** 輪到核心一次；回傳要不要馬上再輪一次。 */
-  const turn = (): boolean => {
+  const turn = (overdue = false): boolean => {
     for (;;) {
-      const what = pacer.turn(rate, held !== null);
+      const what = pacer.turn(rate, held !== null, overdue);
       if (what === TURN.wait) return false;
       if (what === TURN.soon) return true;
       if (what === TURN.show) {
@@ -60,6 +66,7 @@ function play({ hz, rate = 60, every = 2, pictureMs = 4, viMs = pictureMs / 3, s
       time += ms / 2;
       if (draws) {
         drawn++;
+        if (isStalled(time)) drawnInStall++;
         if (held !== null) onCanvas = held; // 還留著就要畫下一張：核心會先把它交出去
         const from = Math.round(refreshAt / refreshMs);
         const holds = pacer.holdPicture();
@@ -68,6 +75,7 @@ function play({ hz, rate = 60, every = 2, pictureMs = 4, viMs = pictureMs / 3, s
       }
       time += ms / 2;
       vi++;
+      late.push(time - (vi * 1000) / rate);
       return pacer.turnEnded();
     }
   };
@@ -78,7 +86,15 @@ function play({ hz, rate = 60, every = 2, pictureMs = 4, viMs = pictureMs / 3, s
       soon = turn();
       continue;
     }
-    refresh = Math.max(refresh + 1, Math.floor(time / refreshMs));
+    let next = Math.max(refresh + 1, Math.floor(time / refreshMs));
+    while (isStalled(next * refreshMs)) next++;
+    const waitUntil = time + pacer.patience();
+    if (waitUntil < next * refreshMs) {
+      time = waitUntil;
+      soon = turn(true);
+      continue;
+    }
+    refresh = next;
     refreshAt = refresh * refreshMs;
     time = Math.max(time, refreshAt) + random() * 1.5; // 輪到我們時已經晚了一點
     soon = turn();
@@ -101,6 +117,9 @@ function play({ hz, rate = 60, every = 2, pictureMs = 4, viMs = pictureMs / 3, s
     delay: pacer.delay,
     lost: drawn - shown.length,
     uneven: uneven / settled.length,
+    /** 平常最晚、整段最晚的一個 VI。 */
+    latest: { usual: Math.max(...late.slice(2 * rate, 4 * rate)), ever: Math.max(...late.slice(2 * rate)) },
+    drawnInStall,
     /** 開始畫之後，平均第幾次更新出現在螢幕上。 */
     refreshesLater: settled.reduce((sum, { from, at }) => sum + at - from, 0) / settled.length,
   };
@@ -166,6 +185,15 @@ describe('N64 的步調', () => {
     expect(result.visPerSecond).toBeLessThan(40);
     expect(result.longestMiss).toBe(1);
     expect(result.picturesPerSecond).toBeGreaterThan(7);
+  });
+
+  // 顯示晶片忙的時候，瀏覽器不更新螢幕：聲音不能跟著停，看不到的畫面也不必畫。
+  it.each([[60, 2, 4], [60, 3, 12], [90, 3, 4], [90, 3, 11], [120, 2, 4]])('%i Hz、%i 個 VI 一張、一張約 %i 毫秒：螢幕停住 120 毫秒，聲音照樣做出來', (hz, every, pictureMs) => {
+    const usual = play({ hz, every, pictureMs }), result = play({ hz, every, pictureMs, stallMs: 120 });
+    expect(result.latest.ever - result.latest.usual).toBeLessThan(15);
+    expect(result.drawnInStall).toBeLessThanOrEqual(2);
+    expect(result.visPerSecond).toBeCloseTo(60, 0);
+    expect(result.uneven).toBeLessThan(usual.uneven + 0.02);
   });
 
   /** 一次螢幕更新裡跑了幾個 VI。 */

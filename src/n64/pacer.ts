@@ -17,6 +17,8 @@ const DUE = 0.225;
 const MORE_DUE = 0.75;
 /** 已經落後這麼多，就不等下一次更新了。 */
 const BEHIND = 1.2;
+/** 上次更新之後過了幾次更新的時間還沒有下一次，就當作螢幕停住了，自己先跑。 */
+const PATIENCE = 1.7;
 /** 落後這麼多才少畫一張。 */
 const LATE = 2.5;
 /** 最多欠這麼多；再多就不追了，遊戲慢下來。要比 LATE 多出一張畫面的時間（最慢的遊戲 3 個 VI 畫一張）。 */
@@ -49,11 +51,13 @@ export interface Clock {
 }
 
 export interface Pacer {
-  /** `held`：有一張畫好的畫面留著。 */
-  turn(rate: number, held: boolean): Turn;
+  /** `held`：有一張畫好的畫面留著。`overdue`：這一輪不是螢幕更新，是等不到才開始的。 */
+  turn(rate: number, held: boolean, overdue?: boolean): Turn;
   /** 跑完一個 VI。要不要馬上再輪一次，不等下一次螢幕更新。 */
   turnEnded(): boolean;
-  /** 這張畫面要不要乾脆不畫。絕不會連續兩張都不畫。 */
+  /** 等下一次螢幕更新，從現在起最多等幾毫秒。 */
+  patience(): number;
+  /** 這張畫面要不要乾脆不畫。只要螢幕還在更新，絕不會連續兩張都不畫。 */
   leaveOutPicture(): boolean;
   /** 這張準備好了：先留著（之後 turn 會說什麼時候交出去），還是馬上交出去。 */
   holdPicture(): boolean;
@@ -83,6 +87,9 @@ export function createPacer(vis: () => number, clock: Clock = browserClock): Pac
   let goesOn = false;
   let leftOutLast = false;
   let leftOut = 0;
+  /** 螢幕停住了：這段時間只求聲音不斷，畫面最多先準備好一張，再多也看不到。 */
+  let stalled = false;
+  let ready = false;
 
   /** 最近幾次螢幕更新各隔多久、幾張畫面各隔多久。 */
   const refreshes: number[] = [];
@@ -128,14 +135,23 @@ export function createPacer(vis: () => number, clock: Clock = browserClock): Pac
   };
 
   return {
-    turn(newRate, held) {
+    turn(newRate, held, overdue = false) {
       if (newRate !== rate) {
         rate = newRate;
         start = null;
       }
-      const atRefresh = !goesOn;
+      const atRefresh = !goesOn && !overdue;
       goesOn = false;
+      if (overdue && !stalled) {
+        stalled = true;
+        ready = held;
+      }
+      if (stalled && !atRefresh) {
+        drew = false;
+        return debtAt(clock.now()) >= BEHIND ? TURN.run : TURN.wait;
+      }
       if (atRefresh) {
+        stalled = false;
         firstRun = true;
         const time = clock.refresh();
         if (time - refreshAt > 2) keepLast(refreshes, time - refreshAt, RECENT);
@@ -159,18 +175,27 @@ export function createPacer(vis: () => number, clock: Clock = browserClock): Pac
     },
     turnEnded() {
       const now = clock.now();
-      if (drew) adjustDelay(now);
+      if (drew && !stalled) adjustDelay(now);
       // 剛畫好一張、又要晚一次交的，先讓瀏覽器把它收走。
       goesOn = !(drew && delay > 0) && (debtAt(refreshAt) >= MORE_DUE || debtAt(now) >= BEHIND);
       return goesOn;
     },
+    patience() {
+      const now = clock.now();
+      const due = ((BEHIND - debtAt(now)) * 1000) / rate;
+      return Math.ceil(Math.max(1, due, stalled ? 0 : refreshAt + PATIENCE * refreshMs() - now));
+    },
     leaveOutPicture() {
-      leftOutLast = !leftOutLast && debtAt(clock.now()) >= LATE;
+      leftOutLast = stalled ? ready : !leftOutLast && debtAt(clock.now()) >= LATE;
       if (leftOutLast) leftOut++;
       return leftOutLast;
     },
     holdPicture() {
       drew = true;
+      if (stalled) {
+        ready = true;
+        return false;
+      }
       // 晚一次的，現在交出去就剛好：瀏覽器要到下一次更新才會收。
       if (delay < 2) return false;
       const every = refreshMs();

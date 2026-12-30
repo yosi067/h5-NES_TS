@@ -77,6 +77,22 @@ function savePatches() {
   }
 }
 
+/**
+ * Emscripten 有幾個監聽掛在網頁上就不拿掉。它們抓著整顆核心，每開一款就多佔 64 MB 以上，
+ * 開過幾款之後手機就沒有記憶體。改成網站說這一局結束了（Module.stopped）就一起取消。
+ */
+function dropListeners(code) {
+  const changes = [
+    [/(document\.addEventListener\("\w*pointerlockchange",pointerLockChange,)false\)/g, '$1{signal:Module["stopped"]})', 4],
+    [/(object\.addEventListener\(event,func,\{"once":true)\}\)/g, '$1,signal:Module["stopped"]})', 1],
+  ];
+  return changes.reduce((text, [pattern, replacement, count]) => {
+    const found = text.match(pattern)?.length ?? 0;
+    if (found !== count) throw new Error(`編譯出來的程式應該有 ${count} 個 ${pattern}，找到 ${found} 個`);
+    return text.replace(pattern, replacement);
+  }, code);
+}
+
 async function build() {
   // 主核心每次都重新編譯：make 看不出上次是不是用別的參數（測試版）編的。
   const command = "git config --global --add safe.directory '*' && npm install --prefix /tmp/n64-build-tools --no-save --no-audit --no-fund yargs@17.2.0 && " +
@@ -94,7 +110,7 @@ async function build() {
     if (found.length !== 1) throw new Error(`${built} 裡應該剛好有一個 ${pattern}，找到 ${found.length} 個`);
     return found[0];
   };
-  only(/^index\.\w+\.js$/); // main.js 會把它包進來；有兩個就是混到別的版本了
+  const glue = join(built, only(/^index\.\w+\.js$/)); // main.js 會把它包進來；有兩個就是混到別的版本了
   const runtime = [only(/^index\.\w+\.wasm$/), only(/^index\.\w+\.data$/)];
 
   rmSync(out, { recursive: true, force: true });
@@ -103,6 +119,7 @@ async function build() {
   await bundle({
     entryPoints: [join(built, 'main.js')], outfile: join(out, 'main.bundle.js'),
     bundle: true, format: 'esm', platform: 'browser', nodePaths: [join(ROOT, 'node_modules')], // axios
+    plugins: [{ name: 'drop-listeners', setup: ({ onLoad }) => onLoad({ filter: /[\\/]index\.\w+\.js$/ }, ({ path }) => path === glue ? { contents: dropListeners(readFileSync(path, 'utf8')) } : null) }],
   });
   for (const name of runtime) writeFileSync(join(out, name), readFileSync(join(built, name)));
 

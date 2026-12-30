@@ -1,7 +1,16 @@
 diff --git a/src/main.c b/src/main.c
-index f4ae21ae3795e1bca4877495715fe88c10686bcd..a58984d5b820a647f2510319195fba2a714ec46b 100644
+index f4ae21ae3795e1bca4877495715fe88c10686bcd..115d08c8e29cf1e1ebc350381ad41d523f48bb1d 100644
 --- a/src/main.c
 +++ b/src/main.c
+@@ -1054,7 +1054,7 @@ int main(int argc, char *argv[])
+             if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].indexOf(e.code) > -1) {
+               e.preventDefault();
+             }
+-        });
++        }, { signal: Module.stopped }); // AbortSignal from the page: this game has been closed
+ 
+         const start = function() {
+ 
 @@ -1183,6 +1183,7 @@ int main(int argc, char *argv[])
          
          return 0;

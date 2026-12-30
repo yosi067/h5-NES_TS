@@ -19,6 +19,7 @@ const PHASES = 256;
 
 // 以下的單位都是秒。
 const SPARE = 0.03; // 最少的時候要剩這麼多
+const EXTRA_START = 0.04; // 剛開遊戲時什麼都是第一次做，容易慢一下，先多留這麼多
 const EXTRA_STEP = 0.01; // 差點斷過一次，就再多留這麼多
 const EXTRA_MAX = 0.06;
 const EXTRA_DECAY = 0.001; // 之後每秒收回這麼多
@@ -52,7 +53,7 @@ class N64AudioProcessor extends AudioWorkletProcessor {
     this.filter = new Float32Array((PHASES + 1) * TAPS);
     this.rate = 0;
     this.batch = 0.01;
-    this.extra = 0;
+    this.extra = EXTRA_START;
     this.running = true;
     this.muted = false;
 
@@ -175,7 +176,8 @@ class N64AudioProcessor extends AudioWorkletProcessor {
 
   start() {
     const level = this.level();
-    if (level < (this.batch + this.spare() / 2) * this.rate) return false;
+    // 斷過的要趕快接上；第一次開始就等到留夠了。
+    if (level < (this.batch + this.spare() / (this.played ? 2 : 1)) * this.rate) return false;
     this.read += Math.max(0, level - (this.batch + this.spare()) * this.rate);
     this.playing = true;
     this.volume = 0;

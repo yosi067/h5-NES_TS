@@ -10,6 +10,20 @@ index fe1343a45f6246057ec072716635d9c6aac489be..8d2d2825267403addb5b79b75476a24b
  	$(SRCDIR)/RenderExt.cpp \
  	$(SRCDIR)/RenderTexture.cpp \
  	$(SRCDIR)/RSP_Parser.cpp \
+diff --git a/src/FrameBuffer.cpp b/src/FrameBuffer.cpp
+index e3b8d3ed5e39cece81923ec61026baf53b79d3ab..2c3c9555566cbbe30b29437255b88ec84a57bf55 100644
+--- a/src/FrameBuffer.cpp
++++ b/src/FrameBuffer.cpp
+@@ -1695,6 +1695,9 @@ void FrameBufferManager::Set_CI_addr(SetImgInfo &newCI)
+ {
+     bool wasDrawingTextureBuffer = status.bN64IsDrawingTextureBuffer;
+     status.bN64IsDrawingTextureBuffer = ( newCI.dwSize != TXT_SIZE_16b || newCI.dwFormat != TXT_FMT_RGBA || newCI.dwWidth < 200 || ( newCI.dwAddr != g_ZI.dwAddr && newCI.dwWidth != 512 && !g_pFrameBufferManager->HasAddrBeenDisplayed(newCI.dwAddr, newCI.dwWidth)) );
++    // Link on Zelda's equipment page is drawn in a corner of the picture; see GivePictureToGame
++    if( options.enableHackForGames == HACK_FOR_ZELDA && newCI.dwSize == TXT_SIZE_16b && newCI.dwFormat == TXT_FMT_RGBA && newCI.dwWidth == 64 )
++        status.bN64IsDrawingTextureBuffer = false;
+     status.bN64FrameBufferIsUsed = status.bN64IsDrawingTextureBuffer;
+ 
+     if( !wasDrawingTextureBuffer && g_CI.dwAddr == g_ZI.dwAddr && status.bCIBufferIsRendered )
 diff --git a/src/OGLCombiner.cpp b/src/OGLCombiner.cpp
 index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a93851a29 100644
 --- a/src/OGLCombiner.cpp
@@ -636,11 +650,31 @@ index c3d4d0df4eafba68f7307864a42f313b190964ce..359b6f36f92eea71ecd580260ef5d301
  #else
      glFlush();
  #endif
+diff --git a/src/RDP_Texture.h b/src/RDP_Texture.h
+index 53c54bfb3ee1f09a243bdbb93cef981690627ef1..b30292f732a68f0a57ba364b30b7ec7f4f3c8f4e 100644
+--- a/src/RDP_Texture.h
++++ b/src/RDP_Texture.h
+@@ -1793,6 +1793,7 @@ void DLParser_TexRect(Gfx *gfx)
+         gDlistStack[gDlistStackPointer].pc += 16;
+     }
+ 
++    if( GivePictureToGame() ) return;
+ 
+     // Hack for Mario Tennis
+     if( !status.bHandleN64RenderTexture && g_CI.dwAddr == g_ZI.dwAddr )
 diff --git a/src/RSP_Parser.cpp b/src/RSP_Parser.cpp
-index b5061b1629df7519c9ae0410ca426021444d0693..a42a272ec4970ecab3f59e5a8b7374d4c4c39202 100644
+index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8b5b71932 100644
 --- a/src/RSP_Parser.cpp
 +++ b/src/RSP_Parser.cpp
-@@ -38,6 +38,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include <string.h>
+ #include <time.h>
+ #include <algorithm>
++#include <vector>
+ 
+ #include "Config.h"
+ #include "ConvertImage.h"
+@@ -38,6 +39,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  #include "VectorMath.h"
  #include "Video.h"
  #include "m64p_plugin.h"
@@ -648,7 +682,100 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a42a272ec4970ecab3f59e5a8b7374d4
  #include "osal_preproc.h"
  #include "typedefs.h"
  #include "ucode.h"
-@@ -797,9 +798,15 @@ uint32 DLParser_CheckUcode(uint32 ucStart, uint32 ucDStart, uint32 ucSize, uint3
+@@ -275,6 +277,92 @@ uint16  g_wRDPTlut[0x200];
+ uint32  g_dwRDPPalCrc[16];
+ 
+ #include "FrameBuffer.h"
++
++// Zelda pauses on its own picture: the RDP copies what it has just drawn to other memory,
++// then how much of every pixel is covered, and the CPU smooths the edges in the copy.
++// The picture is only in the browser. Left with a black one that was covered nowhere, the
++// game smoothed all of it, for six seconds. Here it gets the real one, covered everywhere:
++// the browser has smoothed the edges already.
++static SetImgInfo g_DrawnCI;            // the color image before this one
++static bool g_bPictureGiven;            // this one has got its copy
++
++static bool CoversOnly()                // draws the coverage in place of the picture
++{
++    return options.enableHackForGames == HACK_FOR_ZELDA && (gRDP.otherModeL >> 16) == 0x0FA5;
++}
++
++static bool GivePictureToGame()
++{
++    const uint32 width = g_CI.dwWidth, height = gRDP.scissor.bottom, to = g_CI.dwAddr & (g_dwRamSize-1);
++    if( options.enableHackForGames != HACK_FOR_ZELDA || g_TI.dwSize != TXT_SIZE_16b || g_TI.dwWidth != width || to + width*height*2 > g_dwRamSize )
++        return false;
++
++    const bool coverage = g_CI.dwSize == TXT_SIZE_8b && g_CI.dwFormat == TXT_FMT_I && g_TI.dwFormat == TXT_FMT_IA;
++    const bool picture = g_CI.dwSize == TXT_SIZE_16b && g_TI.dwFormat == TXT_FMT_RGBA
++        && g_TI.dwAddr == g_DrawnCI.dwAddr && g_TI.dwAddr != g_CI.dwAddr && g_TI.dwAddr != g_ZI.dwAddr;
++    if( !coverage && !picture )
++        return false;
++
++    // The game copies a few lines at a time; the first of them brings everything.
++    if( g_bPictureGiven )
++        return true;
++    g_bPictureGiven = true;
++
++    if( coverage )
++    {
++        memset(g_pRDRAMu8 + to, 0xFF, width*height);
++        return true;
++    }
++
++    const uint32 w = (uint32)(width*windowSetting.fMultX), h = (uint32)(height*windowSetting.fMultY);
++    std::vector<uint8> pixels(w*h*4);
++    glReadPixels(0, windowSetting.statusBarHeightToUse + windowSetting.uDisplayHeight - h, w, h, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
++
++    uint16 *out = (uint16*)(g_pRDRAMu8 + to);
++    for( uint32 y=0; y<height; y++ )
++    {
++        const uint32 y0 = y*h/height, y1 = std::max((y+1)*h/height, y0+1);
++        for( uint32 x=0; x<width; x++ )
++        {
++            const uint32 x0 = x*w/width, x1 = std::max((x+1)*w/width, x0+1), n = (x1-x0)*(y1-y0);
++            uint32 r = 0, g = 0, b = 0;
++            for( uint32 row=y0; row<y1; row++ )
++            {
++                const uint8 *from = &pixels[((h-1-row)*w + x0)*4];      // the browser starts at the bottom
++                for( uint32 i=x0; i<x1; i++, from+=4 ) { r += from[0]; g += from[1]; b += from[2]; }
++            }
++            out[(y*width + x)^1] = ConvertRGBATo555((uint8)(r/n), (uint8)(g/n), (uint8)(b/n), (uint8)0xFF);
++        }
++    }
++
++    if( width == 64 )
++    {
++        // Only a corner was used, and the picture itself is still to come
++        CRender::g_pRender->ApplyRDPScissor(true);
++        CRender::g_pRender->SetZUpdate(TRUE);
++        CGraphicsContext::Get()->Clear(CLEAR_COLOR_AND_DEPTH_BUFFER);
++        CRender::g_pRender->SetZUpdate(gRDP.otherMode.z_upd);
++    }
++    return true;
++}
++
++// Will this list copy the picture? Then it has to be drawn, however late the game is.
++// The parts of the scene are in segments and are not looked at.
++static bool CopiesPicture(uint32 pc, int depth)
++{
++    for( int i=0; i<20000 && pc+8 <= g_dwRamSize; i++, pc+=8 )
++    {
++        const uint32 w0 = *(uint32 *)(g_pRDRAMu8 + pc), w1 = *(uint32 *)(g_pRDRAMu8 + pc+4), to = w1 & 0x00FFFFFF;
++        const uint32 command = w0>>24;
++        if( command == 0xDF ) return false;
++        if( command == 0xFF && ((w0>>21)&7) == TXT_FMT_I && ((w0>>19)&3) == TXT_SIZE_8b ) return true;
++        if( command != 0xDE || ((w1>>24)&0x0F) != 0 ) continue;
++        if( ((w0>>16)&0xFF) != 0 ) pc = to - 8;
++        else if( depth < 2 && CopiesPicture(to, depth+1) ) return true;
++    }
++    return false;
++}
++
+ #include "RDP_Texture.h"
+ #include "RSP_GBI0.h"
+ #include "RSP_GBI1.h"
+@@ -797,9 +885,15 @@ uint32 DLParser_CheckUcode(uint32 ucStart, uint32 ucDStart, uint32 ucSize, uint3
  extern int dlistMtxCount;
  extern bool bHalfTxtScale;
  
@@ -664,12 +791,13 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a42a272ec4970ecab3f59e5a8b7374d4
      //BOOL menuWaiting = FALSE;
  
      dlistMtxCount = 0;
-@@ -813,6 +820,14 @@ void DLParser_Process(OSTask * pTask)
+@@ -813,6 +907,15 @@ void DLParser_Process(OSTask * pTask)
      }
  
      status.bScreenIsDrawn = true;
 +#if EMSCRIPTEN
-+    if( webLeaveOutPicture() ) // only when the game runs late, never two in a row
++    // only when the game runs late, never two in a row
++    if( webLeaveOutPicture() && !(options.enableHackForGames == HACK_FOR_ZELDA && CopiesPicture((uint32)pTask->t.data_ptr & 0x00FFFFFF, 0)) )
 +    {
 +        TriggerDPInterrupt();
 +        TriggerSPInterrupt();
@@ -679,7 +807,7 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a42a272ec4970ecab3f59e5a8b7374d4
      if( options.bSkipFrame )
      {
          skipframe++;
-@@ -823,6 +838,7 @@ void DLParser_Process(OSTask * pTask)
+@@ -823,6 +926,7 @@ void DLParser_Process(OSTask * pTask)
              return;
          }
      }
@@ -687,7 +815,7 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a42a272ec4970ecab3f59e5a8b7374d4
  
      if( currentRomOptions.N64RenderToTextureEmuType != TXT_BUF_NONE && defaultRomOptions.bSaveVRAM )
      {
-@@ -922,6 +938,9 @@ void DLParser_Process(OSTask * pTask)
+@@ -922,6 +1026,9 @@ void DLParser_Process(OSTask * pTask)
      }
  
      CRender::g_pRender->EndRendering();
@@ -697,6 +825,35 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a42a272ec4970ecab3f59e5a8b7374d4
  
      if( gRSP.ucode >= 17)
          TriggerDPInterrupt();
+@@ -1241,7 +1348,7 @@ void DLParser_FillRect(Gfx *gfx)
+     DP_Timing(DLParser_FillRect);   // fix me
+     status.primitiveType = PRIM_FILLRECT;
+ 
+-    if( status.bN64IsDrawingTextureBuffer && frameBufferOptions.bIgnore )
++    if( (status.bN64IsDrawingTextureBuffer && frameBufferOptions.bIgnore) || CoversOnly() )
+     {
+         return;
+     }
+@@ -1287,7 +1394,8 @@ void DLParser_FillRect(Gfx *gfx)
+         return;
+     }
+ 
+-    if (IsUsedAsDI(g_CI.dwAddr))
++    // Zelda clears the depth for Link on the equipment page before saying where it is
++    if (IsUsedAsDI(g_CI.dwAddr) || (options.enableHackForGames == HACK_FOR_ZELDA && gRDP.originalFillColor == 0xFFFCFFFC))
+     {
+         // Clear the Z Buffer
+         if( x0!=0 || y0!=0 || windowSetting.uViWidth-x1>1 || windowSetting.uViHeight-y1>1)
+@@ -1474,6 +1582,9 @@ void DLParser_SetCImg(Gfx *gfx)
+         return;
+     }
+ 
++    g_DrawnCI = g_CI;
++    g_bPictureGiven = false;
++
+     if( status.bVIOriginIsUpdated == true && currentRomOptions.screenUpdateSetting==SCREEN_UPDATE_AT_1ST_CI_CHANGE )
+     {
+         status.bVIOriginIsUpdated=false;
 diff --git a/src/RiceGLState.cpp b/src/RiceGLState.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d479fb9069
