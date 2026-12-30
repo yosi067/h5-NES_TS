@@ -13,9 +13,10 @@
 import { EmuWasm } from '../../wasm/nes_wasm.js';
 import { runtime } from '../../app/runtime';
 import { audioMuted, clearAudioQueue } from '../../audio/audio-output';
-import { downloadBlob } from '../../app/storage';
+import { base64ToBytes, bytesToBase64, downloadBlob } from '../../app/storage';
 import { makeLocalRoom } from '../../saves/local-space';
 import { queueSlotOperation, readPersistentSlot, writePersistentSlot } from '../../saves/persistent-slot';
+import type { Placed, Records } from '../../saves/preset-records';
 import { getSaveKey } from '../../saves/save-keys';
 import { NES_SLOT_FORMAT, TEXT_SLOT_FORMAT } from '../../saves/slot-formats';
 import { getSramKey } from '../../saves/sram';
@@ -130,6 +131,7 @@ export function loadNativeStateNow(slot: number): boolean {
     const success = core.importSaveState(saveData);
     if (success) {
       if (nativeNes) settleNesAfterLoad(core);
+      else placeNativeRecords();
       console.log(`[SaveState] 讀取成功 ROM="${runtime.currentRomFilename}" key="${key}" slot=${slot}`);
       logSnesLoadStateDiagnostics();
     } else {
@@ -207,7 +209,7 @@ export async function loadNativeState(slot: number): Promise<boolean> {
         return false;
       }
       if (nativeNes) settleNesAfterLoad(core);
-      else { tellClock(); logSnesLoadStateDiagnostics(); }
+      else { tellClock(); placeNativeRecords(); logSnesLoadStateDiagnostics(); }
       console.log(`[SaveState] 讀取成功 ROM="${runtime.currentRomFilename}" key="${key}" slot=${slot}`);
       return true;
     } catch (error) {
@@ -283,6 +285,25 @@ export function restoreNativeSram(): void {
   } catch (e) {
     console.error('SRAM 讀取失敗:', e);
   }
+}
+
+
+/** 這顆核心跑的遊戲有滿級紀錄可以放。 */
+const presetRecords = new WeakMap<EmuWasm, Records>();
+
+
+/**
+ * 把滿級紀錄放進電池存檔的空格。開遊戲、讀回電池存檔之後呼叫一次；
+ * 之後讀了更早的即時存檔，電池存檔會換成那時候的，所以讀檔後都再看一次。
+ */
+export function placeNativeRecords(records?: Records | null): Placed[] {
+  const core = runtime.nes;
+  if (!core) return [];
+  if (records) presetRecords.set(core, records);
+  const place = presetRecords.get(core);
+  if (!place) return [];
+  const save = base64ToBytes(core.exportSram()), placed = place(save);
+  return placed.length && core.importSram(bytesToBase64(save)) ? placed : [];
 }
 
 

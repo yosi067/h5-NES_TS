@@ -3,7 +3,7 @@
  *
  *   --dist            檢查打包好的 dist/（預設用原始碼開一個暫時的網站）
  *   --url=<網址>      檢查已經上線的網站
- *   --only=layout     只跑其中一項（layout、saves、back、lobby、share、games）
+ *   --only=layout     只跑其中一項（layout、saves、records、back、lobby、share、games）
  *   --update          按鈕位置是故意改的：把現在的位置記成新的標準
  *   --software        不用顯示卡，和 GitHub 上的機器一樣
  *
@@ -16,6 +16,7 @@ import { checkGames } from './games.mjs';
 import { openBrowser, openSite } from './kit.mjs';
 import { checkLayout } from './layout.mjs';
 import { checkLobby } from './lobby.mjs';
+import { checkRecords } from './records.mjs';
 import { checkSaves } from './saves.mjs';
 import { checkShare } from './share.mjs';
 
@@ -24,6 +25,7 @@ const { values: options } = parseArgs({ options: { dist: { type: 'boolean' }, ur
 const CHECKS = {
   layout: ['按鈕位置', checkLayout],
   saves: ['存檔不會不見', checkSaves],
+  records: ['滿級紀錄放得進去', checkRecords],
   back: ['返回鍵與取消下載', checkBack],
   lobby: ['大廳點得到', checkLobby],
   share: ['分享連結', checkShare],
