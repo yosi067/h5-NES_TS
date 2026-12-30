@@ -23,15 +23,16 @@ import { activatePreparedGameProfile, prepareGameProfileForRom } from './game-pr
 import type { PreparedGameProfile } from './game-profiles';
 import { loadCore } from './load-core';
 import { NES_OVERSCAN_BOTTOM, NES_OVERSCAN_TOP } from './native-render';
-import { exportState } from './native-saves';
+import { exportState, persistNativeSram, placeNativeRecords } from './native-saves';
 import { isN64RomName } from '../../catalog/machines';
 import { resyncNativeButtons } from '../../input/native-input';
 import { isEmulatorJsState, takeOldSaves } from '../../saves/old-core-saves';
+import { placedMessage, type Records, sfcRecords } from '../../saves/preset-records';
 import { loadSram } from '../../saves/sram';
 import { hideRomSelector } from '../../session/game-loader';
 import { onGameStarted } from '../../session/game-session';
 import { updateControllerLayout } from '../../ui/controller-layout';
-import { showAppAlert } from '../../ui/dialogs';
+import { showAppAlert, showToast } from '../../ui/dialogs';
 
 export function resetWasmCore(): void {
   runtime.gameProfileTuningControls?.dispose();
@@ -122,8 +123,10 @@ export async function startGame(
   await stopSnes9xBackend();
   stopFbNeoBackend();
   runtime.activeBackend = 'wasm';
+  let records: Records | null = null;
   if (!online.borrowed) {
     await takeOldSaves(romBytes);
+    if (isSnesRom) records = await sfcRecords(romBytes);
     throwIfSignalAborted(signal);
   }
   let preparedProfile: PreparedGameProfile | null = null;
@@ -262,8 +265,11 @@ export async function startGame(
 
     // 載入 SRAM（遊戲內建電池存檔）；時鐘的樣子也在裡面，之後才能告訴它現在幾點
     loadSram();
+    const placed = placeNativeRecords(records);
+    if (placed.length) persistNativeSram();
     tellClock();
     onGameStarted();
+    if (placed.length) showToast(placedMessage(placed), true);
 
   } else {
     console.error('ROM 載入失敗');
@@ -298,6 +304,7 @@ export function importNativeSnapshot(snapshot: Uint8Array): boolean {
   if (nativeNes) runtime.nes.setAudioEnabled(!audioMuted);
   runtime.nes.consumeAudioSamples();
   tellClock();
+  placeNativeRecords();
   resyncNativeButtons();
   return true;
 }

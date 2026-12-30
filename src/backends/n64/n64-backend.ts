@@ -24,6 +24,7 @@ import { stopEmulation } from '../lifecycle';
 import { activateN64Canvas, drawN64GraphicsError, followStageSize, getN64GraphicsCapability, lockN64RenderSize, restoreWasmCanvas, settleN64CanvasLayout } from './n64-canvas';
 import { resetWasmCore } from '../native/native-core';
 import { releaseAllN64Inputs } from '../../input/n64-keys';
+import { placedMessage, placeN64Records } from '../../saves/preset-records';
 import { hideRomSelector, showRomSelector } from '../../session/game-loader';
 import { onGameStarted } from '../../session/game-session';
 import { updateControllerLayout } from '../../ui/controller-layout';
@@ -386,9 +387,12 @@ export async function startN64Game(
 
     const baseUrl = import.meta.env.BASE_URL;
     await prepareN64Folders();
+    // 核心一開始就會讀存檔，所以要先放好；和下載核心同時做，不多花時間。
+    const placing = placeN64Records(romData).catch(() => []);
     const runtimeModule: typeof import('mupen64plus-web') = useRebuiltRuntime
       ? await import(/* @vite-ignore */ getN64RuntimeImportUrl(document.baseURI, baseUrl))
       : await import('mupen64plus-web');
+    const placed = await placing;
     if (cancelled()) return;
     const createMupen64PlusWeb = runtimeModule.default;
     console.info(`[N64] runtime: ${useRebuiltRuntime ? 'rebuilt fork' : 'npm 1.5.7'}`);
@@ -466,6 +470,7 @@ export async function startN64Game(
       showToast('N64 啟動失敗');
     });
     onGameStarted();
+    if (placed.length) showToast(placedMessage(placed), true);
   } catch (error) {
     if (cancelled()) return;
     console.error('[N64] Mupen64Plus backend failed:', error);

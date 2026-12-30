@@ -155,6 +155,7 @@ EmulatorJS 的 runtime 檔案由 `vite.config.ts` 從 `node_modules/@emulatorjs/
 |---|---|
 | `layout` | 10 款遊戲乘 4 種手機尺寸，每顆按鈕、畫面與 ☰ 的位置都要和 `tests/browser/layout-baseline.json` 相同 |
 | `saves` | 把舊版網站留下的真實存檔放進瀏覽器，每一格都要讀得到、讀完內容不變；換手機（備份再還原）和瀏覽器小空間滿了，也都不能丟進度 |
+| `records` | 內建的滿級紀錄第一次打開就放好、說明放在哪一格，而且只放一次 |
 | `back` | 返回鍵一次只退一層；下載可以取消 |
 | `lobby` | 大廳在各種尺寸都點得到，包含本期特集 |
 | `share` | 分享連結開得到那一款；打包版另外檢查每款遊戲的預覽頁和圖片 |

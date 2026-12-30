@@ -214,6 +214,10 @@ EmulatorJS 另有自己的流程（`backends/emulatorjs/emulatorjs-saves.ts`）�
 
 以前用備用核心跑、現在用自製核心的遊戲（超任六款、FC 十六款），`saves/old-core-saves.ts` 在載入遊戲前把備用核心那一組存檔換過來，見 [SNES-37](TROUBLESHOOTING.md#snes-37讀-snes9x-的存檔--六款改用自製核心) 和 [NES-12](TROUBLESHOOTING.md#nes-12讀-fceumm-的存檔--最後-16-款改用自製核心)。
 
+### 內建的滿級紀錄
+
+幾款遊戲開始時，`saves/preset-records.ts` 會把做好的前期、後期紀錄放進遊戲自己的空格。認的是遊戲的內容，不是檔名；玩家的格子不動，每份只放一次。放過了記在那份存檔裡遊戲用不到的地方，所以沒有新的 key，備份和帳號同步也不用改。有哪些遊戲、怎麼加一款，見 [tools/records](../tools/records/README.md)。
+
 ### 相容性守則
 
 - 不要改任何 key 的格式，也不要改 `saveKeyTag()` 的回傳值。
