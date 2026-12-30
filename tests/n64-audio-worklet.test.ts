@@ -138,6 +138,13 @@ describe('N64 播放端', () => {
     expect(playback()).toMatchObject({ breaks: 0 });
   });
 
+  // 開場時什麼都是第一次做，最容易慢一下。
+  it.each(DEVICES)('%s：剛開始的幾秒多留一點，卡 40 毫秒也不必重放', (_name, batch) => {
+    const { run, playback } = player({ batch });
+    run(4, { stalled: (time) => time > 1000 && time % 1000 < 40 });
+    expect(playback()).toMatchObject({ breaks: 0, stretches: 0 });
+  });
+
   it.each(DEVICES)('%s：卡 300 毫秒會斷一次，之後恢復正常，而且聲音不會從此比畫面慢', (_name, batch) => {
     const { run, send, messages, playback } = player({ batch });
     run(3, { stalled: (time) => time > 2000 && time < 2300 });

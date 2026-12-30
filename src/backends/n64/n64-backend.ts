@@ -4,9 +4,11 @@
 import { showN64AudioDiagnostics } from '../../n64/audio-diagnostics-panel';
 import { audioOutputDiagnosticsEnabled, createAudioOutputDiagnostics, type N64AudioOutputBridge } from '../../n64/audio-output-diagnostics';
 import { createN64BenchmarkSession, type N64BenchmarkSession, resolveN64BenchmarkConfig } from '../../n64/benchmark';
+import { createCompileAhead } from '../../n64/compile-ahead';
 import { createFrameGate } from '../../n64/frame-gate';
 import { type GlCallCounter, type GlCallCounts, glCallStatsEnabled, type GlCallSummary, installGlCallCounter, summarizeGlCalls } from '../../n64/gl-call-stats';
 import { createPacer, type Pacer } from '../../n64/pacer';
+import { createTurns } from '../../n64/turns';
 import { type N64PerformanceProfile, selectN64PerformanceProfile } from '../../n64/performance';
 import { getN64RuntimeAssetUrl, getN64RuntimeImportUrl, N64_REBUILT_ASSET_VERSION, shouldRetryN64WithNpm } from '../../n64/runtime-assets';
 import { isCoreCrash, needsStableMode, readN64GameCode, rememberStableMode } from '../../n64/stable-mode';
@@ -46,6 +48,9 @@ function createN64Pacer(): Pacer {
 }
 
 let stopFollowingStage: (() => void) | null = null;
+
+/** 這一局結束的訊號。核心掛在網頁上的監聽都跟著它拿掉；少拿一個，整顆核心的記憶體就放不掉。 */
+let session: AbortController | null = null;
 
 let stopWatchingForCrash: (() => void) | null = null;
 
@@ -264,6 +269,31 @@ function watchForCrash(romData: ArrayBuffer, forceNpmRuntime: boolean, stable: b
 }
 
 
+/** 開始之後這麼快又被收走，再重開也沒有用。 */
+const LOST_TOO_SOON_MS = 15_000;
+
+
+/**
+ * 3D 畫面被瀏覽器收走（離開太久、記憶體不夠），核心就再也畫不出東西：重開一次。
+ * 遊戲內存檔不會不見，理由同上。
+ */
+function watchForLostPicture(canvas: HTMLCanvasElement, romData: ArrayBuffer, forceNpmRuntime: boolean, signal: AbortSignal): void {
+  const startedAt = performance.now();
+  canvas.addEventListener('webglcontextlost', () => {
+    console.warn('[N64] 瀏覽器收走了 3D 畫面');
+    void (async () => {
+      if (performance.now() - startedAt < LOST_TOO_SOON_MS) {
+        await showRomSelector();
+        await showAppAlert('這台裝置的記憶體不夠，請關掉一些分頁或重新整理網頁再試。', 'N64 停住了');
+        return;
+      }
+      await startN64Game(romData, forceNpmRuntime);
+      showToast('畫面被系統收走了，遊戲已重新開始', true);
+    })();
+  }, { signal });
+}
+
+
 export async function startN64Game(
   romData: ArrayBuffer,
   forceNpmRuntime = false,
@@ -334,6 +364,7 @@ export async function startN64Game(
     // 原本的 #screen 已建立 2D context，瀏覽器不允許同一張 canvas 再切成 WebGL，
     // 因此 N64 模式必須替換成全新的 WebGL canvas，否則會在 EGL 層得到 BAD_MATCH。
     const n64Canvas = activateN64Canvas(n64PerformanceProfile);
+    const { signal } = session = new AbortController();
     if (glCallStatsEnabled(window.location.search) && typeof WebGL2RenderingContext !== 'undefined') {
       // Diagnostic only: wraps the shared prototype until stopN64Backend uninstalls it.
       n64GlCallCounter = installGlCallCounter(WebGL2RenderingContext.prototype);
@@ -372,13 +403,15 @@ export async function startN64Game(
       document.body.classList.remove('n64-initializing');
       resumeAudio();
     };
-    const gate = n64Gate = createFrameGate(), pacer = n64Pacer = createN64Pacer();
+    const gate = n64Gate = createFrameGate(), pacer = n64Pacer = createN64Pacer(), turns = createTurns(signal, pacer.patience);
     const controls: N64EmulatorControls = await createMupen64PlusWeb({
       canvas: n64Canvas,
       romData,
       preMainLoop: gate.mayRun,
-      turn: pacer.turn,
+      turn: (rate: number, held: boolean) => pacer.turn(rate, held, turns.overdue),
       turnEnded: pacer.turnEnded,
+      nextTurn: turns.next,
+      compileAhead: createCompileAhead(signal),
       leaveOutPicture: pacer.leaveOutPicture,
       holdPicture: pacer.holdPicture,
       beginStats: () => {
@@ -399,6 +432,7 @@ export async function startN64Game(
         mainLoopTimingMode: n64PerformanceProfile.mainLoopTimingMode,
       },
       netplayConfig: { player: 0 },
+      stopped: signal,
       locateFile: (path: string, prefix: string) => {
         if (path.endsWith('.wasm') || path.endsWith('.data')) {
           return getN64RuntimeAssetUrl(baseUrl, path, useRebuiltRuntime);
@@ -418,6 +452,7 @@ export async function startN64Game(
     n64Controls = controls;
     if (!benchmarkConfig.enabled) {
       stopWatchingForCrash = watchForCrash(romData, forceNpmRuntime, stable || benchmarkConfig.emuMode === 1);
+      watchForLostPicture(n64Canvas, romData, forceNpmRuntime, signal);
     }
     configureN64AudioWorklet();
     console.log(`[N64] Mupen64Plus-web backend ready for ${runtime.currentRomFilename}`);
@@ -482,6 +517,8 @@ async function shutDown(): Promise<void> {
     n64Controls = null;
   }
   n64Crashed = false;
+  session?.abort();
+  session = null;
   stopWatchingForCrash?.();
   stopWatchingForCrash = null;
   stopFollowingStage?.();

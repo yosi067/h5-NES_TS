@@ -12,8 +12,22 @@ interface N64GraphicsCapability {
 }
 
 
+/**
+ * 用完的 3D 畫面馬上交還。手機的瀏覽器同時只能有 8 個，等它自己清掉太慢：
+ * 開過幾款之後就會滿，再開就把別的收走。
+ */
+function releaseGraphics(gl: WebGL2RenderingContext | null): void {
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+}
+
+
+/** 可以用的話，檢查過一次就好。 */
+let capability: N64GraphicsCapability | null = null;
+
+
 // N64 的 Mupen64Plus/Rice 後端需要瀏覽器提供 WebGL2，也就是 WebGL ES 3 等級的 context。
 export function getN64GraphicsCapability(): N64GraphicsCapability {
+  if (capability) return capability;
   if (typeof WebGL2RenderingContext === 'undefined') {
     return { supported: false, message: '這個瀏覽器沒有提供 WebGL2 API。' };
   }
@@ -28,7 +42,9 @@ export function getN64GraphicsCapability(): N64GraphicsCapability {
   const renderer = debugInfo
     ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL))
     : String(gl.getParameter(gl.RENDERER));
-  return { supported: true, message: 'WebGL2 可用', renderer };
+  releaseGraphics(gl);
+  capability = { supported: true, message: 'WebGL2 可用', renderer };
+  return capability;
 }
 
 
@@ -150,6 +166,7 @@ export function restoreWasmCanvas(): void {
   document.body.classList.remove('n64-initializing');
   if (!runtime.wasmCanvas || runtime.canvas === runtime.wasmCanvas) return;
 
+  releaseGraphics(runtime.canvas?.getContext('webgl2') ?? null);
   runtime.canvas?.replaceWith(runtime.wasmCanvas);
   runtime.canvas = runtime.wasmCanvas;
   runtime.canvas.id = 'screen';

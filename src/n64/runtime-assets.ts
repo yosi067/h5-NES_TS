@@ -1,5 +1,5 @@
 /** 每次重建核心都要換：三個檔案的檔名都帶著它，瀏覽器才不會新舊混用。 */
-export const N64_REBUILT_ASSET_VERSION = '7f0ebbf78c-h5-2';
+export const N64_REBUILT_ASSET_VERSION = '7f0ebbf78c-h5-8';
 
 /** 新核心開不起來時退回舊的那一份。iPhone 不試：舊核心在那裡沒有驗證過。 */
 export function shouldRetryN64WithNpm(userAgent: string, forceNpmRuntime: boolean): boolean {

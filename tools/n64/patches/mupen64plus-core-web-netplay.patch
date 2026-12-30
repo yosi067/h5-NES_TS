@@ -687,10 +687,10 @@ index 7d90f45c1950ddf2970cff730ce5613a11232fff..5f384174dde8f1fb483eeaffab8f48a9
  #endif /* M64P_DEVICE_R4300_RECOMP_TYPES_H */
 diff --git a/src/device/r4300/wasm_jit.c b/src/device/r4300/wasm_jit.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..97d6727b1846b6e3c84a2652e0a04856f31e0be3
+index 0000000000000000000000000000000000000000..c25f2f91f7cb6a5f34303fa886c441f4c2b47ce1
 --- /dev/null
 +++ b/src/device/r4300/wasm_jit.c
-@@ -0,0 +1,2958 @@
+@@ -0,0 +1,2966 @@
 +/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
 + *   Mupen64plus - wasm_jit.c                                              *
 + *   Whole-function recompiler for the web build.                          *
@@ -717,7 +717,9 @@ index 0000000000000000000000000000000000000000..97d6727b1846b6e3c84a2652e0a04856
 + *   before another function is made that starts there.
 + * - Regions found during one picture are put in one module. The browser
 + *   compiles it in the background while the interpreter keeps going; the
-+ *   result is installed between pictures, unless the page changed.
++ *   result is installed between pictures, unless the page changed. Some
++ *   browsers really compile a function only when it is first run, which the
++ *   page may take care of (Module.compileAhead).
 + * - Compiled code only does what needs no help from the rest of the core:
 + *   arithmetic, branches, and memory accesses that hit RDRAM. For anything
 + *   else (device registers, TLB addresses, CP0 writes, exceptions) it leaves
@@ -751,7 +753,7 @@ index 0000000000000000000000000000000000000000..97d6727b1846b6e3c84a2652e0a04856
 +    ROOM_INSTR = 1281,  /* what a precomp_block has room for */
 +    MAX_REGION_INSTR = 900,
 +    MAX_BATCH_INSTR = 4000,
-+    INSTALL_INSTR = 600, /* put to use at a time; the browser takes a while over every new function */
++    INSTALL_INSTR = 600, /* put to use at a time, when the browser takes a while over every new function */
 +    MAX_QUEUE = 512,
 +    MAX_BATCH = 256,
 +    SLOT_CHUNK = 2048,
@@ -3194,7 +3196,8 @@ index 0000000000000000000000000000000000000000..97d6727b1846b6e3c84a2652e0a04856
 +static int g_region_count, g_installed_count;
 +static struct entry* g_entries;
 +static int g_entry_count, g_entry_room;
-+static volatile int g_browser_state; /* 0 idle, 1 compiling, 2 ready, 3 failed */
++enum { IDLE, COMPILING, READY, FAILED, COMPILED /* ready, and nothing is left to do for the first run */ };
++static volatile int g_browser_state;
 +
 +static uint32_t* g_free_slots;
 +static uint32_t g_slot_count, g_free_count;
@@ -3218,9 +3221,13 @@ index 0000000000000000000000000000000000000000..97d6727b1846b6e3c84a2652e0a04856
 +    var table = Module['asm']['__indirect_function_table'];
 +    var env = { m: Module['asm']['memory'], t: table };
 +    for (var i = 0; i < count; i++) env[i] = table.get(HEAPU32[(functions >> 2) + i]);
++    var code = HEAPU8.slice(bytes, bytes + size), done = 2;
 +    HEAP32[state >> 2] = 1;
-+    WebAssembly.instantiate(HEAPU8.slice(bytes, bytes + size), { e: env }).then(function() {
-+        HEAP32[state >> 2] = 2;
++    Promise.resolve(Module['compileAhead'] ? Module['compileAhead'](code, table.length) : code).then(function(module) {
++        if (module !== code) done = 4;
++        return WebAssembly.instantiate(module, { e: env });
++    }).then(function() {
++        HEAP32[state >> 2] = done;
 +    }, function(error) {
 +        console.error('N64 recompiler: ', error);
 +        HEAP32[state >> 2] = 3;
@@ -3506,7 +3513,8 @@ index 0000000000000000000000000000000000000000..97d6727b1846b6e3c84a2652e0a04856
 +
 +    section.size = 0;
 +    add_unsigned(&section, 2 + FN_IMPORTS);
-+    add_name(&section, 'e'); add_name(&section, 'm'); add_byte(&section, 2); add_byte(&section, 0); add_unsigned(&section, 1);
++    /* Any memory will do: where there is none, a function stops at its first load (Module.compileAhead). */
++    add_name(&section, 'e'); add_name(&section, 'm'); add_byte(&section, 2); add_byte(&section, 0); add_unsigned(&section, 0);
 +    add_name(&section, 'e'); add_name(&section, 't'); add_byte(&section, 1); add_byte(&section, 0x70); add_byte(&section, 0); add_unsigned(&section, 1);
 +    for (i = 0; i < FN_IMPORTS; ++i) {
 +        add_name(&section, 'e'); add_name(&section, '0' + i); add_byte(&section, 0); add_unsigned(&section, k_import_type[i]);
@@ -3602,12 +3610,12 @@ index 0000000000000000000000000000000000000000..97d6727b1846b6e3c84a2652e0a04856
 +
 +void wasm_jit_tick(struct r4300_core* r4300)
 +{
-+    if (!g_enabled || g_browser_state == 1) { return; }
++    if (!g_enabled || g_browser_state == COMPILING) { return; }
 +    g_cpu = r4300;
-+    if (g_browser_state != 0) {
-+        finish_batch(g_browser_state == 2, INSTALL_INSTR);
++    if (g_browser_state != IDLE) {
++        finish_batch(g_browser_state != FAILED, g_browser_state == COMPILED ? INT32_MAX : INSTALL_INSTR);
 +        if (g_region_count > 0) { return; }
-+        g_browser_state = 0;
++        g_browser_state = IDLE;
 +    }
 +    if (g_queue_size > 0) { start_batch(); }
 +}
@@ -4321,10 +4329,10 @@ index cbdfa32f0b4722fa052a59e43675e09bbdd71b36..6d7513a732407fa3e248d5914ea067b3
  
          sp_delay_time = 0;
 diff --git a/src/jslib/corelib.js b/src/jslib/corelib.js
-index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..487da902c2c8a65f3698e0dc136fb396553af768 100644
+index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..bea7c8a682f7421c5636000399c52bea0a814b28 100644
 --- a/src/jslib/corelib.js
 +++ b/src/jslib/corelib.js
-@@ -6,12 +6,48 @@ mergeInto(LibraryManager.library, {
+@@ -6,12 +6,46 @@ mergeInto(LibraryManager.library, {
      }
    },
  
@@ -4357,25 +4365,23 @@ index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..487da902c2c8a65f3698e0dc136fb396
 +    return Module.holdPicture ? Number(Module.holdPicture()) : 0;
 +  },
 +
-+  // Take the next turn as soon as the browser has seen to its events, instead of
-+  // at the next screen refresh. (setTimeout would wait at least 4 ms.)
-+  webGoOnSoon__deps: ['$Browser'],
-+  webGoOnSoon: function() {
++  // When to have the next turn: soon, that is as soon as the browser has seen to its
++  // events, or else at the next screen refresh. The page sees to it, as it also knows
++  // what to do when the refresh does not come.
++  webNextTurn__deps: ['$Browser'],
++  webNextTurn: function(soon) {
++    if (!Module.nextTurn) return;
 +    const loop = Browser.mainLoop, runner = loop.runner, atRefresh = loop.scheduler;
-+    if (!Module.turnChannel) {
-+      Module.turnChannel = new MessageChannel();
-+    }
-+    Module.turnChannel.port1.onmessage = runner;
 +    loop.scheduler = () => {
 +      loop.scheduler = atRefresh;
-+      Module.turnChannel.port2.postMessage(0);
++      Module.nextTurn(runner, soon !== 0);
 +    };
 +  },
 +
    // See https://emscripten.org/docs/porting/connecting_cpp_and_javascript/Interacting-with-code.html#javascript-limits-in-library-files
    requestFileSync__postset: '_requestFileSync();',
    requestFileSync: function() {
-@@ -146,152 +182,6 @@ mergeInto(LibraryManager.library, {
+@@ -146,152 +180,6 @@ mergeInto(LibraryManager.library, {
      }
    },
  
@@ -4529,7 +4535,7 @@ index 4f6a769d09e9ef8423f5bf04aa30837d89ca8b25..487da902c2c8a65f3698e0dc136fb396
      if (!Module.blockAccesses) {
        Module.blockAccesses = {};
 diff --git a/src/main/main.c b/src/main/main.c
-index 25cf8f8068140ae8d449b3956572770083ce15cb..b5ac86455fc4da9d8e7c82196b2cc413f7c3e9b3 100644
+index 25cf8f8068140ae8d449b3956572770083ce15cb..a2daa77425a7ee9d58e4d3c46d489380bfc49f5b 100644
 --- a/src/main/main.c
 +++ b/src/main/main.c
 @@ -879,6 +879,7 @@ void new_frame(void)
@@ -4548,7 +4554,7 @@ index 25cf8f8068140ae8d449b3956572770083ce15cb..b5ac86455fc4da9d8e7c82196b2cc413
  
  /* TODO: make a GameShark module and move that there */
  static void gs_apply_cheats(struct cheat_ctx* ctx)
-@@ -987,6 +989,74 @@ static void pause_loop(void)
+@@ -987,6 +989,75 @@ static void pause_loop(void)
      }
  }
  
@@ -4571,7 +4577,7 @@ index 25cf8f8068140ae8d449b3956572770083ce15cb..b5ac86455fc4da9d8e7c82196b2cc413
 +extern uint32_t netplayPaused;
 +extern int webTurn(double rate, int picture_held);
 +extern int webTurnEnded(double rate);
-+extern void webGoOnSoon(void);
++extern void webNextTurn(int soon);
 +extern int rice_web_picture_held(void);
 +extern void rice_web_show_picture(void);
 +extern void beginStats(void);
@@ -4602,9 +4608,10 @@ index 25cf8f8068140ae8d449b3956572770083ce15cb..b5ac86455fc4da9d8e7c82196b2cc413
 +            break;
 +        }
 +        case TURN_SOON: /* as soon as the browser has seen to its events */
-+            webGoOnSoon();
++            webNextTurn(1);
 +            return 0;
 +        default: /* at the next screen refresh */
++            webNextTurn(0);
 +            return 0;
 +        }
 +    }
@@ -4616,14 +4623,14 @@ index 25cf8f8068140ae8d449b3956572770083ce15cb..b5ac86455fc4da9d8e7c82196b2cc413
 +    endStats(recompiles, t->rsp_ms, t->dlist_ms, t->rdp_ms, t->present_ms, t->audio_ms, t->pictures, t->gl_calls,
 +             t->sound[0], t->sound[1], t->sound[2], t->sound[3], t->sound[4], web_show_ms);
 +    web_show_ms = 0;
-+    if (webTurnEnded(web_rate())) { webGoOnSoon(); }
++    webNextTurn(webTurnEnded(web_rate()));
 +}
 +#endif
 +
  /* called on vertical interrupt.
   * Allow the core to perform various things */
  void new_vi(void)
-@@ -995,14 +1065,24 @@ void new_vi(void)
+@@ -995,14 +1066,24 @@ void new_vi(void)
      timed_sections_refresh();
  #endif
  

@@ -1,5 +1,5 @@
 {
-  "assetVersion": "7f0ebbf78c-h5-2",
+  "assetVersion": "7f0ebbf78c-h5-8",
   "sourceCommit": "7f0ebbf78c16da0d41fe80f0e98f17523d4bf793",
   "patches": [
     {
@@ -8,23 +8,23 @@
     },
     {
       "name": "mupen64plus-core-web-netplay.patch",
-      "sha256": "7562b0d6d13b0acdc43832fe36cf041c564e12db8fac2ea8a9115d57ec4a5ea5"
+      "sha256": "15a2503e8e3e518c16ac3df68127c2637a50f88117bd65d579271edfb2fce4c3"
     },
     {
       "name": "mupen64plus-ui-console-web-netplay.patch",
-      "sha256": "a439c1b388a9f43f7ffef506d63a7337a425b35d8798387fb08dc735bc093556"
+      "sha256": "451beb5aa2e3a941941c628c12caaeed2af69205cfd323f858de5b32ecaac2d9"
     },
     {
       "name": "mupen64plus-video-rice-web-netplay.patch",
-      "sha256": "af31acb5f411c9d3219f4fe5dab8549b2d9b2edcf7426f015329d4dcec92f9e5"
+      "sha256": "cd0cc3443e73279cb653a837350be1817bb83aa4a08eb233e48d268fa84aea80"
     },
     {
       "name": "mupen64plus-web.patch",
-      "sha256": "71826d9b24a53eefa26a39888b4be803cd61eb88e37b027c167d21136c5c2afd"
+      "sha256": "d3a67f696363b4d64b3d284e6848703cce3dac09e10f3f879803828c4c7ea3bf"
     }
   ],
   "emsdkImage": "emscripten/emsdk:3.1.25",
   "initialMemoryBytes": 67108864,
   "buildCommand": "git config --global --add safe.directory '*' && npm install --prefix /tmp/n64-build-tools --no-save --no-audit --no-fund yargs@17.2.0 && rm -rf mupen64plus-core-web-netplay/projects/unix/_obj-web && NODE_PATH=/tmp/n64-build-tools/node_modules make -j4 web config=release video=rice OPT_LEVEL='-O2' INITIAL_MEMORY=67108864",
-  "builtAt": "2026-12-29T16:57:59.538Z"
+  "builtAt": "2026-12-30T12:39:54.842Z"
 }
