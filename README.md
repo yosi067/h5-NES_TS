@@ -34,9 +34,26 @@ H5-EMU 是一個在瀏覽器中運行的多平台模擬器研究專案，將 **N
 - 結果必須透過編譯、測試、實際遊戲畫面、音頻與效能數據驗證。
 - 每次失敗都整理成下一輪可重用的工程知識。
 
+## 開發時間線
+
+每顆核心都是先能動、再反覆修，最後才突破。
+
+| 時間 | 卡在哪裡 | 怎麼突破 |
+|---|---|---|
+| 2026-01～02 | 第一版 FC 核心用 TypeScript 寫，跑不快 | 用 Rust 重寫，編成 WebAssembly |
+| 2026-03 | Game Boy、Game Gear、超任接連加入，能開但瑕疵很多 | 一款一款修，十個月沒有修完 |
+| 2026-07 | N64 在 iPhone 上每秒只有 27 格 | 找到瓶頸在畫圖，改到 38 格，還是不夠 |
+| 2026-12-27 | 超任沒有一款和 Snes9x 完全一樣，超時空之鑰序幕露出白色方塊 | 整顆重寫，逐點比對；兩天後補上特殊晶片，遊戲庫 38 款全部由自製核心執行 |
+| 2026-12-29 | Game Gear 的忍空亂碼、賽車路面歪掉；FC 有 16 款要借用別的核心 | FC、Game Gear、Game Boy 都整顆重寫，和公認準確的模擬器逐格比對 |
+| 2026-12-29～31 | N64 在電腦上順，真的手機還是卡、聲音會斷 | 重做處理器、畫圖和聲音，再接上 Galaxy A17 和 iPhone 實測，六款都是全速 |
+
+查得到紀錄的 AI 模型：七月的第一輪 N64 優化是 GPT-5.6 Sol，十月的量測與前端重整是 Claude Opus 5.5，十二月的重寫是 Claude Opus 5.6。
+
+每一台主機的障礙、日期和數字，見[開發時間線](docs/DEVELOPMENT_TIMELINE.md)。
+
 ## 技術價值
 
-### 在瀏覽器裡全速跑 N64（2026-12-29）
+### 在瀏覽器裡全速跑 N64（2026-12-31）
 
 N64 用的是開源的 Mupen64Plus，這次把它的動態編譯、畫圖、步調和聲音重做：
 
@@ -45,7 +62,7 @@ N64 用的是開源的 Mupen64Plus，這次把它的動態編譯、畫圖、步�
 - 手機聲音偏高和細碎的雜訊，原因是取樣率不對；音樂卡卡的，原因是手機一次拿走 80 毫秒的聲音。兩個都已經修正。
 - 每張畫面固定在同一次螢幕更新出現，速度滿了也不會一抖一抖。
 
-在平價手機 Galaxy A17 上，《時之笛》的 20 個場景邊滑搖桿邊玩都是每秒 60 格，聲音不斷；**iPhone 還沒有在實機重測**。做法與量測見 [N64 核心](docs/N64_CORE_OPTIMIZATION_PLAN.md) 和 [N64 聲音](docs/N64_IPHONE_AUDIO.md)。
+在平價手機 Galaxy A17 上，《時之笛》的 20 個場景邊滑搖桿邊玩都是每秒 60 格，聲音不斷。iPhone 也在實機量過，遊戲庫的六款都是全速，換場景幾乎不再停頓。做法與量測見 [N64 核心](docs/N64_CORE_OPTIMIZATION_PLAN.md) 和 [N64 聲音](docs/N64_IPHONE_AUDIO.md)。
 
 ### 足球小將 II 中文化實驗
 
@@ -100,7 +117,7 @@ Browser / TypeScript UI
     └── Arcade ROM sets
 ```
 
-N64 使用獨立 WebGL2 canvas 與 Mupen64Plus runtime，不走自製 Rust 核心；FBNeo Arcade 也有獨立的 Emscripten 檔案系統、音視頻與輸入橋接。EmulatorJS 則負責 Mega Drive、自製核心尚未支援的 SuperFX 等超任遊戲與部分 NES Mapper，以及少數在自製核心上跑不對的遊戲。完整邊界、目錄與建置流程請見 [技術概覽](docs/TECHNICAL_OVERVIEW.md)。
+N64 使用獨立 WebGL2 canvas 與 Mupen64Plus runtime，不走自製 Rust 核心；FBNeo Arcade 也有獨立的 Emscripten 檔案系統、音視頻與輸入橋接。EmulatorJS 則負責 Mega Drive、自製核心尚未支援的 SuperFX 等超任遊戲與部分 NES Mapper；遊戲庫裡的 FC 和超任已經全部由自製核心執行。完整邊界、目錄與建置流程請見 [技術概覽](docs/TECHNICAL_OVERVIEW.md)。
 
 ## 主要功能
 
@@ -169,6 +186,7 @@ docs/                # 技術、除錯、規格與優化文件
 - [技術架構說明書](docs/ARCHITECTURE.md)（模組分工與擴充方式，附架構圖）
 - [技術概覽與完整架構](docs/TECHNICAL_OVERVIEW.md)
 - [開發指南](docs/DEVELOPMENT.md)
+- [開發時間線](docs/DEVELOPMENT_TIMELINE.md)（每顆核心的障礙與突破）
 - [問題與修復紀錄](docs/TROUBLESHOOTING.md)
 - [N64 核心](docs/N64_CORE_OPTIMIZATION_PLAN.md)
 - [遊戲 Profile 與翻譯框架](docs/GAME_PROFILE_AUTHORING.md)
