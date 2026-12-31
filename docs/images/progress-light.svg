@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 470" role="img" aria-label="累積解掉的問題：1 到 5 月 12 天 37 個，7 到 8 月 20 天 7 個，9 到 11 月 13 天 0 個，12 月 9 天 58 個，合計 102 個">
+<style>text{font:14px system-ui,-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;fill:#666666}.h{font-size:20px;font-weight:600;fill:#191919}.b,.p{fill:#191919}.b{font-weight:600}.v{font-size:20px;font-weight:600;fill:#191919}.n{font-variant-numeric:tabular-nums}</style>
+<rect width="760" height="470" rx="8" fill="#ffffff"/>
+<text x="20" y="34" class="h">最後 9 天，解掉了超過一半的問題</text>
+<text x="20" y="58" >累積解掉的問題數；橫軸只算有提交程式的日子，共 54 天</text>
+<path d="M46 388H716" stroke="#c2c2c2"/>
+<text x="38" y="393" text-anchor="end" class="n">0</text>
+<path d="M46 328.9H716" stroke="#e7e7e7"/>
+<text x="38" y="333.9" text-anchor="end" class="n">25</text>
+<path d="M46 269.8H716" stroke="#e7e7e7"/>
+<text x="38" y="274.8" text-anchor="end" class="n">50</text>
+<path d="M46 210.7H716" stroke="#e7e7e7"/>
+<text x="38" y="215.7" text-anchor="end" class="n">75</text>
+<path d="M46 151.6H716" stroke="#e7e7e7"/>
+<text x="38" y="156.6" text-anchor="end" class="n">100</text>
+<text x="170.1" y="410" text-anchor="middle">第 10 天</text>
+<text x="294.1" y="410" text-anchor="middle">第 20 天</text>
+<text x="418.2" y="410" text-anchor="middle">第 30 天</text>
+<text x="542.3" y="410" text-anchor="middle">第 40 天</text>
+<text x="666.4" y="410" text-anchor="middle">第 50 天</text>
+<text x="120.45" y="96" text-anchor="middle" class="b">1～5 月</text>
+<text x="120.45" y="115" text-anchor="middle">12 天，37 個</text>
+<path d="M194.9 84V388" stroke="#e7e7e7"/>
+<text x="318.95" y="96" text-anchor="middle" class="b">7～8 月</text>
+<text x="318.95" y="115" text-anchor="middle">20 天，7 個</text>
+<path d="M443 84V388" stroke="#e7e7e7"/>
+<text x="523.65" y="96" text-anchor="middle" class="b">9～11 月</text>
+<text x="523.65" y="115" text-anchor="middle">13 天，0 個</text>
+<path d="M604.3 84V388" stroke="#e7e7e7"/>
+<text x="660.15" y="96" text-anchor="middle" class="b">12 月</text>
+<text x="660.15" y="115" text-anchor="middle">9 天，58 個</text>
+<path d="M46 388L83.2 388L95.6 380.9L108 378.5L120.4 364.4L145.3 364.4L157.7 321.8L170.1 314.7L182.5 300.5L194.9 300.5L207.3 298.2L219.7 298.2L232.1 291.1L281.7 291.1L294.1 288.7L418.2 288.7L430.6 284L654 284L666.4 276.9L678.8 236.7L691.2 170.5L703.6 154L716 146.9L716 388L46 388Z" fill="#257de0" fill-opacity=".1"/>
+<path d="M46 388L83.2 388L95.6 380.9L108 378.5L120.4 364.4L145.3 364.4L157.7 321.8L170.1 314.7L182.5 300.5L194.9 300.5L207.3 298.2L219.7 298.2L232.1 291.1L281.7 291.1L294.1 288.7L418.2 288.7L430.6 284L654 284L666.4 276.9L678.8 236.7L691.2 170.5L703.6 154L716 146.9" fill="none" stroke="#257de0" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="157.7" cy="321.8" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="430.6" cy="284" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="666.4" cy="276.9" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="716" cy="146.9" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="147.7" y="311.8" text-anchor="end" class="p">超任第一版</text>
+<text x="430.6" y="270" text-anchor="middle" class="p">一款一款修，N64 卡關</text>
+<text x="656.4" y="217.8" text-anchor="end" class="p">整台機器重寫，</text>
+<text x="656.4" y="237.8" text-anchor="end" class="p">逐格比對、接真手機量</text>
+<text x="704" y="141.9" text-anchor="end" class="v">102</text>
+<text x="20" y="436" >只算寫進問題紀錄的；十二月記得比較細，最後那段看起來會比實際陡。</text>
+<text x="20" y="456" >同一個日子做多久沒有紀錄，天數不等於工時。</text>
+</svg>

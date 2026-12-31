@@ -38,6 +38,13 @@ H5-EMU 是一個在瀏覽器中運行的多平台模擬器研究專案，將 **N
 
 每顆核心都是先能動、再反覆修，最後才突破。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/progress-dark.svg">
+  <img src="docs/images/progress-light.svg" alt="累積解掉的問題：1 到 5 月 12 天 37 個，7 到 8 月 20 天 7 個，9 到 11 月 13 天 0 個，12 月 9 天 58 個，合計 102 個">
+</picture>
+
+五月以前一口氣接上大部分的主機；七月到十一月一款一款修，核心的問題沒有少多少；十二月改成整台機器重寫，再接上真的手機量，九天解掉的問題比前面加起來還多。
+
 | 時間 | 卡在哪裡 | 怎麼突破 |
 |---|---|---|
 | 2026-01～02 | 第一版 FC 核心用 TypeScript 寫，跑不快 | 用 Rust 重寫，編成 WebAssembly |
@@ -47,9 +54,9 @@ H5-EMU 是一個在瀏覽器中運行的多平台模擬器研究專案，將 **N
 | 2026-12-29 | Game Gear 的忍空亂碼、賽車路面歪掉；FC 有 16 款要借用別的核心 | FC、Game Gear、Game Boy 都整顆重寫，和公認準確的模擬器逐格比對 |
 | 2026-12-29～31 | N64 在電腦上順，真的手機還是卡、聲音會斷 | 重做處理器、畫圖和聲音，再接上 Galaxy A17 和 iPhone 實測，六款都是全速 |
 
-查得到紀錄的 AI 模型：七月的第一輪 N64 優化是 GPT-5.6 Sol，十月的量測與前端重整是 Claude Opus 5.5，十二月的重寫是 Claude Opus 5.6。
+用過的 AI 模型：七月以前幾乎都是 GPT 當下最新的版本，把主機一台一台接上來；七月的第一輪 N64 優化是 GPT-5.6 Sol；十月的量測與前端重整是 Claude Opus 5.5；十二月的重寫是 Claude Opus 5.6。
 
-每一台主機的障礙、日期和數字，見[開發時間線](docs/DEVELOPMENT_TIMELINE.md)。
+以前為什麼卡、拖最久的問題怎麼解、各模型的粗略比對，以及每一台主機的日期和數字，見[開發時間線](docs/DEVELOPMENT_TIMELINE.md)。
 
 ## 技術價值
 
