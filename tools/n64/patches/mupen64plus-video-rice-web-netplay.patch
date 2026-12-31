@@ -171,7 +171,7 @@ index e3b8d3ed5e39cece81923ec61026baf53b79d3ab..e9a708c7b529c0e71f15a8d40e5f1132
  
      if( !wasDrawingTextureBuffer && g_CI.dwAddr == g_ZI.dwAddr && status.bCIBufferIsRendered )
 diff --git a/src/OGLCombiner.cpp b/src/OGLCombiner.cpp
-index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a9581245510bdb5 100644
+index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f1d0c699b309b1d22812d906e700e44cdd5355e7 100644
 --- a/src/OGLCombiner.cpp
 +++ b/src/OGLCombiner.cpp
 @@ -29,9 +29,12 @@
@@ -285,7 +285,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
      glGetShaderiv(shader, GL_COMPILE_STATUS, &status); OPENGL_CHECK_ERRORS
      if (status == GL_FALSE)
      {
-@@ -196,12 +281,11 @@ static GLuint createShader( GLenum shaderType, const char* shaderSrc )
+@@ -196,20 +281,17 @@ static GLuint createShader( GLenum shaderType, const char* shaderSrc )
          printf("Info log:\n%s\n", pInfoLog);
          printf("GLSL code:\n%s\n", shaderSrc);
  
@@ -298,16 +298,30 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
 +    return status != GL_FALSE;
 +}
  
- static GLuint createProgram(const GLuint vShader, GLuint fShader)
+-static GLuint createProgram(const GLuint vShader, GLuint fShader)
++static void linkProgram(const GLuint program, const GLuint vShader, GLuint fShader)
  {
-@@ -221,7 +305,16 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
+     assert( vShader > CC_NULL_SHADER );
+     assert( fShader > CC_NULL_SHADER );
+ 
+-    GLuint program = glCreateProgram(); OPENGL_CHECK_ERRORS
+-
+     glAttachShader(program, vShader); OPENGL_CHECK_ERRORS
+     glAttachShader(program, fShader); OPENGL_CHECK_ERRORS
+ 
+@@ -221,7 +303,21 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
  
      glLinkProgram(program);
  
 -    GLint status;
 +    glDetachShader(program, vShader); OPENGL_CHECK_ERRORS
 +    glDetachShader(program, fShader); OPENGL_CHECK_ERRORS
++}
 +
++static GLuint createProgram(const GLuint vShader, GLuint fShader)
++{
++    GLuint program = glCreateProgram(); OPENGL_CHECK_ERRORS
++    linkProgram( program, vShader, fShader );
 +    return program;
 +}
 +
@@ -318,7 +332,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
      glGetProgramiv(program, GL_LINK_STATUS, &status); OPENGL_CHECK_ERRORS
      if (status == GL_FALSE)
      {
-@@ -237,38 +330,48 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
+@@ -237,38 +333,48 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
          glGetProgramInfoLog(program, infoLogLength, NULL, pInfoLog); OPENGL_CHECK_ERRORS
          printf("Info log:\n%s\n", pInfoLog);
  
@@ -372,7 +386,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
      // Remove every created OpenGL programs
      ShaderSaveType* saveType = NULL;
      for( size_t i=0; i<m_generatedPrograms.size(); i++ )
-@@ -300,13 +403,11 @@ void COGLColorCombiner::InitCombinerCycleCopy(void)
+@@ -300,13 +406,11 @@ void COGLColorCombiner::InitCombinerCycleCopy(void)
          shaderId = GenerateCopyProgram();
      }
  
@@ -387,7 +401,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
  
      glEnableVertexAttribArray(VS_POSITION);
      OPENGL_CHECK_ERRORS
-@@ -1140,15 +1241,6 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
+@@ -1140,15 +1244,6 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
      genFragmentBlenderStr( newFrgStr );
      strcat( newFrgStr, fragmentShaderFooter ); // (always the same)
  
@@ -403,22 +417,22 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
      ////////////////////////////////////////////////////////////////////////////
      // Generate and store the save ype
      ////////////////////////////////////////////////////////////////////////////
-@@ -1169,13 +1261,8 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
+@@ -1169,13 +1264,8 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
      //saveType.cvg_dst       = gRDP.otherMode.cvg_dst;
      saveType.fog_enabled   = gRSP.bFogEnabled;
      saveType.fog_in_blender = gRDP.bFogEnableInBlender;
 -    saveType.program       = program;
--
+ 
 -    StoreUniformLocations( saveType );
 -
 -    m_generatedPrograms.push_back( saveType );
- 
+-
 -    return m_generatedPrograms.size()-1; // id of the shader save type
 +    return StoreProgram( saveType );
  }
  
  GLuint COGLColorCombiner::GenerateCopyProgram()
-@@ -1188,15 +1275,6 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
+@@ -1188,15 +1278,6 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
      genFragmentBlenderStr(newFrgStr);
      strcat(newFrgStr, fragmentShaderFooter); // (always the same)
  
@@ -434,7 +448,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
      ////////////////////////////////////////////////////////////////////////////
      // Generate and store the save type
      ////////////////////////////////////////////////////////////////////////////
-@@ -1212,15 +1290,255 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
+@@ -1212,15 +1293,268 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
      saveType.cvg_x_alpha   = gRDP.otherMode.cvg_x_alpha;
      saveType.fog_enabled   = gRSP.bFogEnabled;
      saveType.fog_in_blender = gRDP.bFogEnableInBlender;
@@ -468,19 +482,28 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
 +        return m_generatedPrograms.size()-1;
 +    }
  
-+    const GLuint frgShader = createShader( GL_FRAGMENT_SHADER, shaderFor(newFrgStr).c_str() );
-+    saveType.program   = createProgram( m_vtxShader, frgShader );
-+    glDeleteShader(frgShader); OPENGL_CHECK_ERRORS
++    saveType.program   = glCreateProgram(); OPENGL_CHECK_ERRORS
 +    saveType.ready     = false;
      m_generatedPrograms.push_back( saveType );
  
-+    const Unfinished unfinished = { saveType.program, RiceGL::PictureNumber() };
++    const Unfinished unfinished = { saveType.program, RiceGL::PictureNumber(), false, saveType.source };
 +    m_unfinished.push_back( unfinished );
++    if( !RiceGL::OneProgramAtATime() ) StartProgram( m_unfinished.back() );
 +    RiceGL::WatchProgress( true );
 +
      return m_generatedPrograms.size()-1;
  }
  
++// Gives the program to the browser to compile.
++void COGLColorCombiner::StartProgram( Unfinished &unfinished )
++{
++    const GLuint frgShader = createShader( GL_FRAGMENT_SHADER, shaderFor(unfinished.source.c_str()).c_str() );
++    linkProgram( unfinished.program, m_vtxShader, frgShader );
++    glDeleteShader(frgShader); OPENGL_CHECK_ERRORS
++    unfinished.started = true;
++    unfinished.startedIn = RiceGL::PictureNumber();
++}
++
 +void COGLColorCombiner::GenerateAnyProgram()
 +{
 +    const GLuint shader = createShader( GL_FRAGMENT_SHADER, shaderFor(fragmentShaderAny).c_str() );
@@ -536,7 +559,10 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
 +{
 +    for( size_t i=0; i<m_unfinished.size(); i++ )
 +    {
-+        if( m_unfinished[i].program == program ) { m_unfinished.erase( m_unfinished.begin()+i ); break; }
++        if( m_unfinished[i].program != program ) continue;
++        if( !m_unfinished[i].started ) StartProgram( m_unfinished[i] );
++        m_unfinished.erase( m_unfinished.begin()+i );
++        break;
 +    }
 +    if( m_unfinished.empty() ) RiceGL::WatchProgress( false );
 +
@@ -574,12 +600,13 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
 +{
 +    if( theCombiner == NULL || theCombiner->m_unfinished.empty() ) return;
 +
-+    const std::vector<Unfinished> &unfinished = theCombiner->m_unfinished;
++    std::vector<Unfinished> &unfinished = theCombiner->m_unfinished;
 +    const bool quick = RiceGL::Idle();
 +    for( size_t i=0; i<unfinished.size(); i++ )
 +    {
 +        // Always busy? The program that stands in takes the GPU longer, so not for ever
 +        if( !quick && RiceGL::PictureNumber() - unfinished[i].startedIn < 200 ) return;
++        if( !unfinished[i].started ) { theCombiner->StartProgram( unfinished[i] ); return; }
 +        GLint done = GL_TRUE;
 +        if( theCombiner->m_tellsWhenDone ) glGetProgramiv( unfinished[i].program, COMPLETION_STATUS, &done );
 +        if( !done ) continue;
@@ -692,7 +719,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
  // Set vertex attribute pointers.
  // The program must be bind before use this.
  void COGLColorCombiner::GenerateCombinerSetting()
-@@ -1359,10 +1677,7 @@ void COGLColorCombiner::InitCombinerCycle12(void)
+@@ -1359,10 +1693,7 @@ void COGLColorCombiner::InitCombinerCycle12(void)
          shaderId = GenerateCycle12Program();
      }
  
@@ -704,7 +731,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
      GenerateCombinerSetting();
      
      m_pOGLRender->SetAllTexelRepeatFlag();
-@@ -1389,12 +1704,22 @@ void COGLColorCombiner::StoreUniformLocations( ShaderSaveType &saveType )
+@@ -1389,12 +1720,22 @@ void COGLColorCombiner::StoreUniformLocations( ShaderSaveType &saveType )
      saveType.tex0Loc            = glGetUniformLocation( saveType.program, "uTex0"            );
      saveType.tex1Loc            = glGetUniformLocation( saveType.program, "uTex1"            );
      saveType.fogColorLoc        = glGetUniformLocation( saveType.program, "uFogColor"        );
@@ -727,7 +754,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
      int shaderId = -1;
      ShaderSaveType* saveType = NULL;
      for( size_t i=0; i<m_generatedPrograms.size(); i++ )
-@@ -1439,6 +1764,10 @@ int COGLColorCombiner::FindCompiledShaderId()
+@@ -1439,6 +1780,10 @@ int COGLColorCombiner::FindCompiledShaderId()
          } // end switch cycle type
      } // end loop
  
@@ -739,7 +766,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a958124
  }
  
 diff --git a/src/OGLCombiner.h b/src/OGLCombiner.h
-index 83a31dffd7390f12426ffee535982acb549d1860..908eefa60bd55e64451bd963cf1af80a90449dc2 100644
+index 83a31dffd7390f12426ffee535982acb549d1860..b0778fc797e34832d6d99bba8790a311d3df45d4 100644
 --- a/src/OGLCombiner.h
 +++ b/src/OGLCombiner.h
 @@ -22,6 +22,7 @@
@@ -767,12 +794,14 @@ index 83a31dffd7390f12426ffee535982acb549d1860..908eefa60bd55e64451bd963cf1af80a
          // Progam uniform locations
          GLint fogMaxMinLoc;
          GLint blendColorLoc;
-@@ -90,6 +94,19 @@ private:
+@@ -90,6 +94,21 @@ private:
          GLint fogColorLoc;
      } ShaderSaveType;
  
 +    // A program that the browser may still be compiling
-+    struct Unfinished { GLuint program; uint32 startedIn; }; // in which picture
++    struct Unfinished { GLuint program; uint32 startedIn; bool started; std::string source; }; // in which picture
++
++    void StartProgram( Unfinished &unfinished );
 +
 +    // The program that was found for a state last
 +    struct Found { uint32 mode1, mode2, other; int id; };
@@ -787,7 +816,7 @@ index 83a31dffd7390f12426ffee535982acb549d1860..908eefa60bd55e64451bd963cf1af80a
      void   genFragmentBlenderStr( char *newFrgStr );
      GLuint GenerateCycle12Program();
      GLuint GenerateCopyProgram();
-@@ -97,13 +114,23 @@ private:
+@@ -97,13 +116,23 @@ private:
      void   GenerateCombinerSettingConstants( int shaderId );
      void   StoreUniformLocations( ShaderSaveType &saveType );
      int    FindCompiledShaderId();
@@ -834,6 +863,39 @@ index c3d4d0df4eafba68f7307864a42f313b190964ce..359b6f36f92eea71ecd580260ef5d301
  #else
      glFlush();
  #endif
+diff --git a/src/OGLTexture.cpp b/src/OGLTexture.cpp
+index ec824518eea6cb2fb0fd6fb45877d4bd7bc4101d..85fdf889d281ddb395b8a7e486730deb8e6ff319 100644
+--- a/src/OGLTexture.cpp
++++ b/src/OGLTexture.cpp
+@@ -79,7 +79,11 @@ COGLTexture::COGLTexture(uint32 dwWidth, uint32 dwHeight, TextureUsage usage) :
+     // We create the OGL texture here and will use glTexSubImage2D to increase performance.
+     glBindTexture(GL_TEXTURE_2D, m_dwTextureName);
+     OPENGL_CHECK_ERRORS;
++#if EMSCRIPTEN
++    RiceGL::NewTexture(m_glInternalFmt, m_dwCreatedTextureWidth, m_dwCreatedTextureHeight, m_glFmt);
++#else
+     glTexImage2D(GL_TEXTURE_2D, 0, m_glInternalFmt, m_dwCreatedTextureWidth, m_dwCreatedTextureHeight, 0, m_glFmt, m_glType, NULL);
++#endif
+     OPENGL_CHECK_ERRORS;
+ }
+ 
+@@ -137,6 +141,10 @@ void COGLTexture::EndUpdate(DrawInfo *di)
+     // Copy the image data from main memory to video card texture memory
+     // On little-endian systems (x86 and many others), ARGB datas send in BGRA order
+     // and RGBA datas are send as ABGR (something we try to avoid).
++#if EMSCRIPTEN
++    RiceGL::FillTexture(m_glInternalFmt, m_dwCreatedTextureWidth, m_dwCreatedTextureHeight, m_glFmt, m_pTexture, options.mipmapping != 0);
++    OPENGL_CHECK_ERRORS;
++#else
+     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_dwCreatedTextureWidth, m_dwCreatedTextureHeight, m_glFmt, m_glType, m_pTexture);
+     OPENGL_CHECK_ERRORS;
+ 
+@@ -145,4 +153,5 @@ void COGLTexture::EndUpdate(DrawInfo *di)
+         glGenerateMipmap(GL_TEXTURE_2D);
+         OPENGL_CHECK_ERRORS;
+ #endif
++#endif
+ }
 diff --git a/src/RDP_Texture.h b/src/RDP_Texture.h
 index 53c54bfb3ee1f09a243bdbb93cef981690627ef1..611d5f6fd4fbb707550709451f674401f8b755ea 100644
 --- a/src/RDP_Texture.h
@@ -1202,10 +1264,10 @@ index 541fd406d4dd84e0697c49fc258f55fafa9e0d00..2fd8d2956f870be718f8e3a9ff969a87
      inline RenderTexture& GetCurrentTexture() { return g_textures[gRSP.curTile]; }
 diff --git a/src/RiceGLState.cpp b/src/RiceGLState.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0c9dabfad
+index 0000000000000000000000000000000000000000..25f31d43524c72cdfaa12658a0cf6610ad16b867
 --- /dev/null
 +++ b/src/RiceGLState.cpp
-@@ -0,0 +1,993 @@
+@@ -0,0 +1,1056 @@
 +/* RiceGLState.cpp - what the plugin's OpenGL calls become in the web build.
 + *
 + * This program is free software; you can redistribute it and/or modify
@@ -1234,6 +1296,7 @@ index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0
 +
 +#define RICE_GL_STATE_IMPLEMENTATION
 +#include "osal_opengl.h"
++#include <GLES3/gl3.h>
 +#include "RiceGLState.h"
 +#include "RiceSurfaces.h"
 +#include "Video.h"
@@ -1243,6 +1306,10 @@ index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0
 +#include <string.h>
 +
 +#include <vector>
++
++/* In Safari another process draws, and whatever has an answer waits until that process has worked
++ * off all it was given; making a mark too. After a change of scene that is a tenth of a second. */
++EM_JS(int, rice_web_is_safari, (void), { return /Apple/.test(navigator.vendor) && GLctx.texStorage2D ? 1 : 0; });
 +
 +/* A mark behind everything the browser was given so far. */
 +EM_JS(void, rice_web_set_mark, (void), {
@@ -1279,6 +1346,9 @@ index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0
 +uint32_t pictureNumber;
 +bool held;                   /* a complete picture waits to be shown */
 +bool watched;                /* see Idle */
++bool isSafari;
++uint32_t uploads;            /* since the last picture */
++double idleFrom;             /* in Safari: when it should have drawn the last picture, a guess */
 +
 +Command &Add(Op op, GLuint a = 0, GLuint b = 0)
 +{
@@ -1584,8 +1654,10 @@ index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0
 +    held = false;
 +    if (commands.empty() && !pictureOpen) { return; }
 +    Flush();
-+    if (watched) { rice_web_set_mark(); }
++    if (watched && !isSafari) { rice_web_set_mark(); }
 +    glFlush();
++    if (isSafari) { idleFrom = emscripten_get_now() + 10.0 + 0.5 * uploads; }
++    uploads = 0;
 +    pictureOpen = false;
 +    ++pictureNumber;
 +}
@@ -1794,6 +1866,9 @@ index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0
 +
 +void RiceGL::Reset()
 +{
++    isSafari = rice_web_is_safari() != 0;
++    uploads = 0;
++    idleFrom = 0.0;
 +    /* What a new context starts with. */
 +    memset(&wanted, 0, sizeof(wanted));
 +    wanted.depthMask = GL_TRUE;
@@ -1833,7 +1908,12 @@ index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0
 +});
 +
 +void RiceGL::WatchProgress(bool on) { watched = on; }
-+bool RiceGL::Idle() { return watched && commands.empty() && !pictureOpen && rice_web_passed_mark(); }
++bool RiceGL::OneProgramAtATime() { return isSafari; }
++bool RiceGL::Idle()
++{
++    if (!watched || !commands.empty() || pictureOpen) { return false; }
++    return isSafari ? uploads == 0 && emscripten_get_now() >= idleFrom : rice_web_passed_mark() != 0;
++}
 +
 +extern "C" int webHoldPicture(void);
 +
@@ -2163,7 +2243,52 @@ index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0
 +void RiceGL::TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels)
 +{
 +    PrepareUpload();
++    ++uploads;
 +    glTexSubImage2D(target, level, x, y, width, height, format, type, pixels);
++}
++
++/* ------------------------------------------------- Textures of the game -- */
++
++/* Safari takes three times as long to make the smaller versions of a texture as it takes to be given
++ * them, and there can be 150 new textures in one picture. Elsewhere it is the other way round. */
++void RiceGL::NewTexture(GLint internal, GLsizei width, GLsizei height, GLenum format)
++{
++    PrepareUpload();
++    if (!isSafari || internal != GL_RGBA) { glTexImage2D(GL_TEXTURE_2D, 0, internal, width, height, 0, format, GL_UNSIGNED_BYTE, NULL); return; }
++    GLsizei levels = 1;
++    while ((width | height) >> levels) { ++levels; }
++    glTexStorage2D(GL_TEXTURE_2D, levels, GL_RGBA8, width, height);
++}
++
++void RiceGL::FillTexture(GLint internal, GLsizei width, GLsizei height, GLenum format, const void *pixels, bool smaller)
++{
++    PrepareUpload();
++    ++uploads;
++    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, format, GL_UNSIGNED_BYTE, pixels);
++    if (!smaller) { return; }
++    if (!isSafari || internal != GL_RGBA) { glGenerateMipmap(GL_TEXTURE_2D); return; }
++    static std::vector<uint8_t> half;
++    half.resize(width * height * 4);
++    const uint8_t *from = (const uint8_t *) pixels;
++    for (GLint level = 1; width > 1 || height > 1; ++level)
++    {
++        /* Each half is written over what it is made from, never ahead of what is still to be read. */
++        const size_t right = width > 1 ? 4 : 0, below = height > 1 ? width * 4 : 0, row = width * 4;
++        const GLsizei w = width > 1 ? width / 2 : 1, h = height > 1 ? height / 2 : 1;
++        uint8_t *to = &half[0];
++        for (GLsizei y = 0; y < h; ++y)
++        {
++            const uint8_t *p = from + y * (height > 1 ? 2 : 1) * row;
++            for (GLsizei x = 0; x < w; ++x, p += 4 + right)
++            {
++                for (int i = 0; i < 4; ++i, ++to) { *to = (p[i] + p[i + right] + p[i + below] + p[i + right + below] + 2) >> 2; }
++            }
++        }
++        from = &half[0];
++        width = w;
++        height = h;
++        glTexSubImage2D(GL_TEXTURE_2D, level, 0, 0, width, height, format, GL_UNSIGNED_BYTE, from);
++    }
 +}
 +
 +void RiceGL::TexParameteri(GLenum target, GLenum name, GLint value)
@@ -2202,10 +2327,10 @@ index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0
 \ No newline at end of file
 diff --git a/src/RiceGLState.h b/src/RiceGLState.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..1a251b90dcf9cbf7e9ff94b124f47e13a73e820b
+index 0000000000000000000000000000000000000000..a33743ed86c502fc38b743103a6fe5f7a4a26405
 --- /dev/null
 +++ b/src/RiceGLState.h
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,134 @@
 +/* RiceGLState.h - what the plugin's OpenGL calls become in the web build.
 + * See RiceGLState.cpp. Included at the end of osal_opengl.h.
 + *
@@ -2232,6 +2357,8 @@ index 0000000000000000000000000000000000000000..1a251b90dcf9cbf7e9ff94b124f47e13
 +     * the page wait for that. Known only while it is being watched. */
 +    void WatchProgress(bool on);
 +    bool Idle();
++    /* Safari compiles in line with the drawing: ten programs at once hold up the picture. */
++    bool OneProgramAtATime();
 +
 +    /* Pictures beside the one on the screen, see RiceSurfaces.cpp. They have their first row
 +     * at the top, and what is loaded from them is what the game would find in its memory. */
@@ -2253,6 +2380,11 @@ index 0000000000000000000000000000000000000000..1a251b90dcf9cbf7e9ff94b124f47e13
 +    void SetDepth(GLfloat x0, GLfloat y0, GLfloat x1, GLfloat y1, GLfloat depth);
 +    /* Where a program wants to be told the kind of surface it draws into, 0: the picture. */
 +    void SurfaceUniform(GLuint program, GLint location);
++
++    /* A texture of the game, 8 bits a channel and sizes that are powers of two, and its contents
++     * with or without the smaller versions for the distance. */
++    void NewTexture(GLint internal, GLsizei width, GLsizei height, GLenum format);
++    void FillTexture(GLint internal, GLsizei width, GLsizei height, GLenum format, const void *pixels, bool smaller);
 +
 +    void ActiveTexture(GLenum unit);
 +    void AttachShader(GLuint program, GLuint shader);
