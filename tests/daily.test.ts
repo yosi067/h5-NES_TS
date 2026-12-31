@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { getRomMagazineMeta } from '../src/data/rom-metadata';
+import { dailyGame } from '../src/room3d/daily-board';
 import type { GenreGroupKey } from '../src/catalog/genre-groups';
 import type { SystemKey } from '../src/app/types';
 import { blankDay, CARD, CARD_PRIZE, countPlay, type DailyGame, dayOf, finish, goalFor, parseDaily, PRIZE, progressOf, readyDay, type Shelf, stampsOf, swapGoal, waysTo, wouldFinish } from '../src/room3d/daily';
@@ -19,16 +21,30 @@ describe('每日小挑戰的題目', () => {
     for (let i = 0; i + 10 <= list.length; i++) expect(new Set(list.slice(i, i + 10).map((id) => id.split(':')[0])).size).toBe(10);
   });
 
-  it('每一題都做得到：不指定 N64、不出架上湊不齊的', () => {
-    const few = shelf(games.map(({ file }) => file), ['gacha'], games.filter(({ system }) => system === 'nes' || system === 'n64'));
+  it('每一題都做得到：不出架上湊不齊的', () => {
+    const few = shelf(games.map(({ file }) => file), ['gacha'], games.filter(({ system }) => system === 'nes'));
     for (const day of days(60)) for (const swapped of [false, true]) {
       const id = goalFor(day, few, swapped), today = readyDay({ ...blankDay(day), goal: id }, day, few);
       expect(today.goal).toBe(id);
-      expect(['fresh', 'pair', 'tv', 'arcade', 'genre:sports', 'system:n64', 'game:i.z64']).not.toContain(id);
+      expect(['fresh', 'pair', 'tv', 'arcade', 'genre:sports', 'system:n64']).not.toContain(id);
       const way = waysTo(today, few);
       if ('games' in way) expect(way.games.length).toBeGreaterThan(0); else expect(way.way).toBe('gacha');
     }
     expect(goalFor('2026-12-25', shelf([], [], []))).toBe('');
+  });
+
+  it('N64 也會出題，指定主機和指定遊戲都有', () => {
+    const list = days(400).map((day) => goalFor(day, shelf()));
+    expect(list).toContain('system:n64');
+    expect(list).toContain('game:i.z64');
+    expect(countPlay(log('system:n64'), games, 'i.z64', 300, false)).toBe(PRIZE);
+  });
+
+  it('N64 只有一支手把，不算雙人遊戲', () => {
+    const rom = { name: '瑪利歐賽車 64', file: 'Mario Kart 64 (USA).z64' };
+    expect(getRomMagazineMeta(rom).players).toMatch(/4/);
+    expect(dailyGame('n64', rom).duo).toBe(false);
+    expect(dailyGame('nes', { ...rom, file: 'x.nes' }).duo).toBe(true);
   });
 
   it('換題目一天一次，換到的和今天、明天都不同種；完成後就不能換', () => {
@@ -104,11 +120,11 @@ describe('每日小挑戰的進度', () => {
     expect(today.seconds).toEqual({});
   });
 
-  it('推薦的遊戲都符合題目，也不推薦 N64', () => {
+  it('推薦的遊戲都符合題目', () => {
     const files = (goal: string, more = {}, known: string[] = []) => { const way = waysTo(log(goal, more), shelf(known)); return 'games' in way ? way.games.map(({ file }) => file) : way.way; };
     expect(files('genre:rpg')).toEqual(['g.sfc', 'j.gb']);
     expect(files('fresh', {}, games.slice(1).map(({ file }) => file))).toEqual(['a.nes']);
-    expect(files('pair', { seconds: { 'a.nes': 400 } })).toEqual(['g.sfc', 'h.zip', 'j.gb']);
+    expect(files('pair', { seconds: { 'a.nes': 400 } })).toEqual(['g.sfc', 'h.zip', 'i.z64', 'j.gb']);
     expect(files('gacha')).toBe('gacha');
   });
 });

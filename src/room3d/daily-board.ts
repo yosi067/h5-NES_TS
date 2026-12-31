@@ -26,7 +26,8 @@ export interface DailyHost extends Shelf {
 
 export function dailyGame(system: SystemKey, rom: RomInfo): DailyGame {
   const { year, genre, players } = getRomMagazineMeta(rom);
-  return { file: rom.file, title: getRomDisplayName(rom), system, year: Number(/\d{4}/.exec(year)?.[0] ?? 9999), genre: genreGroupOf(genre), duo: /\D[2-9]/.test(players) };
+  // N64 在這裡只有一支手把，寫著 1～4 人也找不了人一起玩。
+  return { file: rom.file, title: getRomDisplayName(rom), system, year: Number(/\d{4}/.exec(year)?.[0] ?? 9999), genre: genreGroupOf(genre), duo: system !== 'n64' && /\D[2-9]/.test(players) };
 }
 
 const GO: Record<Way, string> = { gacha: '去扭蛋機', tv: '去看電視', arcade: '去街機區' };
