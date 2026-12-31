@@ -14,7 +14,7 @@ export const MACHINES: MachineInfo[] = [
   { key: 'arcade', title: '大型電玩', label: '雜貨店外面那些有搖桿的街機，要投錢幣的那種。', artClass: 'arcade', artFile: 'arcade.webp', section: 'ARCADE', issue: 'NO.88', year: '1992', page: '048' },
   { key: 'gg', title: 'Game Gear', label: '經典的彩色掌機還可以看電視，一次吃你六顆鹼性電池的小怪物。', artClass: 'gg', artFile: 'gg.webp', section: 'RETRO', issue: 'VOL.06', year: '1990', page: '060' },
   { key: 'genesis', title: 'Mega Drive', label: '電動店總是會放這台讓音速小子跑一整天。', artClass: 'md', artFile: 'md.webp', section: 'HARDWARE', issue: 'MD.88', year: '1988', page: '072' },
-  { key: 'n64', title: 'Nintendo 64', label: '劃時代的 3D 主機，不過手機還跑不動，建議先在電腦上玩。', artClass: 'n64', artFile: 'n64.webp', section: 'NEW', issue: 'VOL.64', year: '1996', page: '084' },
+  { key: 'n64', title: 'Nintendo 64', label: '劃時代的 3D 主機，當年四個人搶一台，現在手機上也跑得順。', artClass: 'n64', artFile: 'n64.webp', section: 'NEW', issue: 'VOL.64', year: '1996', page: '084' },
 ];
 
 
