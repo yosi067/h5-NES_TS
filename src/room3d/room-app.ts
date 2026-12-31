@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { lobbyPrefs } from '../app/preferences';
 import { getFirstGamepad } from '../input/gamepad';
 import { runtime } from '../app/runtime';
+import { opensOwnAudio, prepareAudio } from '../audio/early-audio';
 import { isNativeCoreActive } from '../backends/active';
 import type { RomInfo, SystemKey } from '../app/types';
 import { MACHINES, detectRomSystem, getRomCoverUrl, getRomDisplayName } from '../catalog/machines';
@@ -1611,6 +1612,7 @@ export class RoomApp {
     if (this.state !== 'card' || !this.pick || !this.hero) return;
     const { pick, hero } = this;
     const flow = ++this.flow;
+    if (opensOwnAudio(pick.system)) prepareAudio(); // 插卡動畫要好幾秒，等它演完才開就來不及了。
     this.drawn = false;
     this.state = 'insert';
     this.heroFloats = false;

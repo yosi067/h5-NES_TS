@@ -17,6 +17,7 @@ import { hasN64RomMagic } from '../../rom-assets';
 import { type EmulatorControls } from 'mupen64plus-web';
 import { runtime } from '../../app/runtime';
 import { configureN64AudioWorklet, resumeAudio } from '../../audio/audio-output';
+import { closeAudio, prepareAudio, takeAudio } from '../../audio/early-audio';
 import { stopSnes9xBackend } from '../emulatorjs/emulatorjs-backend';
 import { stopFbNeoBackend } from '../fbneo/fbneo-backend';
 import { prepareN64Folders } from '../../features/save-backup';
@@ -307,6 +308,7 @@ export async function startN64Game(
   if (!runtime.canvas) return;
 
   const start = ++latestStart, cancelled = () => start !== latestStart;
+  prepareAudio(); // 重新開機也是從點擊來的；從大廳來的已經準備好了。
   stopEmulation();
   await shutDown();
   if (cancelled()) return;
@@ -395,6 +397,9 @@ export async function startN64Game(
     const placed = await placing;
     if (cancelled()) return;
     const createMupen64PlusWeb = runtimeModule.default;
+    const audioContext = takeAudio();
+    // 平常由核心關；還沒用到就離開的時候，靠這裡。
+    signal.addEventListener('abort', () => closeAudio(audioContext), { once: true });
     console.info(`[N64] runtime: ${useRebuiltRuntime ? 'rebuilt fork' : 'npm 1.5.7'}`);
     let n64CanvasReady = false;
     const windowSize = () => `${window.innerWidth}x${window.innerHeight}`, sizeAtStart = windowSize();
@@ -411,6 +416,7 @@ export async function startN64Game(
     const controls: N64EmulatorControls = await createMupen64PlusWeb({
       canvas: n64Canvas,
       romData,
+      SDL2: { audioContext },
       preMainLoop: gate.mayRun,
       turn: (rate: number, held: boolean) => pacer.turn(rate, held, turns.overdue),
       turnEnded: pacer.turnEnded,
