@@ -46,8 +46,7 @@ export interface Shelf {
 type Kind = 'game' | 'fresh' | 'system' | 'genre' | 'old' | 'duo' | 'pair' | Way;
 /** 一天輪一種，十天內不重複。 */
 const ORDER: readonly Kind[] = ['system', 'gacha', 'game', 'genre', 'tv', 'fresh', 'pair', 'old', 'arcade', 'duo'];
-/** N64 在手機上還跑不順，不拿來出題；自己想玩的話一樣算時間。 */
-const SYSTEMS: ReadonlyArray<[SystemKey, string]> = [['nes', '紅白機'], ['snes', '超任'], ['arcade', '街機'], ['gb', ' Game Boy '], ['genesis', ' Mega Drive '], ['gg', ' Game Gear ']];
+const SYSTEMS: ReadonlyArray<[SystemKey, string]> = [['nes', '紅白機'], ['snes', '超任'], ['arcade', '街機'], ['gb', ' Game Boy '], ['genesis', ' Mega Drive '], ['gg', ' Game Gear '], ['n64', ' Nintendo 64 ']];
 const GENRES: ReadonlyArray<[GenreGroupKey, string]> = [['action', '動作冒險'], ['shooter', '射擊'], ['rpg', 'RPG 或策略'], ['fighting', '格鬥'], ['sports', '運動或賽車'], ['puzzle', '益智']];
 
 /** 當地的日期，寫成 2026-12-25。 */
@@ -93,11 +92,9 @@ function goalOf(id: string, games: readonly DailyGame[]): Goal | null {
   return goals[kind] ?? null;
 }
 
-const easy = (games: readonly DailyGame[]) => games.filter(({ system }) => system !== 'n64');
-
 /** 這一種題目今天要出什麼；架上湊不出來就是空的。 */
-function pose(kind: Kind, n: number, { games, known, ways }: Shelf): string {
-  const round = Math.floor(n / ORDER.length), list = easy(games);
+function pose(kind: Kind, n: number, { games: list, known, ways }: Shelf): string {
+  const round = Math.floor(n / ORDER.length);
   const turn = <T>(items: readonly T[]): T | undefined => items[round % Math.max(1, items.length)];
   if (kind === 'system') { const pick = turn(SYSTEMS.filter(([key]) => list.some(({ system }) => system === key))); return pick ? `system:${pick[0]}` : ''; }
   if (kind === 'genre') { const pick = turn(GENRES.filter(([key]) => list.filter(({ genre }) => genre === key).length >= 3)); return pick ? `genre:${pick[0]}` : ''; }
@@ -180,7 +177,7 @@ export function waysTo(log: DailyLog, { games, known }: Shelf): { way: Way } | {
   if (id === 'gacha' || id === 'tv' || id === 'arcade') return { way: id };
   if (!goal || goal.pair) {
     const seen = new Set(games.filter(({ file }) => log.seconds[file] >= PAIR_MINUTES * 60).map(({ system }) => system));
-    return { games: easy(games).filter(({ system }) => !seen.has(system)) };
+    return { games: games.filter(({ system }) => !seen.has(system)) };
   }
-  return { games: id === 'fresh' ? easy(games).filter(({ file }) => !known.has(file)) : (id.startsWith('game:') ? games : easy(games)).filter((game) => goal.fits(game, log)) };
+  return { games: games.filter((game) => (id === 'fresh' ? !known.has(game.file) : goal.fits(game, log))) };
 }

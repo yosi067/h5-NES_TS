@@ -171,7 +171,7 @@ async function checkFullSpace({ browser, url }) {
     gameManager.saveSaveFiles();
     gameManager.FS.writeFile(path, new Uint8Array(8192).fill(value));
     gameManager.loadSaveFiles();
-  }, value);
+  }, value).then(() => pause(1500)); // 核心要過幾格才收下；機器忙的時候馬上離開，會被舊的蓋掉
   await startGame(page, game);
   await save(1);
   await leaveGame(page);
