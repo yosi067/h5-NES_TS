@@ -1,20 +1,166 @@
 diff --git a/projects/unix/Makefile b/projects/unix/Makefile
-index fe1343a45f6246057ec072716635d9c6aac489be..8d2d2825267403addb5b79b75476a24bfa8e11ea 100755
+index fe1343a45f6246057ec072716635d9c6aac489be..1d61acd5d7a1692179218c8d7ccef152b0ee7d5b 100755
 --- a/projects/unix/Makefile
 +++ b/projects/unix/Makefile
-@@ -360,6 +360,7 @@ SOURCE = \
+@@ -360,6 +360,8 @@ SOURCE = \
  	$(SRCDIR)/OGLTexture.cpp \
  	$(SRCDIR)/Render.cpp \
  	$(SRCDIR)/RenderBase.cpp \
 +	$(SRCDIR)/RiceGLState.cpp \
++	$(SRCDIR)/RiceSurfaces.cpp \
  	$(SRCDIR)/RenderExt.cpp \
  	$(SRCDIR)/RenderTexture.cpp \
  	$(SRCDIR)/RSP_Parser.cpp \
+diff --git a/src/Blender.cpp b/src/Blender.cpp
+index 36a651082684db2e5b4a63a6bc729232f5fcf16d..3a1ad50dfc9d6aa0f2a44e1fe6a7317ff2d7ee80 100644
+--- a/src/Blender.cpp
++++ b/src/Blender.cpp
+@@ -18,6 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ 
+ #include "Blender.h"
+ 
++#include "Combiner.h"
+ #include "Config.h"
+ #include "RSP_Parser.h"
+ #include "Render.h"
+@@ -146,6 +147,12 @@ Possible Blending Factors:
+         Enable();
+         break;
+     case CYCLE_TYPE_2:
++        if( bMixesLight )
++        {
++            BlendFunc(BLEND_INVDESTCOLOR, BLEND_ONE);
++            Enable();
++            break;
++        }
+         if( gRDP.otherMode.force_bl && gRDP.otherMode.z_cmp )
+         {
+             BlendFunc(BLEND_SRCALPHA, BLEND_INVSRCALPHA);
+diff --git a/src/Combiner.cpp b/src/Combiner.cpp
+index 66fa367a8f4fb5ef39e2632773e09187efe9589d..a77856f951f36720b04af7a1201cef3dc3a08a0f 100644
+--- a/src/Combiner.cpp
++++ b/src/Combiner.cpp
+@@ -117,6 +117,9 @@ void CColorCombiner::InitCombinerMode(void)
+ }
+ 
+ bool bConkerHideShadow=false;
++// The light of a shot in Mario Tennis: (1 - picture) * light + picture. The game gives a copy of the
++// picture as the second texture, once for every spark. The blender can do that without a copy.
++bool bMixesLight=false;
+ // rgb0   = (A0 - B0) * C0 + D0
+ // rgb1   = (A1 - B1) * C1 + D1
+ // alpha0 = (a0 - b0) * c0 + d0
+@@ -201,6 +204,36 @@ void CColorCombiner::SetCombineMode(uint32 dwMux0, uint32 dwMux1)
+         }
+     }
+ 
++    bMixesLight = false;
++    if( options.enableHackForGames == HACK_FOR_MARIO_TENNIS )
++    {
++        // In the second cycle the console has the two textures the other way round.
++        const int colors[] = { CS_COLOR_A1, CS_COLOR_B1, CS_COLOR_C1, CS_COLOR_D1 };
++        for( int i = 0; i < 4; i++ )
++        {
++            uint8 &source = m_sources[colors[i]];
++            if( source == CCMUX_TEXEL0 ) source = CCMUX_TEXEL1;
++            else if( source == CCMUX_TEXEL1 ) source = CCMUX_TEXEL0;
++        }
++        uint8 &grey = m_sources[CS_COLOR_C1];
++        if( grey == CCMUX_TEXEL0_ALPHA ) grey = CCMUX_TEXEL1_ALPHA;
++        else if( grey == CCMUX_TEXEL1_ALPHA ) grey = CCMUX_TEXEL0_ALPHA;
++
++        const int alphas[] = { CS_ALPHA_A1, CS_ALPHA_B1, CS_ALPHA_C1, CS_ALPHA_D1 };
++        for( int i = 0; i < 4; i++ )
++        {
++            uint8 &source = m_sources[alphas[i]];
++            if( source == ACMUX_TEXEL0 ) source = ACMUX_TEXEL1;
++            else if( source == ACMUX_TEXEL1 ) source = ACMUX_TEXEL0;
++        }
++        bMixesLight = dwMux0 == 0x00157ec0 && dwMux1 == 0xf1fff278;
++        if( bMixesLight )
++        {
++            m_sources[CS_COLOR_A1] = m_sources[CS_COLOR_B1] = m_sources[CS_COLOR_C1] = CCMUX_0;
++            m_sources[CS_COLOR_D1] = CCMUX_COMBINED;
++        }
++    }
++
+     if( options.enableHackForGames == HACK_FOR_CONKER )
+     {
+         // Conker's shadow, to disable the shadow
+@@ -218,4 +251,16 @@ void CColorCombiner::SetCombineMode(uint32 dwMux0, uint32 dwMux1)
+             bConkerHideShadow = false;
+         }
+     }
++
++    // Which cycle reads the second texture? (m_bTex1Enabled is always true)
++    m_secondTextureFirstCycle = m_secondTexture = false;
++    for( int i = 0; i < 8; i++ )
++    {
++        const uint8 color = m_sources[color_indices[i]];
++        if( color == CCMUX_TEXEL1 || color == CCMUX_TEXEL1_ALPHA || m_sources[alpha_indices[i]] == ACMUX_TEXEL1 )
++        {
++            m_secondTexture = true;
++            if( i < 4 ) m_secondTextureFirstCycle = true;
++        }
++    }
+ }
+diff --git a/src/Combiner.h b/src/Combiner.h
+index c70ab4fb8d9b4c5d6e62356974ec64dd7ddf0b59..32f199c79a2c54e2a87be20906d10aa34d6d52e8 100644
+--- a/src/Combiner.h
++++ b/src/Combiner.h
+@@ -28,6 +28,8 @@ class CRender;
+ 
+ extern const char* cycleTypeStrs[];
+ 
++extern bool bMixesLight;
++
+ class CColorCombiner
+ {
+     friend class CRender;
+@@ -44,7 +46,7 @@ public:
+ 
+ protected:
+     CColorCombiner(CRender *pRender) : 
+-        m_combineMode1(0),m_combineMode2(0),m_bTex0Enabled(false),m_bTex1Enabled(false),m_bTexelsEnable(false),
++        m_combineMode1(0),m_combineMode2(0),m_bTex0Enabled(false),m_bTex1Enabled(false),m_bTexelsEnable(false),m_secondTexture(false),m_secondTextureFirstCycle(false),
+         m_bCycleChanged(false),m_pRender(pRender)
+     {
+             for(int i=0; i<16; i++)
+@@ -82,6 +84,8 @@ protected:
+ 
+     bool   m_bTex0Enabled;
+     bool   m_bTex1Enabled;
++    bool   m_secondTexture;           // in either cycle
++    bool   m_secondTextureFirstCycle;
+     bool   m_bTexelsEnable;
+ 
+     bool   m_bCycleChanged;    // A flag will be set if cycle is changed to FILL or COPY
 diff --git a/src/FrameBuffer.cpp b/src/FrameBuffer.cpp
-index e3b8d3ed5e39cece81923ec61026baf53b79d3ab..2c3c9555566cbbe30b29437255b88ec84a57bf55 100644
+index e3b8d3ed5e39cece81923ec61026baf53b79d3ab..e9a708c7b529c0e71f15a8d40e5f11328d0c85f3 100644
 --- a/src/FrameBuffer.cpp
 +++ b/src/FrameBuffer.cpp
-@@ -1695,6 +1695,9 @@ void FrameBufferManager::Set_CI_addr(SetImgInfo &newCI)
+@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "Debugger.h"
+ #include "DeviceBuilder.h"
+ #include "FrameBuffer.h"
++#include "RiceSurfaces.h"
+ #include "GraphicsContext.h"
+ #include "RSP_Parser.h"
+ #include "Render.h"
+@@ -1596,6 +1597,12 @@ void FrameBufferManager::ActiveTextureBuffer(void)
+ {
+     status.bCIBufferIsRendered = true;
+ 
++    if( Surfaces::Used() )
++    {
++        Surfaces::Begin();
++        if( Surfaces::Elsewhere() || g_CI.dwAddr == g_ZI.dwAddr ) return;
++    }
++
+     if( status.bHandleN64RenderTexture )
+     {
+         // Checking against previous render_texture infos
+@@ -1695,6 +1702,9 @@ void FrameBufferManager::Set_CI_addr(SetImgInfo &newCI)
  {
      bool wasDrawingTextureBuffer = status.bN64IsDrawingTextureBuffer;
      status.bN64IsDrawingTextureBuffer = ( newCI.dwSize != TXT_SIZE_16b || newCI.dwFormat != TXT_FMT_RGBA || newCI.dwWidth < 200 || ( newCI.dwAddr != g_ZI.dwAddr && newCI.dwWidth != 512 && !g_pFrameBufferManager->HasAddrBeenDisplayed(newCI.dwAddr, newCI.dwWidth)) );
@@ -25,13 +171,43 @@ index e3b8d3ed5e39cece81923ec61026baf53b79d3ab..2c3c9555566cbbe30b29437255b88ec8
  
      if( !wasDrawingTextureBuffer && g_CI.dwAddr == g_ZI.dwAddr && status.bCIBufferIsRendered )
 diff --git a/src/OGLCombiner.cpp b/src/OGLCombiner.cpp
-index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a93851a29 100644
+index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..2442add31156c54bc7893ee95a9581245510bdb5 100644
 --- a/src/OGLCombiner.cpp
 +++ b/src/OGLCombiner.cpp
-@@ -156,6 +156,65 @@ static const char *fragmentShaderFooter =
+@@ -29,9 +29,12 @@
+ #include "OGLGraphicsContext.h"
+ #include "OGLTexture.h"
+ #include "RenderBase.h"
++#include "RiceSurfaces.h"
+ #include "osal_opengl.h"
+ #include "osal_preproc.h"
+ 
++#include <string>
++
+ class CRender;
+ 
+ //========================================================================
+@@ -156,6 +159,82 @@ static const char *fragmentShaderFooter =
  "gl_FragColor = outColor;\n"
  "}\n";
  
++// What is drawn beside the picture has to look like memory, see RiceSurfaces.cpp
++static const char *surfaceHeader =
++"uniform float uSurface;\n";
++static const char *surfaceFooter =
++"gl_FragColor = uSurface > 1.5 ? outColor.rrrr : vec4(outColor.rgb, max(outColor.a, uSurface));\n"
++"}\n";
++
++// `source` with the lines above in place of the last ones
++static std::string shaderFor(const char *source)
++{
++    std::string text = source;
++    if( !Surfaces::Used() ) return text;
++    text.replace(text.rfind(fragmentShaderFooter), std::string::npos, surfaceFooter);
++    text.insert(text.find("uniform"), surfaceHeader);
++    return text;
++}
++
 +// Compiling a program takes the browser many milliseconds. Meanwhile this one does
 +// the same with numbers in place of code: each input is made up of the two texels,
 +// the shade and the result of cycle 1, as much of each as the uniforms say, and a
@@ -94,7 +270,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
  static GLuint createShader( GLenum shaderType, const char* shaderSrc )
  {
      assert( shaderSrc != NULL );
-@@ -165,7 +224,13 @@ static GLuint createShader( GLenum shaderType, const char* shaderSrc )
+@@ -165,7 +244,13 @@ static GLuint createShader( GLenum shaderType, const char* shaderSrc )
      glShaderSource(shader, 1, &shaderSrc, NULL); OPENGL_CHECK_ERRORS
      glCompileShader(shader); OPENGL_CHECK_ERRORS
  
@@ -109,7 +285,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
      glGetShaderiv(shader, GL_COMPILE_STATUS, &status); OPENGL_CHECK_ERRORS
      if (status == GL_FALSE)
      {
-@@ -196,12 +261,11 @@ static GLuint createShader( GLenum shaderType, const char* shaderSrc )
+@@ -196,12 +281,11 @@ static GLuint createShader( GLenum shaderType, const char* shaderSrc )
          printf("Info log:\n%s\n", pInfoLog);
          printf("GLSL code:\n%s\n", shaderSrc);
  
@@ -124,7 +300,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
  
  static GLuint createProgram(const GLuint vShader, GLuint fShader)
  {
-@@ -221,7 +285,16 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
+@@ -221,7 +305,16 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
  
      glLinkProgram(program);
  
@@ -142,7 +318,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
      glGetProgramiv(program, GL_LINK_STATUS, &status); OPENGL_CHECK_ERRORS
      if (status == GL_FALSE)
      {
-@@ -237,38 +310,48 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
+@@ -237,38 +330,48 @@ static GLuint createProgram(const GLuint vShader, GLuint fShader)
          glGetProgramInfoLog(program, infoLogLength, NULL, pInfoLog); OPENGL_CHECK_ERRORS
          printf("Info log:\n%s\n", pInfoLog);
  
@@ -196,7 +372,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
      // Remove every created OpenGL programs
      ShaderSaveType* saveType = NULL;
      for( size_t i=0; i<m_generatedPrograms.size(); i++ )
-@@ -300,13 +383,11 @@ void COGLColorCombiner::InitCombinerCycleCopy(void)
+@@ -300,13 +403,11 @@ void COGLColorCombiner::InitCombinerCycleCopy(void)
          shaderId = GenerateCopyProgram();
      }
  
@@ -211,7 +387,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
  
      glEnableVertexAttribArray(VS_POSITION);
      OPENGL_CHECK_ERRORS
-@@ -1140,15 +1221,6 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
+@@ -1140,15 +1241,6 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
      genFragmentBlenderStr( newFrgStr );
      strcat( newFrgStr, fragmentShaderFooter ); // (always the same)
  
@@ -227,7 +403,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
      ////////////////////////////////////////////////////////////////////////////
      // Generate and store the save ype
      ////////////////////////////////////////////////////////////////////////////
-@@ -1169,13 +1241,8 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
+@@ -1169,13 +1261,8 @@ GLuint COGLColorCombiner::GenerateCycle12Program()
      //saveType.cvg_dst       = gRDP.otherMode.cvg_dst;
      saveType.fog_enabled   = gRSP.bFogEnabled;
      saveType.fog_in_blender = gRDP.bFogEnableInBlender;
@@ -242,7 +418,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
  }
  
  GLuint COGLColorCombiner::GenerateCopyProgram()
-@@ -1188,15 +1255,6 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
+@@ -1188,15 +1275,6 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
      genFragmentBlenderStr(newFrgStr);
      strcat(newFrgStr, fragmentShaderFooter); // (always the same)
  
@@ -258,7 +434,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
      ////////////////////////////////////////////////////////////////////////////
      // Generate and store the save type
      ////////////////////////////////////////////////////////////////////////////
-@@ -1212,15 +1270,254 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
+@@ -1212,15 +1290,255 @@ GLuint COGLColorCombiner::GenerateCopyProgram()
      saveType.cvg_x_alpha   = gRDP.otherMode.cvg_x_alpha;
      saveType.fog_enabled   = gRSP.bFogEnabled;
      saveType.fog_in_blender = gRDP.bFogEnableInBlender;
@@ -292,7 +468,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
 +        return m_generatedPrograms.size()-1;
 +    }
  
-+    const GLuint frgShader = createShader( GL_FRAGMENT_SHADER, newFrgStr );
++    const GLuint frgShader = createShader( GL_FRAGMENT_SHADER, shaderFor(newFrgStr).c_str() );
 +    saveType.program   = createProgram( m_vtxShader, frgShader );
 +    glDeleteShader(frgShader); OPENGL_CHECK_ERRORS
 +    saveType.ready     = false;
@@ -307,7 +483,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
  
 +void COGLColorCombiner::GenerateAnyProgram()
 +{
-+    const GLuint shader = createShader( GL_FRAGMENT_SHADER, fragmentShaderAny );
++    const GLuint shader = createShader( GL_FRAGMENT_SHADER, shaderFor(fragmentShaderAny).c_str() );
 +    m_any.program = createProgram( m_vtxShader, shader );
 +    glDeleteShader( shader ); OPENGL_CHECK_ERRORS
 +    if( !checkProgram( m_any.program ) )
@@ -337,6 +513,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
 +    m_any.secondCycleLoc = glGetUniformLocation( m_any.program, "uSecondCycle" );
 +    m_any.coverageLoc    = glGetUniformLocation( m_any.program, "uCoverage"    );
 +    m_any.useFogLoc      = glGetUniformLocation( m_any.program, "uUseFog"      );
++    if( Surfaces::Used() ) RiceGL::SurfaceUniform( m_any.program, glGetUniformLocation( m_any.program, "uSurface" ) );
 +    m_tellsWhenDone = rice_web_tells_when_done() != 0;
 +}
 +
@@ -377,7 +554,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
 +        }
 +        if( !explained )
 +        {
-+            const GLuint shader = createShader( GL_FRAGMENT_SHADER, saveType.source.c_str() );
++            const GLuint shader = createShader( GL_FRAGMENT_SHADER, shaderFor(saveType.source.c_str()).c_str() );
 +            checkShader( shader, GL_FRAGMENT_SHADER, saveType.source.c_str() );
 +            glDeleteShader( shader ); OPENGL_CHECK_ERRORS
 +            explained = true;
@@ -515,7 +692,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
  // Set vertex attribute pointers.
  // The program must be bind before use this.
  void COGLColorCombiner::GenerateCombinerSetting()
-@@ -1359,10 +1656,7 @@ void COGLColorCombiner::InitCombinerCycle12(void)
+@@ -1359,10 +1677,7 @@ void COGLColorCombiner::InitCombinerCycle12(void)
          shaderId = GenerateCycle12Program();
      }
  
@@ -527,7 +704,14 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
      GenerateCombinerSetting();
      
      m_pOGLRender->SetAllTexelRepeatFlag();
-@@ -1395,6 +1689,15 @@ void COGLColorCombiner::StoreUniformLocations( ShaderSaveType &saveType )
+@@ -1389,12 +1704,22 @@ void COGLColorCombiner::StoreUniformLocations( ShaderSaveType &saveType )
+     saveType.tex0Loc            = glGetUniformLocation( saveType.program, "uTex0"            );
+     saveType.tex1Loc            = glGetUniformLocation( saveType.program, "uTex1"            );
+     saveType.fogColorLoc        = glGetUniformLocation( saveType.program, "uFogColor"        );
++    if( Surfaces::Used() ) RiceGL::SurfaceUniform( saveType.program, glGetUniformLocation( saveType.program, "uSurface" ) );
+ }
+ 
+ // Return a shader id that match the current state in the current compiled shader "database".
  // Return -1 if no shader is found
  int COGLColorCombiner::FindCompiledShaderId()
  {
@@ -543,7 +727,7 @@ index 9c0a51451a8a146d2b52a47c59b3f4b6af699cfa..f9222f876033c8105f2b93c93c2b3d3a
      int shaderId = -1;
      ShaderSaveType* saveType = NULL;
      for( size_t i=0; i<m_generatedPrograms.size(); i++ )
-@@ -1439,6 +1742,10 @@ int COGLColorCombiner::FindCompiledShaderId()
+@@ -1439,6 +1764,10 @@ int COGLColorCombiner::FindCompiledShaderId()
          } // end switch cycle type
      } // end loop
  
@@ -651,22 +835,79 @@ index c3d4d0df4eafba68f7307864a42f313b190964ce..359b6f36f92eea71ecd580260ef5d301
      glFlush();
  #endif
 diff --git a/src/RDP_Texture.h b/src/RDP_Texture.h
-index 53c54bfb3ee1f09a243bdbb93cef981690627ef1..b30292f732a68f0a57ba364b30b7ec7f4f3c8f4e 100644
+index 53c54bfb3ee1f09a243bdbb93cef981690627ef1..611d5f6fd4fbb707550709451f674401f8b755ea 100644
 --- a/src/RDP_Texture.h
 +++ b/src/RDP_Texture.h
-@@ -1793,6 +1793,7 @@ void DLParser_TexRect(Gfx *gfx)
+@@ -1095,6 +1095,12 @@ TxtrCacheEntry* LoadTexture(uint32 tileno)
+             return NULL;
+     }
+ 
++    if( Surfaces::Used() )
++    {
++        TxtrCacheEntry *pEntry = Surfaces::Find(gti);
++        if( pEntry ) return pEntry;
++    }
++
+     LOG_TEXTURE(
+     {
+         TRACE0("Loading texture:\n");
+@@ -1121,8 +1127,12 @@ TxtrCacheEntry* LoadTexture(uint32 tileno)
+ 
+ void PrepareTextures()
+ {
+-    if( gRDP.textureIsChanged || !currentRomOptions.bFastTexCRC )
++    // Loading a texture is expensive, so the second one only when something reads it
++    static bool secondIsLoaded = false;
++    const bool usesSecond = CRender::g_pRender->IsTexel1Enable();
++    if( gRDP.textureIsChanged || !currentRomOptions.bFastTexCRC || (usesSecond && !secondIsLoaded) )
+     {
++        secondIsLoaded = usesSecond;
+         status.UseLargerTile[0]=false;
+         status.UseLargerTile[1]=false;
+ 
+@@ -1132,7 +1142,7 @@ void PrepareTextures()
+         else
+             tilenos[0] = -1;
+ 
+-        if( gRSP.curTile<7 && CRender::g_pRender->IsTexel1Enable() )
++        if( gRSP.curTile<7 && usesSecond )
+             tilenos[1] = gRSP.curTile+1;
+         else
+             tilenos[1] = -1;
+@@ -1145,7 +1155,7 @@ void PrepareTextures()
+             TxtrCacheEntry *pEntry = LoadTexture(tilenos[i]);
+             if (pEntry && pEntry->pTexture )
+             {
+-                if( pEntry->txtrBufIdx <= 0 )
++                if( pEntry->txtrBufIdx == 0 )
+                 {
+                     if( pEntry->pEnhancedTexture && pEntry->dwEnhancementFlag == TEXTURE_EXTERNAL && !options.bLoadHiResTextures )
+                     {
+@@ -1793,9 +1803,10 @@ void DLParser_TexRect(Gfx *gfx)
          gDlistStack[gDlistStackPointer].pc += 16;
      }
  
 +    if( GivePictureToGame() ) return;
  
      // Hack for Mario Tennis
-     if( !status.bHandleN64RenderTexture && g_CI.dwAddr == g_ZI.dwAddr )
+-    if( !status.bHandleN64RenderTexture && g_CI.dwAddr == g_ZI.dwAddr )
++    if( !status.bHandleN64RenderTexture && g_CI.dwAddr == g_ZI.dwAddr && !Surfaces::Used() )
+     {
+         return;
+     }
+@@ -1909,6 +1920,7 @@ void DLParser_TexRect(Gfx *gfx)
+         else
+         {
+             CRender::g_pRender->TexRect(dwXL, dwYL, dwXH, dwYH, fS0, fT0, fDSDX, fDTDY);
++            if( Surfaces::Used() ) Surfaces::Drawn(dwXL, dwYL, dwXH, dwYH);
+             status.bFrameBufferDrawnByTriangles = true;
+ 
+             status.dwNumTrisRendered += 2;
 diff --git a/src/RSP_Parser.cpp b/src/RSP_Parser.cpp
-index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8b5b71932 100644
+index b5061b1629df7519c9ae0410ca426021444d0693..c4fe2321b461c4b520352933e87901e4e461672a 100644
 --- a/src/RSP_Parser.cpp
 +++ b/src/RSP_Parser.cpp
-@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -22,12 +22,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  #include <string.h>
  #include <time.h>
  #include <algorithm>
@@ -674,7 +915,14 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
  
  #include "Config.h"
  #include "ConvertImage.h"
-@@ -38,6 +39,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "Debugger.h"
+ #include "GraphicsContext.h"
+ #include "RSP_Parser.h"
++#include "RiceSurfaces.h"
+ #include "RSP_S2DEX.h"
+ #include "Render.h"
+ #include "RenderBase.h"
+@@ -38,6 +40,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  #include "VectorMath.h"
  #include "Video.h"
  #include "m64p_plugin.h"
@@ -682,7 +930,7 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
  #include "osal_preproc.h"
  #include "typedefs.h"
  #include "ucode.h"
-@@ -275,6 +277,92 @@ uint16  g_wRDPTlut[0x200];
+@@ -275,6 +278,92 @@ uint16  g_wRDPTlut[0x200];
  uint32  g_dwRDPPalCrc[16];
  
  #include "FrameBuffer.h"
@@ -775,7 +1023,7 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
  #include "RDP_Texture.h"
  #include "RSP_GBI0.h"
  #include "RSP_GBI1.h"
-@@ -797,9 +885,15 @@ uint32 DLParser_CheckUcode(uint32 ucStart, uint32 ucDStart, uint32 ucSize, uint3
+@@ -797,9 +886,15 @@ uint32 DLParser_CheckUcode(uint32 ucStart, uint32 ucDStart, uint32 ucSize, uint3
  extern int dlistMtxCount;
  extern bool bHalfTxtScale;
  
@@ -791,7 +1039,7 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
      //BOOL menuWaiting = FALSE;
  
      dlistMtxCount = 0;
-@@ -813,6 +907,15 @@ void DLParser_Process(OSTask * pTask)
+@@ -813,6 +908,15 @@ void DLParser_Process(OSTask * pTask)
      }
  
      status.bScreenIsDrawn = true;
@@ -807,7 +1055,7 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
      if( options.bSkipFrame )
      {
          skipframe++;
-@@ -823,6 +926,7 @@ void DLParser_Process(OSTask * pTask)
+@@ -823,6 +927,7 @@ void DLParser_Process(OSTask * pTask)
              return;
          }
      }
@@ -815,7 +1063,7 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
  
      if( currentRomOptions.N64RenderToTextureEmuType != TXT_BUF_NONE && defaultRomOptions.bSaveVRAM )
      {
-@@ -922,6 +1026,9 @@ void DLParser_Process(OSTask * pTask)
+@@ -922,6 +1027,9 @@ void DLParser_Process(OSTask * pTask)
      }
  
      CRender::g_pRender->EndRendering();
@@ -825,7 +1073,16 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
  
      if( gRSP.ucode >= 17)
          TriggerDPInterrupt();
-@@ -1241,7 +1348,7 @@ void DLParser_FillRect(Gfx *gfx)
+@@ -1210,7 +1318,7 @@ void DLParser_SetScissor(Gfx *gfx)
+         gRSP.real_clip_scissor_right != tempScissor.right || gRSP.real_clip_scissor_bottom != tempScissor.bottom)
+     {
+         memcpy(&(gRDP.scissor), &tempScissor, sizeof(ScissorType) );
+-        if( !status.bHandleN64RenderTexture )
++        if( !status.bHandleN64RenderTexture && !Surfaces::Elsewhere() )
+             SetVIScales();
+ 
+         if(  options.enableHackForGames == HACK_FOR_SUPER_BOWLING && g_CI.dwAddr%0x100 != 0 )
+@@ -1241,12 +1349,12 @@ void DLParser_FillRect(Gfx *gfx)
      DP_Timing(DLParser_FillRect);   // fix me
      status.primitiveType = PRIM_FILLRECT;
  
@@ -834,7 +1091,25 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
      {
          return;
      }
-@@ -1287,7 +1394,8 @@ void DLParser_FillRect(Gfx *gfx)
+ 
+-    if( options.enableHackForGames == HACK_FOR_MARIO_TENNIS )
++    if( options.enableHackForGames == HACK_FOR_MARIO_TENNIS && !Surfaces::Used() )
+     {
+         uint32 dwPC = gDlistStack[gDlistStackPointer].pc;       // This points to the next instruction
+         uint32 w2 = *(uint32 *)(g_pRDRAMu8 + dwPC);
+@@ -1279,6 +1387,11 @@ void DLParser_FillRect(Gfx *gfx)
+         y1++;
+     }
+ 
++    if( Surfaces::Used() && Surfaces::Fill(x0, y0, x1, y1) )
++    {
++        return;
++    }
++
+     //TXTRBUF_DETAIL_DUMP(DebuggerAppendMsg("FillRect: X0=%d, Y0=%d, X1=%d, Y1=%d, Color=0x%08X", x0, y0, x1, y1, gRDP.originalFillColor););
+ 
+     if( status.bHandleN64RenderTexture && options.enableHackForGames == HACK_FOR_BANJO_TOOIE )
+@@ -1287,7 +1400,8 @@ void DLParser_FillRect(Gfx *gfx)
          return;
      }
  
@@ -844,7 +1119,7 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
      {
          // Clear the Z Buffer
          if( x0!=0 || y0!=0 || windowSetting.uViWidth-x1>1 || windowSetting.uViHeight-y1>1)
-@@ -1474,6 +1582,9 @@ void DLParser_SetCImg(Gfx *gfx)
+@@ -1474,6 +1588,9 @@ void DLParser_SetCImg(Gfx *gfx)
          return;
      }
  
@@ -854,12 +1129,83 @@ index b5061b1629df7519c9ae0410ca426021444d0693..a4201a69d2b4fe95207e23a34f96e1c8
      if( status.bVIOriginIsUpdated == true && currentRomOptions.screenUpdateSetting==SCREEN_UPDATE_AT_1ST_CI_CHANGE )
      {
          status.bVIOriginIsUpdated=false;
+@@ -1517,6 +1634,23 @@ void DLParser_SetCImg(Gfx *gfx)
+     }
+ 
+ 
++    if( Surfaces::Used() )
++    {
++        STORE_CI;
++        status.bCIBufferIsRendered = false;
++        status.bN64IsDrawingTextureBuffer = status.bN64FrameBufferIsUsed = status.bHandleN64RenderTexture = false;
++        if( currentRomOptions.screenUpdateSetting==SCREEN_UPDATE_AT_CI_CHANGE && !Surfaces::Elsewhere() && status.curRenderBuffer != g_CI.dwAddr )
++        {
++            if( status.curRenderBuffer != 0 )
++            {
++                status.curDisplayBuffer = status.curRenderBuffer;
++                CGraphicsContext::Get()->UpdateFrame();
++            }
++            status.curRenderBuffer = g_CI.dwAddr;
++        }
++        return;
++    }
++
+     if( !frameBufferOptions.bUpdateCIInfo )
+     {
+         STORE_CI;
+diff --git a/src/Render.cpp b/src/Render.cpp
+index 8e409bf9f723751e540a4f61525ee185bd005b59..ddcc8f1d3d66d08cbf9bfa4734769b828d859158 100644
+--- a/src/Render.cpp
++++ b/src/Render.cpp
+@@ -30,6 +30,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "GraphicsContext.h"
+ #include "Render.h"
+ #include "RenderTexture.h"
++#include "RiceSurfaces.h"
+ #include "Texture.h"
+ #include "VectorMath.h"
+ #include "Video.h"
+@@ -609,7 +610,7 @@ bool CRender::TexRect(int nX0, int nY0, int nX1, int nY1, float fS0, float fT0,
+     LOG_UCODE("TexRect: X0=%d, Y0=%d, X1=%d, Y1=%d,\n\t\tfS0=%f, fT0=%f, ScaleS=%f, ScaleT=%f ",
+         nX0, nY0, nX1, nY1, fS0, fT0, fScaleS, fScaleT);
+ 
+-    if( options.bEnableHacks )
++    if( options.bEnableHacks && !Surfaces::Elsewhere() )
+     {
+         // Goldeneye HACK
+         if( nY1 - nY0 < 2 ) 
+@@ -1117,6 +1118,7 @@ extern bool bHalfTxtScale;
+ bool CRender::DrawTriangles()
+ {
+     if( !status.bCIBufferIsRendered ) g_pFrameBufferManager->ActiveTextureBuffer();
++    if( Surfaces::Used() ) Surfaces::Drawn();
+ 
+     DEBUGGER_ONLY_IF( (!debuggerEnableZBuffer), {ZBufferEnable( FALSE );} );
+ 
+diff --git a/src/Render.h b/src/Render.h
+index 541fd406d4dd84e0697c49fc258f55fafa9e0d00..2fd8d2956f870be718f8e3a9ff969a876aa978a9 100644
+--- a/src/Render.h
++++ b/src/Render.h
+@@ -75,7 +75,12 @@ public:
+     virtual ~CRender();
+     
+     inline bool IsTexel0Enable() {return m_pColorCombiner->m_bTex0Enabled;}
+-    inline bool IsTexel1Enable() {return m_pColorCombiner->m_bTex1Enabled;}
++    // Preparing a second texture that nothing reads was most of what textures cost.
++    inline bool IsTexel1Enable()
++    {
++        const uint32 cycle = gRDP.otherMode.cycle_type;
++        return cycle == CYCLE_TYPE_2 ? m_pColorCombiner->m_secondTexture : cycle == CYCLE_TYPE_1 && m_pColorCombiner->m_secondTextureFirstCycle;
++    }
+     inline bool IsTextureEnabled() { return (m_pColorCombiner->m_bTexelsEnable); }
+ 
+     inline RenderTexture& GetCurrentTexture() { return g_textures[gRSP.curTile]; }
 diff --git a/src/RiceGLState.cpp b/src/RiceGLState.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d479fb9069
+index 0000000000000000000000000000000000000000..74174b879ec1355b60c1b180c8f72cb0c9dabfad
 --- /dev/null
 +++ b/src/RiceGLState.cpp
-@@ -0,0 +1,743 @@
+@@ -0,0 +1,993 @@
 +/* RiceGLState.cpp - what the plugin's OpenGL calls become in the web build.
 + *
 + * This program is free software; you can redistribute it and/or modify
@@ -889,6 +1235,8 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +#define RICE_GL_STATE_IMPLEMENTATION
 +#include "osal_opengl.h"
 +#include "RiceGLState.h"
++#include "RiceSurfaces.h"
++#include "Video.h"
 +
 +#include <emscripten.h>
 +#include <stdint.h>
@@ -911,7 +1259,7 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +enum Op
 +{
 +    ENABLE, DISABLE, SCISSOR, VIEWPORT, DEPTH_MASK, DEPTH_FUNC, DEPTH_RANGE, BLEND_FUNC, CULL_FACE, FRONT_FACE,
-+    POLYGON_OFFSET, USE_PROGRAM, UNIFORM, BIND_TEXTURE, TEX_PARAMETER, COLOR_FORMAT, CLEAR_COLOR, CLEAR_DEPTH, CLEAR, DRAW
++    POLYGON_OFFSET, USE_PROGRAM, UNIFORM, BIND_TEXTURE, TEX_PARAMETER, COLOR_FORMAT, CLEAR_COLOR, CLEAR_DEPTH, CLEAR, DRAW, FRAMEBUFFER, COPY
 +};
 +
 +struct Command
@@ -950,11 +1298,12 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +/* Compared as a whole, so it must not contain padding. */
 +struct State
 +{
-+    uint8_t blend, cull, depthTest, scissorTest, polygonOffset, depthMask, normalizedColors, unused;
++    uint8_t blend, cull, depthTest, scissorTest, polygonOffset, depthMask, normalizedColors, separateAlpha;
 +    GLenum depthFunc, blendSource, blendDestination, cullFace, frontFace;
 +    GLfloat offset[2];
 +    GLint scissor[4], viewport[4];
 +    GLuint program;
++    GLuint framebuffer;
 +    GLuint texture[UNITS];
 +};
 +
@@ -967,6 +1316,9 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +    bool dirty;
 +    uint32_t list;             /* the last list of commands that uses it */
 +    GLint wanted[4], listed[4]; /* wrap s, wrap t, min filter, mag filter */
++    GLuint real;               /* it is a part of this one: scale and offset of u, then of v */
++    GLfloat part[4];
++    bool ofPicture;
 +};
 +
 +struct Uniform
@@ -980,6 +1332,7 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +{
 +    bool dirty;
 +    uint32_t units; /* the texture units it reads, one bit each */
++    GLint surfaceUniform; /* its location + 1 */
 +    std::vector<Uniform> uniforms; /* by location */
 +};
 +
@@ -989,6 +1342,12 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +GLuint bound[ALL_UNITS]; /* the textures the plugin has bound */
 +GLuint wantedUnit; /* of glActiveTexture */
 +GLuint activeUnit; /* the real one, right now */
++
++const RiceGL::Surface *surface; /* drawn into; NULL: the picture */
++GLuint boundFramebuffer; /* right now */
++uint32_t pictureDraws;
++GLuint depthProgram;
++bool usesPart; /* the last draw reads a part of a texture */
 +
 +GLfloat clearColor[4], listedClearColor[4], clearDepth, listedClearDepth;
 +
@@ -1088,7 +1447,9 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +        case DEPTH_MASK: glDepthMask(c.a); break;
 +        case DEPTH_FUNC: glDepthFunc(c.a); break;
 +        case DEPTH_RANGE: glDepthRangef(c.f[0], c.f[1]); break;
-+        case BLEND_FUNC: glBlendFunc(c.a, c.b); break;
++        case BLEND_FUNC:
++            if (c.i[0]) { glBlendFuncSeparate(c.a, c.b, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); } else { glBlendFunc(c.a, c.b); }
++            break;
 +        case CULL_FACE: glCullFace(c.a); break;
 +        case FRONT_FACE: glFrontFace(c.a); break;
 +        case POLYGON_OFFSET: glPolygonOffset(c.f[0], c.f[1]); break;
@@ -1101,6 +1462,8 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +        case CLEAR_DEPTH: glClearDepthf(c.f[0]); break;
 +        case CLEAR: glClear(c.a); break;
 +        case DRAW: glDrawArrays(GL_TRIANGLES, c.a, c.b); break;
++        case FRAMEBUFFER: glBindFramebuffer(GL_FRAMEBUFFER, boundFramebuffer = c.a); break;
++        case COPY: SetUnit(UPLOAD_UNIT); glBindTexture(GL_TEXTURE_2D, c.a); glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, c.i[0], c.i[1]); break;
 +        }
 +    }
 +    commands.clear();
@@ -1142,6 +1505,7 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +/* What clearing depends on as well. */
 +void ListClearState()
 +{
++    ListValue(FRAMEBUFFER, wanted.framebuffer, listed.framebuffer);
 +    ListCap(GL_SCISSOR_TEST, wanted.scissorTest, listed.scissorTest);
 +    ListBox(SCISSOR, wanted.scissor, listed.scissor);
 +    if (wanted.depthMask != listed.depthMask) { Add(DEPTH_MASK, listed.depthMask = wanted.depthMask); }
@@ -1155,9 +1519,10 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +    ListCap(GL_DEPTH_TEST, wanted.depthTest, listed.depthTest);
 +    ListCap(GL_POLYGON_OFFSET_FILL, wanted.polygonOffset, listed.polygonOffset);
 +    ListValue(DEPTH_FUNC, wanted.depthFunc, listed.depthFunc);
-+    if (wanted.blendSource != listed.blendSource || wanted.blendDestination != listed.blendDestination)
++    if (wanted.blendSource != listed.blendSource || wanted.blendDestination != listed.blendDestination || wanted.separateAlpha != listed.separateAlpha)
 +    {
-+        Add(BLEND_FUNC, listed.blendSource = wanted.blendSource, listed.blendDestination = wanted.blendDestination);
++        Command &c = Add(BLEND_FUNC, listed.blendSource = wanted.blendSource, listed.blendDestination = wanted.blendDestination);
++        c.i[0] = listed.separateAlpha = wanted.separateAlpha;
 +    }
 +    ListValue(CULL_FACE, wanted.cullFace, listed.cullFace);
 +    ListValue(FRONT_FACE, wanted.frontFace, listed.frontFace);
@@ -1228,12 +1593,60 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +/* What is listed has to be carried out before the next call. */
 +void CatchUp() { if (held) { Show(); } else { Flush(); } }
 +
++void SetUniform(GLint location, uint8_t kind, const void *value, size_t size);
++
++/* The bound texture, or the one it is a part of. */
++GLuint RealTexture(GLuint name)
++{
++    const Texture &texture = textures[name];
++    if (texture.real == 0) { return name; }
++    usesPart = true;
++    if (surface && surface->texture == texture.real) { return 0; } /* left over from before */
++    Texture &real = textures[texture.real];
++    GLint want[4];
++    memcpy(want, texture.wanted, sizeof(want));
++    /* It has no smaller versions of itself; asked for one, it would be black. */
++    if (want[2] == GL_NEAREST_MIPMAP_NEAREST || want[2] == GL_NEAREST_MIPMAP_LINEAR) { want[2] = GL_NEAREST; }
++    if (want[2] == GL_LINEAR_MIPMAP_NEAREST || want[2] == GL_LINEAR_MIPMAP_LINEAR) { want[2] = GL_LINEAR; }
++    if (memcmp(real.wanted, want, sizeof(want)) != 0)
++    {
++        memcpy(real.wanted, want, sizeof(want));
++        real.dirty = true;
++    }
++    return texture.real;
++}
++
++/* The plugin places everything on the picture. */
++void MoveToSurface()
++{
++    wanted.framebuffer = surface->framebuffer;
++    wanted.separateAlpha = 1;
++    wanted.scissorTest = 1;
++    wanted.frontFace = wanted.frontFace == GL_CCW ? GL_CW : GL_CCW; /* upside down */
++    Surfaces::Boxes(wanted.viewport, wanted.scissor);
++}
++
 +/* Room for `count` more vertices, to be drawn in the wanted state. */
 +Vertex *Reserve(int count)
 +{
 +    if (held) { Show(); }
 +    if (vertexCount + count > MAX_VERTICES) { Flush(); }
-+    for (GLuint unit = 0; unit < UNITS; ++unit) { wanted.texture[unit] = UsesUnit(unit) ? bound[unit] : listed.texture[unit]; }
++    State asked;
++    if (surface) { asked = wanted; MoveToSurface(); }
++    const GLint surfaceUniform = programs[wanted.program].surfaceUniform;
++    if (surfaceUniform)
++    {
++        const GLfloat kind = surface && !wanted.blend ? surface->kind : 0;
++        SetUniform(surfaceUniform - 1, 1, &kind, sizeof(kind));
++    }
++    usesPart = false;
++    bool usesPicture = false;
++    for (GLuint unit = 0; unit < UNITS; ++unit)
++    {
++        wanted.texture[unit] = UsesUnit(unit) ? RealTexture(bound[unit]) : listed.texture[unit];
++        usesPicture = usesPicture || (UsesUnit(unit) && textures[bound[unit]].ofPicture);
++    }
++    if (!surface && !usesPicture) { ++pictureDraws; }
 +    if (memcmp(&wanted, &listed, sizeof(listed)) != 0 || ObjectsDirty())
 +    {
 +        ListState();
@@ -1242,8 +1655,9 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +    if (commands.empty() || commands.back().op != DRAW)
 +    {
 +        Add(DRAW, vertexCount);
-+        for (GLuint unit = 0; unit < UNITS; ++unit) { if (UsesUnit(unit)) { textures[bound[unit]].list = listNumber; } }
++        for (GLuint unit = 0; unit < UNITS; ++unit) { if (UsesUnit(unit)) { textures[wanted.texture[unit]].list = listNumber; } }
 +    }
++    if (surface) { wanted = asked; }
 +    commands.back().b += count;
 +    vertexCount += count;
 +    return vertices + vertexCount - count;
@@ -1287,6 +1701,27 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +#undef SOURCE
 +}
 +
++/* What the plugin does not know: where on a larger texture its texture is, and that surfaces begin at the top. */
++void Place(Vertex *vertex, int count)
++{
++    if (!usesPart && !surface) { return; }
++    const Texture &texture0 = textures[bound[0]], &texture1 = textures[bound[1]];
++    for (Vertex *end = vertex + count; vertex < end; ++vertex)
++    {
++        if (surface) { vertex->position[1] = -vertex->position[1]; }
++        if (texture0.real)
++        {
++            vertex->texCoord0[0] = vertex->texCoord0[0] * texture0.part[0] + texture0.part[1];
++            vertex->texCoord0[1] = vertex->texCoord0[1] * texture0.part[2] + texture0.part[3];
++        }
++        if (texture1.real)
++        {
++            vertex->texCoord1[0] = vertex->texCoord1[0] * texture1.part[0] + texture1.part[1];
++            vertex->texCoord1[1] = vertex->texCoord1[1] * texture1.part[2] + texture1.part[3];
++        }
++    }
++}
++
 +/* `indices` NULL: count up from `first`. */
 +void Draw(GLenum mode, uint32_t first, int count, const uint16_t *indices)
 +{
@@ -1299,18 +1734,20 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +            const int now = count - done < MAX_VERTICES / 3 * 3 ? count - done : MAX_VERTICES / 3 * 3;
 +            Vertex *to = Reserve(now);
 +            for (int i = 0; i < now; ++i) { CopyVertex(to[i], INDEX(done + i)); }
++            Place(to, now);
 +            done += now;
 +        }
 +    }
 +    else if (mode == GL_TRIANGLE_FAN && count >= 3)
 +    {
-+        Vertex *to = Reserve((count - 2) * 3);
++        Vertex *const start = Reserve((count - 2) * 3), *to = start;
 +        for (int i = 2; i < count; ++i)
 +        {
 +            CopyVertex(*to++, INDEX(0));
 +            CopyVertex(*to++, INDEX(i - 1));
 +            CopyVertex(*to++, INDEX(i));
 +        }
++        Place(start, to - start);
 +    }
 +#undef INDEX
 +}
@@ -1374,6 +1811,11 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +    memset(listedClearColor, 0xFF, sizeof(listedClearColor));
 +    listedClearDepth = -1.0f;
 +    listed.texture[0] = listed.texture[1] = 0;
++    listed.separateAlpha = 0;
++    listed.framebuffer = boundFramebuffer = 0;
++    surface = NULL;
++    depthProgram = 0;
++    Surfaces::Reset();
 +    memset(bound, 0, sizeof(bound));
 +    wantedUnit = activeUnit = 0;
 +    glActiveTexture(GL_TEXTURE0);
@@ -1429,6 +1871,147 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +    pictures = glCalls = 0;
 +}
 +
++/* ------------------------------------------------------------- Surfaces -- */
++
++GLuint RiceGL::MakeTexture(int width, int height, bool alpha)
++{
++    GLuint name;
++    glGenTextures(1, &name);
++    TextureOf(name) = k_freshTexture;
++    SetUnit(UPLOAD_UNIT);
++    glBindTexture(GL_TEXTURE_2D, name);
++    glTexImage2D(GL_TEXTURE_2D, 0, alpha ? GL_RGBA : GL_RGB, width, height, 0, alpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, NULL);
++    return name;
++}
++
++void RiceGL::MakeSurface(Surface &made, int width, int height, SurfaceKind kind)
++{
++    made.width = width;
++    made.height = height;
++    made.kind = kind;
++    made.texture = MakeTexture(width, height, true);
++    glGenRenderbuffers(1, &made.depth);
++    glBindRenderbuffer(GL_RENDERBUFFER, made.depth);
++    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
++    glGenFramebuffers(1, &made.framebuffer);
++    glBindFramebuffer(GL_FRAMEBUFFER, made.framebuffer);
++    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, made.texture, 0);
++    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, made.depth);
++    glBindFramebuffer(GL_FRAMEBUFFER, boundFramebuffer);
++}
++
++void RiceGL::DeleteSurface(Surface &gone)
++{
++    CatchUp();
++    if (surface == &gone) { surface = NULL; }
++    if (listed.framebuffer == gone.framebuffer)
++    {
++        glBindFramebuffer(GL_FRAMEBUFFER, 0);
++        listed.framebuffer = boundFramebuffer = 0;
++    }
++    glDeleteFramebuffers(1, &gone.framebuffer);
++    glDeleteRenderbuffers(1, &gone.depth);
++    DeleteTextures(1, &gone.texture);
++}
++
++void RiceGL::ClearSurface(const Surface &cleared, int x, int y, int width, int height, GLfloat r, GLfloat g, GLfloat b, GLfloat a)
++{
++    if (held) { Show(); }
++    const State asked = wanted;
++    const GLint box[4] = { x, y, width, height };
++    wanted.framebuffer = cleared.framebuffer;
++    wanted.scissorTest = 1;
++    memcpy(wanted.scissor, box, sizeof(box));
++    wanted.depthMask = GL_TRUE;
++    ListClearState();
++    wanted = asked;
++    const GLfloat color[4] = { r, g, b, a };
++    if (memcmp(color, listedClearColor, sizeof(color)) != 0)
++    {
++        memcpy(Add(CLEAR_COLOR).f, color, sizeof(color));
++        memcpy(listedClearColor, color, sizeof(color));
++    }
++    if (listedClearDepth != 1.0f) { Add(CLEAR_DEPTH).f[0] = listedClearDepth = 1.0f; }
++    Add(CLEAR, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
++}
++
++void RiceGL::DrawInto(const Surface *into) { surface = into; }
++
++void RiceGL::CopyTarget(const Surface *from, GLuint texture, int width, int height)
++{
++    if (held) { Show(); }
++    const GLuint framebuffer = from ? from->framebuffer : 0;
++    ListValue(FRAMEBUFFER, framebuffer, listed.framebuffer);
++    Command &c = Add(COPY, texture);
++    c.i[0] = width;
++    c.i[1] = height;
++}
++
++void RiceGL::AliasTexture(GLuint name, GLuint real, GLfloat scaleU, GLfloat offsetU, GLfloat scaleV, GLfloat offsetV, bool ofPicture)
++{
++    TextureOf(real);
++    Texture &texture = TextureOf(name);
++    texture.real = real;
++    texture.part[0] = scaleU; texture.part[1] = offsetU;
++    texture.part[2] = scaleV; texture.part[3] = offsetV;
++    texture.ofPicture = ofPicture;
++}
++
++uint32_t RiceGL::PictureDraws() { return pictureDraws; }
++
++void RiceGL::SurfaceUniform(GLuint program, GLint location)
++{
++    if (program >= programs.size()) { programs.resize(program + 1); }
++    programs[program].surfaceUniform = location + 1;
++}
++
++static GLuint CompileShader(GLenum type, const char *source)
++{
++    const GLuint shader = glCreateShader(type);
++    glShaderSource(shader, 1, &source, NULL);
++    glCompileShader(shader);
++    return shader;
++}
++
++void RiceGL::SetDepth(GLfloat x0, GLfloat y0, GLfloat x1, GLfloat y1, GLfloat depth)
++{
++    if (depthProgram == 0)
++    {
++        depthProgram = glCreateProgram();
++        glAttachShader(depthProgram, CompileShader(GL_VERTEX_SHADER, "attribute vec4 inPosition;void main(){gl_Position=inPosition;}"));
++        glAttachShader(depthProgram, CompileShader(GL_FRAGMENT_SHADER, "void main(){gl_FragColor=vec4(0.0);}"));
++        glBindAttribLocation(depthProgram, VS_POSITION, "inPosition");
++        glLinkProgram(depthProgram);
++        if (depthProgram >= programs.size()) { programs.resize(depthProgram + 1); }
++    }
++    const State asked = wanted;
++    const Surface *into = surface;
++    surface = NULL;
++    wanted.program = depthProgram;
++    wanted.blend = wanted.depthTest = 1;
++    wanted.blendSource = GL_ZERO; /* the colours stay as they are */
++    wanted.blendDestination = GL_ONE;
++    wanted.cull = wanted.polygonOffset = wanted.scissorTest = 0;
++    wanted.depthMask = GL_TRUE;
++    wanted.depthFunc = GL_ALWAYS;
++    const GLint whole[4] = { 0, 0, (GLint) windowSetting.uDisplayWidth, (GLint) windowSetting.uDisplayHeight };
++    memcpy(wanted.viewport, whole, sizeof(whole));
++    Vertex *to = Reserve(6);
++    const GLfloat z = depth * 2.0f - 1.0f, corners[6][2] = { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y0 }, { x1, y1 }, { x0, y1 } };
++    memset(to, 0, 6 * sizeof(Vertex));
++    for (int i = 0; i < 6; ++i)
++    {
++        to[i].position[0] = corners[i][0];
++        to[i].position[1] = corners[i][1];
++        to[i].position[2] = z;
++        to[i].position[3] = 1.0f;
++    }
++    wanted = asked;
++    surface = into;
++}
++
++/* --------------------------------------------------------------- OpenGL -- */
++
 +void RiceGL::ActiveTexture(GLenum unit) { if (unit - GL_TEXTURE0 < ALL_UNITS) { wantedUnit = unit - GL_TEXTURE0; } }
 +
 +void RiceGL::BindTexture(GLenum, GLuint texture)
@@ -1446,7 +2029,18 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +void RiceGL::Clear(GLbitfield mask)
 +{
 +    if (held) { Show(); }
-+    ListClearState();
++    if (surface)
++    {
++        const State asked = wanted;
++        MoveToSurface();
++        ListClearState();
++        wanted = asked;
++    }
++    else
++    {
++        ListClearState();
++        ++pictureDraws;
++    }
 +    if ((mask & GL_COLOR_BUFFER_BIT) && memcmp(clearColor, listedClearColor, sizeof(clearColor)) != 0)
 +    {
 +        memcpy(Add(CLEAR_COLOR).f, clearColor, sizeof(clearColor));
@@ -1550,7 +2144,9 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 +void RiceGL::ReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels)
 +{
 +    CatchUp();
++    if (boundFramebuffer != 0) { glBindFramebuffer(GL_FRAMEBUFFER, 0); }
 +    glReadPixels(x, y, width, height, format, type, pixels);
++    if (boundFramebuffer != 0) { glBindFramebuffer(GL_FRAMEBUFFER, boundFramebuffer); }
 +}
 +
 +void RiceGL::Scissor(GLint x, GLint y, GLsizei width, GLsizei height)
@@ -1606,10 +2202,10 @@ index 0000000000000000000000000000000000000000..91cc04daaa61c1be4b3b8600b3dfc6d4
 \ No newline at end of file
 diff --git a/src/RiceGLState.h b/src/RiceGLState.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..fd51e7711df1e3e7f81b9b48f410c24852587ee4
+index 0000000000000000000000000000000000000000..1a251b90dcf9cbf7e9ff94b124f47e13a73e820b
 --- /dev/null
 +++ b/src/RiceGLState.h
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,127 @@
 +/* RiceGLState.h - what the plugin's OpenGL calls become in the web build.
 + * See RiceGLState.cpp. Included at the end of osal_opengl.h.
 + *
@@ -1636,6 +2232,27 @@ index 0000000000000000000000000000000000000000..fd51e7711df1e3e7f81b9b48f410c248
 +     * the page wait for that. Known only while it is being watched. */
 +    void WatchProgress(bool on);
 +    bool Idle();
++
++    /* Pictures beside the one on the screen, see RiceSurfaces.cpp. They have their first row
++     * at the top, and what is loaded from them is what the game would find in its memory. */
++    enum SurfaceKind { COLOR = 1, GREY = 2 }; /* opaque where something was drawn; one number for all of r, g, b and a */
++    struct Surface { GLuint framebuffer, texture, depth; int width, height; SurfaceKind kind; };
++    GLuint MakeTexture(int width, int height, bool alpha);
++    void MakeSurface(Surface &surface, int width, int height, SurfaceKind kind);
++    void DeleteSurface(Surface &surface);
++    void ClearSurface(const Surface &surface, int x, int y, int width, int height, GLfloat r, GLfloat g, GLfloat b, GLfloat a);
++    /* From now on; NULL: the picture itself. */
++    void DrawInto(const Surface *surface);
++    /* To a texture of the same size. */
++    void CopyTarget(const Surface *surface, GLuint texture, int width, int height);
++    /* Drawing with `name` uses a part of `texture`. */
++    void AliasTexture(GLuint name, GLuint texture, GLfloat scaleU, GLfloat offsetU, GLfloat scaleV, GLfloat offsetV, bool ofPicture);
++    /* Goes up with whatever is drawn into the picture, unless it is made from a copy of it. */
++    uint32_t PictureDraws();
++    /* A rectangle of the picture's depth buffer; the corners are from -1 to 1. */
++    void SetDepth(GLfloat x0, GLfloat y0, GLfloat x1, GLfloat y1, GLfloat depth);
++    /* Where a program wants to be told the kind of surface it draws into, 0: the picture. */
++    void SurfaceUniform(GLuint program, GLint location);
 +
 +    void ActiveTexture(GLenum unit);
 +    void AttachShader(GLuint program, GLuint shader);
@@ -1716,6 +2333,542 @@ index 0000000000000000000000000000000000000000..fd51e7711df1e3e7f81b9b48f410c248
 +#define glVertexAttribPointer       RiceGL::VertexAttribPointer
 +#define glViewport                  RiceGL::Viewport
 +#endif
+diff --git a/src/RiceSurfaces.cpp b/src/RiceSurfaces.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e769a2453f3384105cdc97af3e573c09e75e9952
+--- /dev/null
++++ b/src/RiceSurfaces.cpp
+@@ -0,0 +1,479 @@
++/* RiceSurfaces.cpp - pictures the game draws beside the one on the screen.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * Mario Tennis draws the players' shadows, distant figures, the text of the
++ * scoreboard and a small copy of the scene for reflections into other memory
++ * and uses the result as a texture. It also keeps a mask in the memory of the
++ * depth buffer. The plugin drew all of that into a corner of the picture, and
++ * loaded the textures from memory where nothing had ever been written.
++ *
++ * Here each such place in memory gets a picture of its own in the browser, and a
++ * texture that the game loads from there is that picture. A texture that it loads
++ * from the picture on the screen is a copy of what has been drawn so far.
++ *
++ * The memory itself is given marks where something was drawn. If they are gone,
++ * the game has written something else there: what it says now counts.
++ */
++#if EMSCRIPTEN
++
++#include "osal_opengl.h"
++
++#include <math.h>
++#include <string.h>
++
++#include <algorithm>
++#include <vector>
++
++#include "Config.h"
++#include "ConvertImage.h"
++#include "DeviceBuilder.h"
++#include "FrameBuffer.h"
++#include "OGLTexture.h"
++#include "RSP_Parser.h"
++#include "Render.h"
++#include "RenderBase.h"
++#include "RiceSurfaces.h"
++#include "TextureManager.h"
++#include "Video.h"
++
++namespace
++{
++
++/* All sizes are in pixels of the game unless they are called something else. */
++struct Place
++{
++    uint32 address, width, size, height;
++    uint32 mark;          /* what its marks in memory are made from; 0: not in use */
++    float scaleX, scaleY; /* pixels of the surface for one of the game */
++    int realWidth, realHeight;
++    RiceGL::Surface surface;
++    GLuint copy;          /* to draw into it from itself */
++    uint32 lastUsed;
++    uint32 *cleared;      /* for each row: what was in memory when it was cleared; DRAWN: it has been drawn on since */
++
++    uint32 Pitch() const { return width << size >> 1; }
++    uint32 Bytes() const { return Pitch() * height; }
++};
++
++enum { PLACES = 24, ALIASES = 16 };
++const uint32 DRAWN = 0xDEAD0BAD; /* no colour: its two halves differ */
++
++Place places[PLACES];
++Place *current; /* NULL: the picture */
++uint32 useCount, markCount;
++bool drawnSomewhere;
++
++uint32 pictureAddress, lastPicture, pictureWidth, pictureList;
++
++TxtrCacheEntry *aliases[ALIASES];
++int nextAlias;
++
++/* One command list draws one picture. Another place as big as that is where the game keeps an old one. */
++bool IsPicture(const SetImgInfo &image)
++{
++    return image.dwFormat == TXT_FMT_RGBA && image.dwSize == TXT_SIZE_16b && image.dwWidth >= 320 && image.dwAddr != g_ZI.dwAddr
++        && (image.dwAddr == pictureAddress || pictureList != status.gDlistCount);
++}
++
++uint32 *Memory(uint32 address) { return (uint32 *) (g_pRDRAMu8 + (address & (g_dwRamSize - 1) & ~3)); }
++uint32 MarkAt(const Place &place, uint32 address) { return ((address & ~3) * 0x9E3779B1u) ^ place.mark; }
++
++/* ---------------------------------------------------------------- Marks -- */
++
++void Mark(const Place &place, int x0, int y0, int x1, int y1)
++{
++    x0 = std::max(x0, 0); y0 = std::max(y0, 0);
++    x1 = std::min(x1, (int) place.width); y1 = std::min(y1, (int) place.height);
++    if (x0 >= x1) { return; }
++    const uint32 from = x0 << place.size >> 1, to = x1 << place.size >> 1;
++    for (int y = y0; y < y1; ++y)
++    {
++        const uint32 row = place.address + y * place.Pitch();
++        for (uint32 at = row + from; at < row + to; at += 4) { *Memory(at) = MarkAt(place, at); }
++        place.cleared[y] = DRAWN;
++    }
++}
++
++/* A word of memory as a colour; false: its pixels differ. */
++bool ColorOf(uint32 word, uint32 size, uint32 &color)
++{
++    if (size == TXT_SIZE_16b)
++    {
++        color = Convert555ToRGBA((uint16) word);
++        return (word >> 16) == (word & 0xFFFF);
++    }
++    color = word;
++    return word == (word & 0xFF) * 0x01010101u;
++}
++
++void Clear(const Place &place, uint32 color, int x0, int y0, int x1, int y1)
++{
++    RiceGL::ClearSurface(place.surface, (int) (x0 * place.scaleX), (int) (y0 * place.scaleY),
++        (int) ceilf((x1 - x0) * place.scaleX), (int) ceilf((y1 - y0) * place.scaleY),
++        ((color >> 16) & 0xFF) / 255.0f, ((color >> 8) & 0xFF) / 255.0f, (color & 0xFF) / 255.0f, (color >> 24) / 255.0f);
++}
++
++/* Rows without marks have been cleared by the game, or were never drawn. */
++void TakeOver(const Place &place)
++{
++    const uint32 pitch = place.Pitch();
++    int start = 0;
++    uint32 color = 0;
++    for (int y = 0; y <= (int) place.height; ++y)
++    {
++        uint32 rowColor = 0;
++        bool keep = y == (int) place.height;
++        if (!keep)
++        {
++            const uint32 row = place.address + y * pitch, first = *Memory(row);
++            /* The game comes back to the same place many times for one picture. */
++            keep = place.cleared[y] == first && *Memory(row + (pitch >> 1 & ~3)) == first && *Memory(row + pitch - 4) == first;
++            if (!keep)
++            {
++                bool uniform = ColorOf(first, place.size, rowColor);
++                for (uint32 at = row; at < row + pitch && !keep; at += 4)
++                {
++                    const uint32 word = *Memory(at);
++                    keep = word == MarkAt(place, at);
++                    uniform = uniform && word == first;
++                }
++                if (!uniform) { rowColor = 0; }
++                if (!keep) { place.cleared[y] = uniform ? first : DRAWN; }
++            }
++        }
++        if (start < y && (keep || rowColor != color))
++        {
++            Clear(place, color, 0, start, place.width, y);
++            start = y;
++        }
++        if (keep) { start = y + 1; } else if (start == y) { color = rowColor; }
++    }
++}
++
++/* --------------------------------------------------------------- Places -- */
++
++void Remove(Place &place)
++{
++    if (place.mark == 0) { return; }
++    RiceGL::DeleteSurface(place.surface);
++    if (place.copy) { glDeleteTextures(1, &place.copy); }
++    if (current == &place) { current = NULL; }
++    delete[] place.cleared;
++    memset(&place, 0, sizeof(place));
++}
++
++Place *PlaceOf(uint32 address, uint32 width, uint32 size)
++{
++    for (int i = 0; i < PLACES; ++i)
++    {
++        Place &place = places[i];
++        if (place.mark && place.address == address && place.width == width && place.size == size) { return &place; }
++    }
++    return NULL;
++}
++
++/* The game says how wide a picture is but not how high. */
++uint32 HeightNow(bool &known)
++{
++    const ScissorType &box = gRDP.scissor;
++    known = box.right <= (int) g_CI.dwWidth && box.bottom > 0;
++    if (known) { return box.bottom; }
++    return std::max(64u, g_CI.dwWidth >= 200 ? windowSetting.uViHeight : 0u);
++}
++
++Place &MakePlace(uint32 address, uint32 width, uint32 size, uint32 height)
++{
++    Place *place = &places[0];
++    for (int i = 0; i < PLACES; ++i)
++    {
++        if (places[i].mark == 0) { place = &places[i]; break; }
++        if (places[i].lastUsed < place->lastUsed) { place = &places[i]; }
++    }
++    Remove(*place);
++    place->address = address;
++    place->width = width;
++    place->size = size;
++    place->height = std::min(height, (g_dwRamSize - address) / place->Pitch());
++    place->mark = ++markCount * 0x01000193u | 1;
++    place->cleared = new uint32[place->height];
++    std::fill(place->cleared, place->cleared + place->height, DRAWN);
++    /* A big one is a copy of the picture, so its pixels should fall on the same places. A
++     * small one is a texture, and to be repeated it has to end where its last pixel does. */
++    place->scaleX = width >= 200 ? windowSetting.fMultX : ceilf(windowSetting.fMultX);
++    place->scaleY = width >= 200 ? windowSetting.fMultY : ceilf(windowSetting.fMultY);
++    place->realWidth = (int) ceilf(place->width * place->scaleX);
++    place->realHeight = (int) ceilf(place->height * place->scaleY);
++    RiceGL::MakeSurface(place->surface, place->realWidth, place->realHeight, size == TXT_SIZE_8b ? RiceGL::GREY : RiceGL::COLOR);
++    return *place;
++}
++
++/* Whole rows of the current colour image. */
++void FillMemory(uint32 color, int y0, int y1)
++{
++    const uint32 start = g_CI.dwAddr + y0 * g_CI.bpl, end = std::min(g_CI.dwAddr + y1 * g_CI.bpl, g_dwRamSize);
++    for (uint32 at = start; at < end; at += 4) { *Memory(at) = color; }
++}
++
++/* ------------------------------------------------------------- Textures -- */
++
++/* `u` and `v` of the texture the game wants are a part of `texture`. */
++TxtrCacheEntry *Alias(const TxtrInfo &info, GLuint texture, float scaleU, float offsetU, float scaleV, float offsetV, bool ofPicture)
++{
++    nextAlias = (nextAlias + 1) % ALIASES;
++    TxtrCacheEntry *&entry = aliases[nextAlias];
++    if (entry == NULL)
++    {
++        entry = new TxtrCacheEntry;
++        entry->pTexture = CDeviceBuilder::GetBuilder()->CreateTexture(4, 4);
++        entry->txtrBufIdx = -1;
++    }
++    entry->ti = info;
++    CTexture *handler = entry->pTexture;
++    handler->m_dwWidth = info.WidthToLoad;
++    handler->m_dwHeight = info.HeightToLoad;
++    handler->m_dwCreatedTextureWidth = info.WidthToCreate;
++    handler->m_dwCreatedTextureHeight = info.HeightToCreate;
++    RiceGL::AliasTexture(((COGLTexture *) handler)->m_dwTextureName, texture, scaleU, offsetU, scaleV, offsetV, ofPicture);
++    g_textures[info.tileNo].m_lpsTexturePtr = NULL; /* so that it is looked at again */
++    return entry;
++}
++
++/* A copy of the picture, the size of the canvas. */
++struct Copy
++{
++    GLuint texture;
++    int width, height;
++    uint32 address, draws; /* of which picture, and how much of it had been drawn */
++
++    void Take()
++    {
++        const int nowWidth = windowSetting.uDisplayWidth, nowHeight = windowSetting.uDisplayHeight;
++        if (texture && (width != nowWidth || height != nowHeight))
++        {
++            glDeleteTextures(1, &texture);
++            texture = 0;
++        }
++        if (texture == 0) { texture = RiceGL::MakeTexture(width = nowWidth, height = nowHeight, false); }
++        else if (address == pictureAddress && draws == RiceGL::PictureDraws()) { return; }
++        RiceGL::CopyTarget(NULL, texture, width, height);
++        address = pictureAddress;
++        draws = RiceGL::PictureDraws();
++    }
++};
++
++Copy now, before; /* the picture that is being drawn, the finished one */
++uint32 pictureCount, beforeUsed; /* the last picture that needed the one before it */
++
++TxtrCacheEntry *FromPicture(const TxtrInfo &info, const Copy &copy, uint32 offset)
++{
++    const int x = offset % info.Pitch / 2, y = offset / info.Pitch;
++    /* The browser counts the rows of the picture from the bottom. */
++    const float perX = windowSetting.fMultX / copy.width, perY = windowSetting.fMultY / copy.height;
++    return Alias(info, copy.texture, info.WidthToCreate * perX, x * perX, -(info.HeightToCreate * perY), 1.0f - y * perY, true);
++}
++
++/* Is what was drawn still there, where the texture is? Some of it may never have been drawn. */
++bool StillThere(const Place &place, int x0, int y0, int x1, int y1)
++{
++    x1 = std::min(x1, (int) place.width);
++    y1 = std::min(y1, (int) place.height);
++    int marks = 0;
++    for (int row = 0; row < 8; ++row)
++    {
++        for (int column = 0; column < 8; ++column)
++        {
++            const int x = x0 + (x1 - 1 - x0) * column / 7, y = y0 + (y1 - 1 - y0) * row / 7;
++            const uint32 at = place.address + y * place.Pitch() + (x << place.size >> 1);
++            if (*Memory(at) == MarkAt(place, at)) { ++marks; }
++        }
++    }
++    return marks > 0;
++}
++
++} // namespace
++
++/* ------------------------------------------------------------ Interface -- */
++
++bool Surfaces::Used() { return options.enableHackForGames == HACK_FOR_MARIO_TENNIS; }
++
++void Surfaces::Reset()
++{
++    for (int i = 0; i < PLACES; ++i) { delete[] places[i].cleared; }
++    memset(places, 0, sizeof(places));
++    memset(aliases, 0, sizeof(aliases)); /* their textures went with the context */
++    current = NULL;
++    memset(&now, 0, sizeof(now));
++    memset(&before, 0, sizeof(before));
++    pictureAddress = 0;
++    beforeUsed = pictureCount = 0;
++}
++
++bool Surfaces::Elsewhere() { return Used() && !IsPicture(g_CI) && g_CI.dwAddr != g_ZI.dwAddr; }
++
++void Surfaces::Begin()
++{
++    drawnSomewhere = false;
++    if (IsPicture(g_CI))
++    {
++        current = NULL;
++        RiceGL::DrawInto(NULL);
++        if (pictureAddress != g_CI.dwAddr)
++        {
++            /* The game may show through the picture before, as it does in a replay. */
++            ++pictureCount;
++            if (beforeUsed && pictureCount - beforeUsed < 3) { before.Take(); }
++            lastPicture = pictureAddress;
++            pictureAddress = g_CI.dwAddr;
++        }
++        pictureList = status.gDlistCount;
++        pictureWidth = g_CI.dwWidth;
++        return;
++    }
++    const uint32 address = g_CI.dwAddr & (g_dwRamSize - 1);
++    bool known;
++    const uint32 height = HeightNow(known);
++    Place *place = PlaceOf(address, g_CI.dwWidth, g_CI.dwSize);
++    if (place && place->height < height && known) { Remove(*place); place = NULL; }
++    if (!place) { place = &MakePlace(address, g_CI.dwWidth, g_CI.dwSize, height); }
++    place->lastUsed = ++useCount;
++    TakeOver(*place);
++    current = place;
++    RiceGL::DrawInto(&place->surface);
++}
++
++void Surfaces::Drawn(int x0, int y0, int x1, int y1)
++{
++    if (current)
++    {
++        const ScissorType &box = gRDP.scissor;
++        Mark(*current, std::max(x0, box.left), std::max(y0, box.top), std::min(x1, box.right), std::min(y1, box.bottom));
++    }
++}
++
++void Surfaces::Drawn()
++{
++    if (!current || drawnSomewhere) { return; }
++    drawnSomewhere = true;
++    const ScissorType &box = gRDP.scissor;
++    const bool known = box.right <= (int) current->width;
++    Drawn(box.left, box.top, box.right, known ? box.bottom : (int) current->width);
++}
++
++bool Surfaces::Fill(int x0, int y0, int x1, int y1)
++{
++    const uint32 color = gRDP.originalFillColor;
++    if (gRDP.otherMode.cycle_type != CYCLE_TYPE_FILL) { return false; }
++    const ScissorType &box = gRDP.scissor;
++    x0 = std::max(x0, box.left); y0 = std::max(y0, box.top);
++    x1 = std::min(x1, box.right); y1 = std::min(y1, box.bottom);
++    if (x0 >= x1 || y0 >= y1) { return true; }
++    if (IsPicture(g_CI)) { return false; }
++
++    if (g_CI.dwAddr == g_ZI.dwAddr)
++    {
++        const bool farthest = (color & 0xFFFC) == 0xFFFC;
++        if (farthest || color == 0)
++        {
++            /* A surface has a depth buffer of its own */
++            if (g_CI.dwWidth < 320) { return true; }
++            const float perX = 2.0f / windowSetting.fViWidth, perY = 2.0f / windowSetting.fViHeight;
++            RiceGL::SetDepth(x0 * perX - 1.0f, 1.0f - y0 * perY, x1 * perX - 1.0f, 1.0f - y1 * perY, farthest ? 1.0f : 0.0f);
++            /* The game draws there later in the same picture, so what else was there has to go. */
++            for (int i = 0; i < PLACES; ++i)
++            {
++                if (places[i].mark && places[i].address == g_CI.dwAddr) { FillMemory(color, y0, y1); break; }
++            }
++            return true;
++        }
++    }
++
++    if (x0 == 0 && x1 >= (int) g_CI.dwWidth)
++    {
++        /* Whatever is drawn there next begins with this, maybe as another kind of picture. */
++        FillMemory(color, y0, y1);
++        status.bCIBufferIsRendered = false;
++        return true;
++    }
++
++    if (!status.bCIBufferIsRendered) { g_pFrameBufferManager->ActiveTextureBuffer(); }
++    if (!current) { return true; }
++    uint32 rgba;
++    ColorOf(color, g_CI.dwSize, rgba);
++    Clear(*current, rgba, x0, y0, x1, y1);
++    Mark(*current, x0, y0, x1, y1);
++    return true;
++}
++
++TxtrCacheEntry *Surfaces::Find(const TxtrInfo &info)
++{
++    if (info.Size != TXT_SIZE_16b && info.Size != TXT_SIZE_8b) { return NULL; }
++    if (info.Pitch == 0) { return NULL; }
++    const uint32 start = info.Address + info.TopToLoad * info.Pitch + (info.LeftToLoad << info.Size >> 1);
++
++    if (info.Size == TXT_SIZE_16b && info.Format == TXT_FMT_RGBA && pictureAddress && info.Pitch == pictureWidth * 2)
++    {
++        const uint32 bytes = info.Pitch * windowSetting.uViHeight;
++        if (start - pictureAddress < bytes)
++        {
++            now.Take();
++            return FromPicture(info, now, start - pictureAddress);
++        }
++        if (start - lastPicture < bytes)
++        {
++            beforeUsed = pictureCount;
++            if (before.texture && before.address == lastPicture) { return FromPicture(info, before, start - lastPicture); }
++        }
++    }
++
++    if (info.Size == TXT_SIZE_16b ? info.Format != TXT_FMT_RGBA : info.Format != TXT_FMT_I) { return NULL; }
++    Place *found = NULL;
++    for (int i = 0; i < PLACES; ++i)
++    {
++        Place &place = places[i];
++        if (place.mark == 0 || place.size != info.Size || place.Pitch() != info.Pitch) { continue; }
++        if (start < place.address || start >= place.address + place.Bytes()) { continue; }
++        if (!found || place.lastUsed > found->lastUsed) { found = &place; }
++    }
++    if (!found) { return NULL; }
++
++    Place &place = *found;
++    const uint32 offset = start - place.address;
++    const int x = (offset % info.Pitch << 1) >> place.size, y = offset / info.Pitch;
++    if (!StillThere(place, x, y, x + info.WidthToLoad, y + info.HeightToLoad)) { return NULL; }
++    place.lastUsed = ++useCount;
++
++    GLuint texture = place.surface.texture;
++    if (&place == current && status.bCIBufferIsRendered)
++    {
++        if (place.copy == 0) { place.copy = RiceGL::MakeTexture(place.realWidth, place.realHeight, true); }
++        RiceGL::CopyTarget(&place.surface, place.copy, place.realWidth, place.realHeight);
++        texture = place.copy;
++    }
++    const float perX = place.scaleX / place.realWidth, perY = place.scaleY / place.realHeight;
++    return Alias(info, texture, info.WidthToCreate * perX, x * perX, info.HeightToCreate * perY, y * perY, false);
++}
++
++void Surfaces::Boxes(int *viewport, int *scissor)
++{
++    if (!current) { return; }
++    const Place &place = *current;
++    /* Rectangles are placed on the whole picture, triangles where the game says. */
++    const bool whole = viewport[0] == 0 && viewport[2] == (int) windowSetting.uDisplayWidth && viewport[3] == (int) windowSetting.uDisplayHeight;
++    const float left = whole ? 0.0f : gRSP.nVPLeftN, top = whole ? 0.0f : gRSP.nVPTopN;
++    const float right = whole ? windowSetting.fViWidth : gRSP.nVPRightN, bottom = whole ? windowSetting.fViHeight : gRSP.nVPBottomN;
++    viewport[0] = (int) roundf(left * place.scaleX);
++    viewport[1] = (int) roundf(top * place.scaleY);
++    viewport[2] = (int) roundf((right - left) * place.scaleX);
++    viewport[3] = (int) roundf((bottom - top) * place.scaleY);
++    const ScissorType &box = gRDP.scissor;
++    scissor[0] = (int) roundf(box.left * place.scaleX);
++    scissor[1] = (int) roundf(box.top * place.scaleY);
++    scissor[2] = std::max((int) roundf((box.right - box.left) * place.scaleX), 0);
++    scissor[3] = std::max((int) roundf((box.bottom - box.top) * place.scaleY), 0);
++}
++
++#endif
+diff --git a/src/RiceSurfaces.h b/src/RiceSurfaces.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..35bf1c36dc239d7a63a4c3fee06e55a923dd277c
+--- /dev/null
++++ b/src/RiceSurfaces.h
+@@ -0,0 +1,45 @@
++/* RiceSurfaces.h - pictures the game draws beside the one on the screen.
++ * See RiceSurfaces.cpp.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++#pragma once
++
++#include "typedefs.h"
++
++class TxtrInfo;
++struct TxtrCacheEntry;
++
++namespace Surfaces
++{
++#if EMSCRIPTEN
++    /* Is this a game that needs them? For all others nothing here is ever called. */
++    bool Used();
++    /* A new context: all that was made is gone. */
++    void Reset();
++    /* Does the game draw something other than the picture right now? */
++    bool Elsewhere();
++    /* Something is about to be drawn into the current colour image for the first time. */
++    void Begin();
++    /* Something is drawn there, in pixels of the game; without a place: somewhere. */
++    void Drawn(int x0, int y0, int x1, int y1);
++    void Drawn();
++    /* The game fills a rectangle; true: done. */
++    bool Fill(int x0, int y0, int x1, int y1);
++    /* The picture a texture is to be loaded from, or NULL if it is an ordinary one. */
++    TxtrCacheEntry *Find(const TxtrInfo &info);
++    /* Where the current surface is drawn into, in its own pixels, counted from the top. */
++    void Boxes(int *viewport, int *scissor);
++#else
++    inline bool Used() { return false; }
++    inline bool Elsewhere() { return false; }
++    inline void Begin() {}
++    inline void Drawn(int, int, int, int) {}
++    inline void Drawn() {}
++    inline bool Fill(int, int, int, int) { return false; }
++    inline TxtrCacheEntry *Find(const TxtrInfo &) { return 0; }
++#endif
++}
 diff --git a/src/TextureManager.cpp b/src/TextureManager.cpp
 index 3b55ff959a58c51b2b8c998a40a3d45eb5dd8cca..48e98f46435d5e747f8bcd5338088de7806e48b9 100644
 --- a/src/TextureManager.cpp
