@@ -1,3 +1,4 @@
+import { closeAudio, takeAudio } from '../audio/early-audio';
 import { makeLocalRoom } from '../saves/local-space';
 
 export interface Snes9xBackend {
@@ -310,6 +311,9 @@ export async function startSnes9xBackend(
   iframe.title = `${core === 'genesis' ? 'Mega Drive' : core === 'nes' ? 'NES' : 'Snes9x'} game screen`;
   iframe.allow = 'autoplay; fullscreen; gamepad';
   iframe.style.aspectRatio = core === 'genesis' ? '320 / 224' : '256 / 224';
+  // 核心要開音效時，拿到點遊戲當下就開好的那一個；iPhone 上就不必再點一次畫面。
+  const audioContext = takeAudio();
+  Object.assign(iframe, { earlyAudio: audioContext });
   iframe.srcdoc = `<!doctype html>
 <html><head><meta charset="utf-8"><style>
 html,body,#game{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
@@ -322,6 +326,17 @@ window.addEventListener('unhandledrejection',event=>{
 const reason=event.reason;
 if(reason&&reason.name==='NotAllowedError'&&/wake\s*lock|WakeLock/i.test(reason.message||''))event.preventDefault();
 });
+const OwnAudioContext=window.AudioContext||window.webkitAudioContext;
+let earlyAudio=window.frameElement&&window.frameElement.earlyAudio;
+if(earlyAudio){
+const EarlyAudioContext=function(options){
+const context=earlyAudio;
+earlyAudio=null;
+return context&&context.state!=='closed'?context:new OwnAudioContext(options);
+};
+EarlyAudioContext.prototype=OwnAudioContext.prototype;
+window.AudioContext=window.webkitAudioContext=EarlyAudioContext;
+}
 window.EJS_player='#game';
 window.EJS_core=${escapeInlineScript(core === 'genesis' ? 'segaMD' : core)};
 window.EJS_gameUrl=${escapeInlineScript(romUrl)};
@@ -392,6 +407,7 @@ window.parent.postMessage({source:'h5-emu-snes9x-shortcut',action,slot:action===
     disposed = true;
     (iframe.contentWindow as EmulatorJsWindow | null)?.EJS_emulator?.callEvent?.('exit');
     iframe.remove();
+    closeAudio(audioContext);
     revokeRomUrl();
   };
 

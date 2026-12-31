@@ -7,6 +7,7 @@ import { online } from '../app/online';
 import { runtime } from '../app/runtime';
 import { isAbortError, throwIfSignalAborted } from '../app/async';
 import { clearAudioQueue } from '../audio/audio-output';
+import { dropAudio, opensOwnAudio, prepareAudio } from '../audio/early-audio';
 import { isSnes9xActive } from '../backends/active';
 import { stopSnes9xBackend } from '../backends/emulatorjs/emulatorjs-backend';
 import { startFbNeoGame, stopFbNeoBackend } from '../backends/fbneo/fbneo-backend';
@@ -81,6 +82,7 @@ function endGameLoad(loadController: AbortController, loadingSequence: number): 
   if (runtime.gameLoadAbortController === loadController) {
     runtime.gameLoadAbortController = null;
     undoGameLoad = null;
+    dropAudio();
   }
   if (loadingSequence > 0) hideGameLoading(loadingSequence);
   syncBackButton();
@@ -93,6 +95,7 @@ export function cancelGameDownload(): void {
   undoGameLoad();
   undoGameLoad = null;
   cancelPendingGameLoad();
+  dropAudio();
   syncBackButton();
 }
 
@@ -104,6 +107,7 @@ export async function loadRomFromServer(filename: string): Promise<void> {
   const loadController = beginGameLoad();
   runtime.currentCatalogFile = filename;
   const rom = getRomCatalogEntry(filename);
+  if (opensOwnAudio(detectRomSystem(rom))) prepareAudio();
   runtime.currentGameTitle = getRomDisplayName(rom);
   let loadingSequence = 0;
   try {
@@ -164,6 +168,8 @@ export async function loadRomFromFile(file: File): Promise<void> {
   const loadController = beginGameLoad();
   runtime.currentCatalogFile = '';
   const rom = getRomCatalogEntry(file.name, file.name);
+  // ZIP 要解開才知道是哪一台，有些超任遊戲也會改用 Snes9x；用不到的話，載入完就關掉。
+  if (opensOwnAudio(detectRomSystem(rom)) || /\.(zip|smc|sfc|fig)$/i.test(file.name)) prepareAudio();
   runtime.currentGameTitle = getRomDisplayName(rom).replace(/\.[^.]+$/, '');
   let loadingSequence = 0;
   try {
@@ -230,6 +236,7 @@ export function hideRomSelector(): void {
 export async function showRomSelector(): Promise<void> {
   undoGameLoad = null;
   cancelPendingGameLoad();
+  dropAudio();
   await endGameSession();
   if (!isSnes9xActive()) saveSram();
   stopEmulation();
