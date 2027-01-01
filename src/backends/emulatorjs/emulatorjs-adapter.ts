@@ -62,6 +62,7 @@ export const emulatorJsAdapter: EmulatorBackend = {
   applySpeed(multiplier) {
     snes9xBackend?.setFastForward(multiplier > 1, multiplier > 1 ? multiplier : 2);
   },
+  listen: async (hear) => snes9xBackend?.listen(hear) ?? null,
 
   exportStateFile() {
     if (!snes9xBackend) return;

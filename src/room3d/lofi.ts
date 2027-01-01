@@ -1,14 +1,17 @@
 /**
- * 收藏室的 lo-fi 音樂：五首曲子都是當場用振盪器與雜訊合成的，沒有音檔。
- * 和弦、鼓點固定，旋律用固定亂數種子產生，所以每次聽到的都是同一首。
+ * 收藏室的播放器：放五首 lo-fi，或玩遊戲時錄下來的錄音帶（src/tapes/）。
+ * lo-fi 都是當場用振盪器與雜訊合成的，沒有音檔；和弦、鼓點固定，旋律用固定亂數種子產生，所以每次聽到的都是同一首。
  */
 import { audioMuted } from '../audio/audio-output';
 import { roomAudio } from './sfx';
 
-export interface Track {
-  title: string;
-  detail: string;
-  color: string;
+/** 播放器上看得到的一首。 */
+export interface Song { title: string; detail: string; color: string }
+
+/** 一卷錄音帶。 */
+export interface Tape extends Song { id: number; seconds: number; /** 哪天錄的。 */ day: string; /** 同一款錄了好幾卷時是第幾卷；只有一卷就是 0。 */ number: number }
+
+export interface Track extends Song {
   bpm: number;
   swing: number;
   /** 每小節一個和弦（MIDI 音高，第一個是低音）。 */
@@ -36,8 +39,11 @@ const SAVE_KEY = 'h5emu.room3d-music.v1';
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 const random = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
-interface Rig { context: AudioContext; input: GainNode; send: GainNode; master: GainNode; analyser: AnalyserNode; noise: AudioBuffer; crackle: AudioBuffer }
-interface Deck { gain: GainNode; send: GainNode; loops: AudioBufferSourceNode[] }
+interface Rig { context: AudioContext; input: GainNode; /** 不加 lo-fi 的味道，直接到總音量。 */ line: AudioNode; send: GainNode; master: GainNode; analyser: AnalyserNode; noise: AudioBuffer; crackle: AudioBuffer }
+interface Deck { gain: GainNode; send: GainNode; loops: AudioBufferSourceNode[]; /** 放錄音帶時：在音效時鐘的哪一刻是帶子的開頭。 */ start?: number }
+
+/** 把一卷錄音帶的聲音準備好；讀不到就是 null。 */
+export type LoadTape = (context: AudioContext, id: number) => Promise<{ buffer: AudioBuffer; gain: number } | null>;
 
 export class LofiPlayer {
   index = 0;
@@ -56,14 +62,27 @@ export class LofiPlayer {
   private held = true;
   private melody: Array<{ step: number; note: number; length: number }> = [];
   private readonly bands = new Uint8Array(32);
+  /** 由新到舊。 */
+  tapes: Tape[] = [];
+  /** 正在放哪一卷；null 是在放 lo-fi。 */
+  tape: Tape | null = null;
+  /** 換回錄音帶時，從上次那一卷接著聽。 */
+  private lastTape = 0;
+  /** 錄音帶停在第幾秒。 */
+  private at = 0;
+  private cue = 0;
+  /** 讀到錄音帶之前，先記著上次聽的是哪一卷。 */
+  private resume = 0;
+  private cued: { id: number; sound: ReturnType<LoadTape> } | null = null;
 
-  constructor() {
+  constructor(private readonly loadTape: LoadTape = async () => null) {
     try {
-      const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as { index?: number; playing?: boolean; muted?: boolean; volume?: number } | null;
+      const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as { index?: number; playing?: boolean; muted?: boolean; volume?: number; tape?: number } | null;
       if (saved) {
         this.index = TRACKS[Number(saved.index)] ? Number(saved.index) : 0;
         this.playing = saved.playing !== false;
         this.muted = saved.muted === true;
+        this.resume = Number(saved.tape) || 0;
         if (Number.isFinite(saved.volume)) this.volume = Math.min(1, Math.max(0, Number(saved.volume)));
       }
     } catch { /* 讀不到偏好就用預設值 */ }
@@ -71,13 +90,19 @@ export class LofiPlayer {
   }
 
   get track(): Track { return TRACKS[this.index]; }
+  /** 正在放的這一首：lo-fi 或錄音帶。 */
+  get song(): Song { return this.tape ?? this.track; }
   /** 目前真的有聲音。 */
   get sounding(): boolean { return this.playing && !this.held; }
-  get seconds(): number { return this.step * 15 / this.track.bpm; }
-  get length(): number { return BARS * STEPS * 15 / this.track.bpm; }
+  get seconds(): number {
+    if (!this.tape) return this.step * 15 / this.track.bpm;
+    const { deck, rig } = this;
+    return deck?.start !== undefined && rig ? Math.min(this.tape.seconds, Math.max(0, rig.context.currentTime - deck.start)) : this.at;
+  }
+  get length(): number { return this.tape ? this.tape.seconds : BARS * STEPS * 15 / this.track.bpm; }
 
   private save(): void {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ index: this.index, playing: this.playing, muted: this.muted, volume: this.volume })); } catch { /* 無痕模式下不保存 */ }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ index: this.index, playing: this.playing, muted: this.muted, volume: this.volume, tape: this.tape?.id ?? 0 })); } catch { /* 無痕模式下不保存 */ }
   }
 
   private changed(): void {
@@ -93,7 +118,8 @@ export class LofiPlayer {
   hold(on: boolean): void {
     if (this.held === on) return;
     this.held = on;
-    if (on) this.stopDeck(0.7); else if (this.playing) this.startDeck(1.6);
+    // 錄音帶展開後有幾十 MB，玩遊戲時還給遊戲用。
+    if (on) { this.stopDeck(0.7); this.cued = null; } else if (this.playing) this.startDeck(1.6);
     this.onChange();
   }
 
@@ -106,15 +132,57 @@ export class LofiPlayer {
   select(index: number): void {
     this.index = (index + TRACKS.length) % TRACKS.length;
     this.step = 0;
-    this.playing = true;
     this.compose();
+    this.start(null);
+  }
+
+  /** 換一首，從頭放起。@param tape null 是目前選到的那首 lo-fi */
+  private start(tape: Tape | null): void {
     this.stopDeck(0.2);
+    this.resume = 0;
+    this.tape = tape;
+    this.at = 0;
+    if (tape) this.lastTape = tape.id;
+    this.playing = true;
     if (!this.held) this.startDeck(0.25);
     this.changed();
   }
 
-  next(): void { this.select(this.index + 1); }
-  previous(): void { this.select(this.index - 1); }
+  /** 放第幾卷錄音帶；頭尾相接。 */
+  playTape(index: number): void {
+    const count = this.tapes.length;
+    if (count) this.start(this.tapes[(index + count) % count]);
+  }
+
+  get tapeIndex(): number { return this.tapes.findIndex(({ id }) => id === this.tape?.id); }
+
+  /** 在 lo-fi 和錄音帶之間換。@returns 還沒有錄音帶可以換就是 false */
+  switchShelf(): boolean {
+    if (this.tape) { this.start(null); return true; }
+    this.playTape(Math.max(0, this.tapes.findIndex(({ id }) => id === this.lastTape)));
+    return this.tape !== null;
+  }
+
+  /** 前後換一首：聽 lo-fi 就在 lo-fi 裡換，聽錄音帶就在錄音帶裡換。 */
+  next(): void { if (this.tape) this.playTape(this.tapeIndex + 1); else this.select(this.index + 1); }
+  previous(): void { if (this.tape) this.playTape(this.tapeIndex - 1); else this.select(this.index - 1); }
+
+  /** 錄音帶多了或少了。正在放的那卷被丟掉就換下一卷，一卷都不剩就回到 lo-fi。 */
+  setTapes(list: Tape[]): void {
+    const before = this.tapeIndex, { tape, playing } = this;
+    this.tapes = list;
+    if (this.resume) {
+      // 上次離開時正在聽的那一卷。
+      this.tape = list.find(({ id }) => id === this.resume) ?? null;
+      this.lastTape = this.resume;
+      this.resume = 0;
+    } else if (tape && !list.some(({ id }) => id === tape.id)) {
+      this.start(list[Math.min(before, list.length - 1)] ?? null);
+      if (!playing) this.toggle();
+      return;
+    }
+    this.onChange();
+  }
 
   toggleMute(): void { this.muted = !this.muted; this.changed(); }
 
@@ -192,7 +260,7 @@ export class LofiPlayer {
     tape.connect(press); press.connect(analyser); press.connect(master).connect(context.destination);
     master.gain.value = 0;
     this.rig = {
-      context, input, send, master, analyser,
+      context, input, line: press, send, master, analyser,
       noise: make(1, () => Math.random() * 2 - 1),
       crackle: make(5, () => (Math.random() > 0.99975 ? (Math.random() * 2 - 1) * 0.9 : (Math.random() * 2 - 1) * 0.012)),
     };
@@ -200,8 +268,29 @@ export class LofiPlayer {
     return this.rig;
   }
 
+  /** 錄音帶要先讀出來才能放；等的時候又換了別首就不理它。 */
+  private async startTape({ id }: Tape, fade: number): Promise<void> {
+    const rig = this.build(), cue = ++this.cue;
+    if (!rig) return;
+    if (this.cued?.id !== id) this.cued = { id, sound: this.loadTape(rig.context, id).catch(() => null) };
+    const sound = await this.cued.sound;
+    if (cue !== this.cue || this.deck || this.tape?.id !== id || !this.sounding || document.hidden) return;
+    if (!sound) { this.cued = null; this.toggle(); return; }
+    const { context } = rig, source = context.createBufferSource(), gain = context.createGain(), at = this.at < sound.buffer.duration - 0.1 ? this.at : 0;
+    source.buffer = sound.buffer;
+    gain.gain.setValueAtTime(0.0001, context.currentTime);
+    gain.gain.linearRampToValueAtTime(sound.gain, context.currentTime + fade);
+    source.connect(gain).connect(rig.line);
+    const deck: Deck = this.deck = { gain, send: context.createGain(), loops: [source], start: context.currentTime - at };
+    source.onended = () => { if (this.deck === deck) this.next(); };
+    source.start(0, at);
+    this.applyVolume();
+  }
+
   private startDeck(fade: number): void {
     if (this.deck || document.hidden) return;
+    if (this.tape) { void this.startTape(this.tape, fade); return; }
+    this.cued = null;
     const rig = this.build();
     if (!rig) return;
     const { context } = rig;
@@ -223,6 +312,8 @@ export class LofiPlayer {
 
   private stopDeck(fade: number): void {
     window.clearInterval(this.timer);
+    this.cue++;
+    this.at = this.seconds;
     const { deck, rig } = this;
     this.deck = null;
     if (!deck || !rig) return;

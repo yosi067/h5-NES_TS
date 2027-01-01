@@ -5,9 +5,11 @@ import { online } from '../app/online';
 import { runtime } from '../app/runtime';
 import { lobbyPrefs } from '../app/preferences';
 import { mobileTools, offerRewindHint, refreshToolsPanels } from '../features/player-features';
+import { startPlayClock, stopPlayClock } from '../features/play-time';
 import { resetSpeedControls, syncFastForwardBackend } from '../features/speed';
 import { heldNativeButtons } from '../input/native-input';
 import { autosaveNow, hideResumeBanner, offerAutoSaveResume } from '../saves/autosave';
+import { stopRecording } from '../tapes/recorder';
 import { desktopStage } from '../ui/desktop-controls';
 import { gameHold } from './auto-pause';
 
@@ -21,6 +23,7 @@ export function onGameStarted(): void {
   heldNativeButtons[0].clear();
   heldNativeButtons[1].clear();
   if (runtime.currentCatalogFile) lobbyPrefs.noteRecent(runtime.currentCatalogFile);
+  startPlayClock();
   syncFastForwardBackend();
   refreshToolsPanels();
   void offerAutoSaveResume();
@@ -32,6 +35,8 @@ export function onGameStarted(): void {
 /** 離開目前遊戲前呼叫：自動存檔並清除本局的暫時狀態。 */
 export async function endGameSession(): Promise<void> {
   if (!runtime.gameSessionActive) return;
+  void stopRecording();
+  stopPlayClock();
   await autosaveNow();
   online.onEnd?.();
   runtime.gameSessionActive = false;

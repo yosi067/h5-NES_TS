@@ -1,11 +1,13 @@
 /**
  * 系統快捷鍵（存讀檔、返回大廳）與 EmulatorJS iframe 轉送的快捷鍵。
  */
+import { runtime } from '../app/runtime';
 import { isSnes9xActive } from '../backends/active';
 import { setFastForwardHeld } from '../features/speed';
 import { loadStateForUser, saveStateForUser } from '../saves/save-states';
 import { gameHold } from '../session/auto-pause';
 import { confirmReturnToMachineMenu } from '../session/game-loader';
+import { toggleRecording } from '../tapes/recorder';
 import { desktopStage } from '../ui/desktop-controls';
 import { showToast } from '../ui/dialogs';
 
@@ -27,6 +29,10 @@ export function setupKeyboardShortcuts(): void {
     if (e.key === 'F5') {
       e.preventDefault();
       void saveStateForUser(0);
+    }
+    if (e.key === 'F6' && runtime.gameSessionActive && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault();
+      if (!e.repeat) toggleRecording();
     }
     if (e.key === 'F7') {
       e.preventDefault();
@@ -59,9 +65,9 @@ export function setupKeyboardShortcuts(): void {
       return;
     }
     if (event.data.action === 'key') {
-      // 開選單、返回大廳：交給主畫面原本的處理。3D 畫面自己會轉送，不能重複。
+      // 開選單、錄音、返回大廳：交給主畫面原本的處理。3D 畫面自己會轉送，不能重複。
       const { code, key } = event.data;
-      if (document.body.classList.contains('room3d-live') || !['KeyM', 'F1', 'Escape'].includes(code)) return;
+      if (document.body.classList.contains('room3d-live') || !['KeyM', 'F1', 'F6', 'Escape'].includes(code)) return;
       // 焦點先回到主畫面，選單才能用鍵盤操作。
       window.focus();
       document.body.dispatchEvent(new KeyboardEvent('keydown', { code, key: String(key), bubbles: true, cancelable: true }));

@@ -3,7 +3,7 @@
  *
  *   --dist            檢查打包好的 dist/（預設用原始碼開一個暫時的網站）
  *   --url=<網址>      檢查已經上線的網站
- *   --only=layout     只跑其中一項（layout、saves、records、back、lobby、share、games）
+ *   --only=layout     只跑其中一項（layout、saves、records、back、lobby、share、tapes、games）
  *   --update          按鈕位置是故意改的：把現在的位置記成新的標準
  *   --software        不用顯示卡，和 GitHub 上的機器一樣
  *
@@ -19,6 +19,7 @@ import { checkLobby } from './lobby.mjs';
 import { checkRecords } from './records.mjs';
 import { checkSaves } from './saves.mjs';
 import { checkShare } from './share.mjs';
+import { checkTapes } from './tapes.mjs';
 
 const { values: options } = parseArgs({ options: { dist: { type: 'boolean' }, url: { type: 'string' }, only: { type: 'string' }, update: { type: 'boolean' }, software: { type: 'boolean' } } });
 
@@ -29,6 +30,7 @@ const CHECKS = {
   back: ['返回鍵與取消下載', checkBack],
   lobby: ['大廳點得到', checkLobby],
   share: ['分享連結', checkShare],
+  tapes: ['錄音帶和遊戲盒子', checkTapes],
   games: ['每款遊戲都開得起來', checkGames],
 };
 
@@ -52,7 +54,7 @@ let failed = false;
 for (const [key, [title, check]] of Object.entries(CHECKS)) {
   if (key !== options.only && (options.only || key === 'games')) continue;
   const started = Date.now();
-  const problems = await check({ browser, url: site.url, update: options.update, each }).catch((error) => [String(error.stack ?? error)]);
+  const problems = await check({ browser, url: site.url, update: options.update, software: options.software, each }).catch((error) => [String(error.stack ?? error)]);
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(problems.length ? `✗ ${title}（${seconds} 秒）` : `✓ ${title}（${seconds} 秒）`);
   for (const problem of problems) console.log(`    ${problem}`);

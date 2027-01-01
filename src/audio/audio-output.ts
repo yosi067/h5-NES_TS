@@ -5,6 +5,7 @@ import { N64_REBUILT_ASSET_VERSION } from '../n64/runtime-assets';
 import { runtime } from '../app/runtime';
 import { n64AudioOutputDiagnostics, n64Controls } from '../backends/n64/n64-backend';
 import { showToast } from '../ui/dialogs';
+import { type Listener, listenToPage, pageListener } from './sound-tap';
 
 export let audioContext: AudioContext | null = null;
 
@@ -73,11 +74,18 @@ export function enqueueAudioSamples(samples: Float32Array, channels = 1): void {
     }
   }
 
+  if (audioContext) pageListener?.(samples, channels, audioContext.sampleRate);
   const transferableSamples = samples.slice();
   audioWorkletNode.port.postMessage(
     { type: 'samples', samples: transferableSamples, channels },
     [transferableSamples.buffer],
   );
+}
+
+
+/** 旁聽網站自己的音效輸出；它沒有在出聲就是 null。 */
+export function listenToOutput(hear: Listener): (() => void) | null {
+  return audioWorkletNode && !audioMuted ? listenToPage(hear) : null;
 }
 
 

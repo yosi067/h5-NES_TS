@@ -1,4 +1,5 @@
 import { closeAudio, takeAudio } from '../audio/early-audio';
+import { listenToNode, type Listener } from '../audio/sound-tap';
 import { makeLocalRoom } from '../saves/local-space';
 
 export interface Snes9xBackend {
@@ -15,6 +16,8 @@ export interface Snes9xBackend {
   pause(): void;
   resume(): void;
   reset(): void;
+  /** 旁聽遊戲的聲音；接不到就是 null。 */
+  listen(hear: Listener): Promise<(() => void) | null>;
   stop(): Promise<void>;
 }
 
@@ -47,10 +50,13 @@ interface EmulatorJsInstance {
   volume?: number;
   setVolume?(volume: number): void;
   callEvent?(event: string): void;
+  /** 核心用 OpenAL 出聲，gain 是總音量。 */
+  Module?: { AL?: { currentCtx?: { gain?: AudioNode } } };
 }
 
 interface EmulatorJsWindow extends Window {
   EJS_emulator?: EmulatorJsInstance;
+  AudioWorkletNode?: typeof AudioWorkletNode;
 }
 
 const START_TIMEOUT_MS = 30_000;
@@ -379,7 +385,7 @@ window.parent.postMessage({source:'h5-emu-snes9x-shortcut',action,pressed},windo
 window.addEventListener('keyup',event=>forwardHold(event,false),true);
 window.addEventListener('keydown',event=>{
 forwardHold(event,true);
-if((event.code==='KeyM'||event.code==='F1'||event.code==='Escape')&&!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey){
+if((event.code==='KeyM'||event.code==='F1'||event.code==='F6'||event.code==='Escape')&&!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey){
 event.preventDefault();
 window.parent.postMessage({source:'h5-emu-snes9x-shortcut',action:'key',code:event.code,key:event.key},window.parent.location.origin);
 return;
@@ -576,6 +582,10 @@ window.parent.postMessage({source:'h5-emu-snes9x-shortcut',action,slot:action===
     },
     reset() {
       getEmulator()?.gameManager?.restart();
+    },
+    async listen(hear) {
+      const out = getEmulator()?.Module?.AL?.currentCtx?.gain, Worklet = (iframe.contentWindow as EmulatorJsWindow | null)?.AudioWorkletNode;
+      return out && Worklet ? listenToNode(out, hear, Worklet) : null;
     },
     async stop() {
       try {

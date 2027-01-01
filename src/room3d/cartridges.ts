@@ -29,7 +29,8 @@ const SHELL_COLORS: Record<SystemKey, string[]> = {
   arcade: ['#4b5061', '#70394b', '#38566f', '#5f5a3a'],
 };
 
-const LABEL_ACCENT: Record<SystemKey, string> = {
+/** 每台主機印刷品的主色：標籤、盒子和說明書。 */
+export const LABEL_ACCENT: Record<SystemKey, string> = {
   nes: '#b3202e', gb: '#5a2a6a', gg: '#137f7a', sms: '#137f7a', genesis: '#23262e', snes: '#4b3f96', n64: '#1c4fa8', arcade: '#c2491a',
 };
 

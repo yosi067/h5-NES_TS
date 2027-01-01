@@ -1,15 +1,15 @@
 /**
- * 書桌上的電腦螢幕：正在播放 lo-fi 音樂的播放器。
+ * 書桌上的電腦螢幕：播放器。放 lo-fi 時畫面上是唱盤，放遊戲錄音帶時換成錄音機。
  * 螢幕本身是 3D Builds 的模型，這裡只畫它的畫面；和電視一樣疊在成品上，房間凍結時照樣會動。
  */
 import * as THREE from 'three';
-import { TRACKS, type LofiPlayer } from './lofi';
+import { type LofiPlayer, type Song, TRACKS } from './lofi';
 import { addFacingUv } from './models';
 import type { OverlayScreen } from './pipeline';
 import type { ScreenMode } from './screen';
 import { makeCanvas, SOLID } from './textures';
 
-export type MonitorAction = { kind: 'previous' | 'toggle' | 'next' | 'mute' } | { kind: 'track'; index: number };
+export type MonitorAction = { kind: 'previous' | 'toggle' | 'next' | 'mute' } | { kind: 'track'; index: number } | { kind: 'shelf' };
 
 const W = 1024, H = 458;
 const FONT = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
@@ -20,6 +20,10 @@ const BUTTONS: Array<{ kind: 'previous' | 'toggle' | 'next' | 'mute'; x: number;
 ];
 const BUTTON_Y = 322;
 const LIST = { x: 486, y: 398, w: 100, h: 44 };
+/** 下排一次列幾首；錄音帶比較多時，跟著正在放的那一卷換頁。 */
+const ROW = 5;
+/** 右上角：lo-fi 和錄音帶二選一。 */
+const SHELF = { x: 752, y: 16, w: 220, h: 40 };
 
 const fragmentShader = /* glsl */`
 uniform sampler2D tMap;
@@ -43,6 +47,9 @@ export class MonitorScreen implements OverlayScreen {
   private readonly levels: number[] = [];
   private readonly drops = Array.from({ length: 46 }, (_, i) => ({ x: (i * 97.3) % 380, y: (i * 61.7) % 300, v: 260 + (i * 37) % 160 }));
   private spin = 0;
+  /** 下排從第幾首開始列、列了幾首。 */
+  private first = 0;
+  private shown = ROW;
   private nextDraw = 0;
   private last = 0;
 
@@ -107,8 +114,8 @@ export class MonitorScreen implements OverlayScreen {
     const dt = Math.min(0.2, (now - this.last) / 1000);
     this.last = now;
     this.nextDraw = now + 1000 / fps;
-    const { c } = this, { track } = player, on = player.sounding;
-    if (on) this.spin += dt * 3.4;
+    const { c } = this, { track, tape, song } = player, on = player.sounding;
+    if (on) this.spin += dt * (tape ? 2.1 : 3.4);
     c.fillStyle = '#15121d';
     c.fillRect(0, 0, W, H);
     c.drawImage(this.backdrop, 0, 0);
@@ -121,46 +128,113 @@ export class MonitorScreen implements OverlayScreen {
       c.moveTo(drop.x, drop.y); c.lineTo(drop.x - 3, drop.y + 14);
     }
     c.stroke();
-    this.record(120, 352, 84, track.color);
+    if (tape) this.cassette(tape, player.seconds / player.length); else this.record(120, 352, 84, track.color);
 
     c.textAlign = 'left';
     c.textBaseline = 'alphabetic';
-    c.fillStyle = track.color;
+    c.fillStyle = song.color;
     c.font = `700 22px ${FONT}`;
     c.fillText(on ? '正在播放' : '已暫停', 486, 58);
     c.fillStyle = '#fbf3e6';
-    c.font = `800 52px ${FONT}`;
-    c.fillText(track.title, 484, 116);
+    this.fit(song.title, 800, 52, 486);
+    c.fillText(song.title, 484, 116);
     c.fillStyle = '#b9adbf';
     c.font = `500 23px ${FONT}`;
-    c.fillText(`${track.detail}　${track.bpm} BPM`, 486, 152);
+    c.fillText(tape ? `${tape.detail}　${tape.day}錄的` : `${track.detail}　${track.bpm} BPM`, 486, 152);
+    this.shelf(player);
 
     player.levels(BARS, this.levels);
     const step = 490 / BARS;
     for (let i = 0; i < BARS; i++) {
       const height = 5 + this.levels[i] * 74;
-      c.fillStyle = track.color;
+      c.fillStyle = song.color;
       c.globalAlpha = 0.4 + this.levels[i] * 0.6;
       c.fillRect(486 + i * step, 240 - height, step - 5, height);
     }
     c.globalAlpha = 1;
     c.fillStyle = '#3a3344';
     c.fillRect(486, 256, 486, 5);
-    c.fillStyle = track.color;
+    c.fillStyle = song.color;
     c.fillRect(486, 256, 486 * Math.min(1, player.seconds / player.length), 5);
 
     for (const button of BUTTONS) this.button(button, player);
-    TRACKS.forEach((item, i) => {
-      const x = LIST.x + i * LIST.w, here = i === player.index;
+    const list: Song[] = tape ? player.tapes : TRACKS, current = tape ? player.tapeIndex : player.index, first = this.first = Math.floor(Math.max(0, current) / ROW) * ROW;
+    this.shown = Math.min(ROW, list.length - first);
+    list.slice(first, first + ROW).forEach((item, i) => {
+      const x = LIST.x + i * LIST.w, here = first + i === current;
       c.fillStyle = here ? item.color : '#2a2433';
       c.beginPath(); c.roundRect(x, LIST.y, LIST.w - 10, LIST.h, 7); c.fill();
       c.fillStyle = here ? '#1a1420' : '#cabfce';
       c.font = `700 ${item.title.length > 4 ? 16 : 18}px ${FONT}`;
       c.textAlign = 'center';
-      c.fillText(item.title, x + (LIST.w - 10) / 2, LIST.y + 28);
+      const number = tape ? player.tapes[first + i].number : 0, { title } = item;
+      c.fillText(`${title.length > 5 ? `${title.slice(0, number ? 3 : 4).trim()}…` : title}${number ? ` ${number}` : ''}`, x + (LIST.w - 10) / 2, LIST.y + 28);
     });
     this.texture.needsUpdate = true;
     return true;
+  }
+
+  /** 字太長就縮小到放得下。 */
+  private fit(text: string, weight: number, size: number, width: number): void {
+    const { c } = this;
+    c.font = `${weight} ${size}px ${FONT}`;
+    c.font = `${weight} ${Math.floor(size * Math.min(1, width / c.measureText(text).width))}px ${FONT}`;
+  }
+
+  private shelf({ tape, tapes }: LofiPlayer): void {
+    const { c } = this, half = SHELF.w / 2;
+    c.fillStyle = '#2a2433';
+    c.beginPath(); c.roundRect(SHELF.x, SHELF.y, SHELF.w, SHELF.h, 22); c.fill();
+    c.fillStyle = '#f3e9dc';
+    c.beginPath(); c.roundRect(SHELF.x + (tape ? half : 0), SHELF.y, half, SHELF.h, 22); c.fill();
+    c.textAlign = 'center';
+    c.font = `700 19px ${FONT}`;
+    for (const [i, text] of ['lo-fi', `錄音帶${tapes.length ? ` ${tapes.length}` : ''}`].entries()) {
+      c.fillStyle = Boolean(tape) === Boolean(i) ? '#1a1420' : '#cabfce';
+      c.fillText(text, SHELF.x + half * (i + 0.5), SHELF.y + 27);
+    }
+    c.textAlign = 'left';
+  }
+
+  /** 錄音帶：兩個輪子在轉，帶子慢慢從左邊捲到右邊。 */
+  private cassette({ title, color }: Song, ratio: number): void {
+    const { c } = this, x = 44, y = 190, w = 312, h = 198;
+    c.save();
+    c.fillStyle = '#26222c';
+    c.beginPath(); c.roundRect(x, y, w, h, 14); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.16)';
+    c.lineWidth = 2;
+    c.beginPath(); c.roundRect(x + 1, y + 1, w - 2, h - 2, 13); c.stroke();
+    c.fillStyle = '#f2e9d8';
+    c.beginPath(); c.roundRect(x + 18, y + 16, w - 36, 130, 7); c.fill();
+    c.fillStyle = color;
+    c.fillRect(x + 18, y + 62, w - 36, 68);
+    c.fillStyle = '#2a211c';
+    c.textAlign = 'center';
+    this.fit(title, 800, 25, w - 64);
+    c.fillText(title, x + w / 2, y + 48);
+    c.fillStyle = '#17131a';
+    c.beginPath(); c.roundRect(x + 60, y + 70, w - 120, 52, 26); c.fill();
+    c.beginPath(); c.roundRect(x + 66, y + 74, w - 132, 44, 22); c.clip();
+    for (const [side, full] of [[-1, 1 - ratio], [1, ratio]] as const) {
+      const cx = x + w / 2 + side * 62, cy = y + 96;
+      c.fillStyle = '#4b352a';
+      c.beginPath(); c.arc(cx, cy, 22 + 26 * Math.sqrt(Math.max(0, full)), 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#efe7d8';
+      c.beginPath(); c.arc(cx, cy, 17, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#17131a';
+      c.beginPath(); c.arc(cx, cy, 10, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#efe7d8';
+      c.lineWidth = 4;
+      c.beginPath();
+      for (let k = 0; k < 3; k++) { const a = this.spin + k * Math.PI * 2 / 3; c.moveTo(cx + Math.cos(a) * 5, cy + Math.sin(a) * 5); c.lineTo(cx + Math.cos(a) * 13, cy + Math.sin(a) * 13); }
+      c.stroke();
+    }
+    c.restore();
+    c.fillStyle = '#3a3442';
+    c.beginPath(); c.moveTo(x + 70, y + h); c.lineTo(x + 82, y + h - 40); c.lineTo(x + w - 82, y + h - 40); c.lineTo(x + w - 70, y + h); c.fill();
+    c.fillStyle = '#17131a';
+    for (const at of [104, 132, w - 132, w - 104]) { c.beginPath(); c.arc(x + at, y + h - 16, 6, 0, Math.PI * 2); c.fill(); }
   }
 
   private record(x: number, y: number, r: number, color: string): void {
@@ -196,7 +270,7 @@ export class MonitorScreen implements OverlayScreen {
 
   private button({ kind, x, r }: (typeof BUTTONS)[number], player: LofiPlayer): void {
     const { c } = this, y = BUTTON_Y;
-    c.fillStyle = kind === 'toggle' ? player.track.color : '#2a2433';
+    c.fillStyle = kind === 'toggle' ? player.song.color : '#2a2433';
     c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.fillStyle = c.strokeStyle = kind === 'toggle' ? '#1a1420' : '#f3e9dc';
     c.lineWidth = 4;
@@ -220,8 +294,9 @@ export class MonitorScreen implements OverlayScreen {
   hit(uv: { x: number; y: number }): MonitorAction | null {
     const x = uv.x * W, y = (1 - uv.y) * H;
     for (const { kind, x: at, r } of BUTTONS) if (Math.hypot(x - at, y - BUTTON_Y) < r + 12) return { kind };
+    if (x > SHELF.x - 10 && y < SHELF.y + SHELF.h + 14) return { kind: 'shelf' };
     const index = Math.floor((x - LIST.x) / LIST.w);
-    return y > LIST.y - 10 && index >= 0 && index < TRACKS.length ? { kind: 'track', index } : null;
+    return y > LIST.y - 10 && index >= 0 && index < this.shown ? { kind: 'track', index: this.first + index } : null;
   }
 
   dispose(): void {

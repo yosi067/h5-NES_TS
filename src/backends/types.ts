@@ -5,6 +5,8 @@
  * 其他模組只透過 getActiveBackend() 呼叫，不再自行判斷「現在是哪個後端」。
  * 新增一個後端時：實作這個介面，並在 registry.ts 登錄即可。
  */
+import type { Listener } from '../audio/sound-tap';
+
 export type BackendId = 'wasm' | 'fbneo' | 'snes9x' | 'mupen64';
 
 export interface EmulatorBackend {
@@ -51,6 +53,9 @@ export interface EmulatorBackend {
 
   /** 後端自己處理快轉時套用倍率（1 = 正常速度）；以幀迴圈快轉的後端不做事。 */
   applySpeed(multiplier: number): void;
+
+  /** 旁聽遊戲的聲音（錄音帶用）。@returns 不聽了要呼叫的函式；現在聽不到就是 null */
+  listen(hear: Listener): Promise<(() => void) | null>;
 
   /** 主控台 window.exportSaveToFile：把目前狀態下載成檔案。 */
   exportStateFile(): void;

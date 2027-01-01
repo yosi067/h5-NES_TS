@@ -4,6 +4,7 @@
  */
 import { runtime } from '../../app/runtime';
 import { syncAudioWorkletState } from '../../audio/audio-output';
+import { listenToPort } from '../../audio/sound-tap';
 import { showToast } from '../../ui/dialogs';
 import type { EmulatorBackend } from '../types';
 import { n64Controls, setN64Frozen, startN64Game } from './n64-backend';
@@ -51,6 +52,11 @@ export const n64Adapter: EmulatorBackend = {
   restoreBatterySave() {},
 
   applySpeed() {},
+  // 備用的播放方式（不是 AudioWorklet）沒有地方可以聽。
+  async listen(hear) {
+    const port = n64Controls?.getAudioOutputDiagnostics?.().port;
+    return port ? listenToPort(port, hear) : null;
+  },
 
   exportStateFile() {
     void n64Controls?.forceDumpSaveFiles?.();
