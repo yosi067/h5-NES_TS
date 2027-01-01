@@ -8,7 +8,7 @@ import { dailyHtml, type DailyView } from './daily-panel';
 
 export interface ConsoleItem { system: SystemKey; label: string; count: number }
 export interface MoodItem { label: string; swatch: [string, string] }
-export interface MusicState { title: string; detail: string; color: string; playing: boolean; muted: boolean; volume: number }
+export interface MusicState { title: string; detail: string; color: string; playing: boolean; muted: boolean; volume: number; /** 有幾卷錄音帶。 */ tapes: number; /** 正在放錄音帶，不是 lo-fi。 */ onTape: boolean }
 /** 貓會到處換地方睡，電視和街機本來就很顯眼：這三個沒有固定的按鈕，點它們才會走過去。 */
 export type Place = 'sofa' | 'desk' | 'vending' | 'gacha' | 'corner' | 'cat' | 'tv' | 'arcade';
 type Stop = Exclude<Place, 'cat' | 'tv' | 'arcade'>;
@@ -56,7 +56,9 @@ export interface HudActions {
   dailyOpened(): void;
   openPlace(place: Place): void;
   resume(): void;
-  music(action: 'toggle' | 'next' | 'previous' | 'mute'): void;
+  music(action: 'toggle' | 'next' | 'previous' | 'mute' | 'shelf'): void;
+  dropTape(): void;
+  record(): void;
   musicVolume(value: number): void;
   ambienceVolume(value: number): void;
   openClassic(): void;
@@ -69,6 +71,8 @@ export interface HudActions {
   toggleFavorite(): boolean;
   blow(): void;
   putBack(): void;
+  /** 把卡帶換成它的盒子來看。 */
+  openBox(): void;
   handheld(): void;
   cycleView(): void;
   menu(): void;
@@ -90,10 +94,12 @@ const ICONS = {
   done: icon('<rect x="4" y="5" width="16" height="15.500" rx="2"/><path d="M4 10h16M8.500 2.500v4M15.500 2.500v4M8.500 15l2.500 2.500 4.500-4.500"/>'),
   share: icon('<path d="M12 14.500V3M8 6.500L12 3l4 3.500M8 10H5.500v10.500h13V10H16"/>'),
   handheld: icon('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><rect x="8.5" y="5" width="7" height="6"/><path d="M9 15.5h3M10.5 14v3M15 15.5h.01"/>'),
+  box: icon('<path d="M4 7.500L12 3.500l8 4v9l-8 4-8-4z"/><path d="M4 7.500l8 4 8-4M12 11.500v9"/>'),
   view: icon('<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>'),
   menu: icon('<path d="M4 7h16M4 12h16M4 17h16"/>'),
   music: icon('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'),
   sound: icon('<path d="M4 10v4h3l5 4V6L7 10H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4"/>'),
+  tape: icon('<rect x="2.500" y="5" width="19" height="14" rx="2"/><circle cx="8" cy="11.500" r="2"/><circle cx="16" cy="11.500" r="2"/><path d="M10 11.500h4M7 19l1.200-3.200h7.600L17 19"/>'),
   silent: icon('<path d="M4 10v4h3l5 4V6L7 10H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>'),
   previous: icon('<path d="M18 6v12l-9-6z" fill="currentColor"/><path d="M6 6v12"/>'),
   next: icon('<path d="M6 6v12l9-6z" fill="currentColor"/><path d="M18 6v12"/>'),
@@ -150,7 +156,7 @@ export class Hud {
   private musicButton!: HTMLButtonElement;
   private sortButton!: HTMLButtonElement;
   private festiveButton!: HTMLButtonElement;
-  private readonly musicParts = {} as Record<'title' | 'detail' | 'toggle' | 'mute', HTMLElement> & { volume: HTMLInputElement; ambience: HTMLInputElement };
+  private readonly musicParts = {} as Record<'title' | 'detail' | 'toggle' | 'mute' | 'tape' | 'drop' | 'record', HTMLElement> & { volume: HTMLInputElement; ambience: HTMLInputElement };
   private favoriteButton!: HTMLButtonElement;
   private readonly cancel: HTMLButtonElement;
   private hintTimer = 0;
@@ -338,6 +344,7 @@ export class Hud {
     const copy = make('div', 'r3-music-copy');
     const { musicParts: parts } = this;
     copy.append(parts.title = make('b', ''), parts.detail = make('small', ''));
+    parts.drop = this.button(copy, 'r3-drop', '', '丟掉', () => this.actions.dropTape());
     const row = make('div', 'r3-music-row');
     this.button(row, 'r3-btn r3-round', ICONS.previous, '上一首', () => this.actions.music('previous'));
     parts.toggle = this.button(row, 'r3-btn r3-round r3-primary', ICONS.playing, '暫停', () => this.actions.music('toggle'));
@@ -348,6 +355,7 @@ export class Hud {
     parts.volume.setAttribute('aria-label', '音樂音量');
     parts.volume.addEventListener('input', () => this.actions.musicVolume(Number(parts.volume.value) / 100));
     row.append(parts.volume);
+    parts.tape = this.button(row, 'r3-btn r3-round r3-tape', ICONS.tape, '錄音帶', () => this.actions.music('shelf'));
     const ambience = make('label', 'r3-ambience', '<span>環境音</span>');
     parts.ambience = make('input', 'r3-volume');
     Object.assign(parts.ambience, { type: 'range', min: '0', max: '100' });
@@ -430,7 +438,7 @@ export class Hud {
   }
 
   setMusic(state: MusicState): void {
-    const { title, detail, toggle, mute, volume } = this.musicParts;
+    const { title, detail, toggle, mute, volume, tape, drop } = this.musicParts;
     title.textContent = state.title;
     detail.textContent = state.detail;
     this.music.style.setProperty('--track', state.color);
@@ -438,6 +446,11 @@ export class Hud {
     swap(toggle, state.playing ? ICONS.playing : ICONS.paused, state.playing ? '暫停' : '播放');
     swap(mute, state.muted ? ICONS.silent : ICONS.sound, state.muted ? '取消靜音' : '靜音');
     mute.setAttribute('aria-pressed', String(state.muted));
+    const shelf = state.onTape ? '換回 lo-fi' : state.tapes ? `聽遊戲錄音帶（${state.tapes} 卷）` : '遊戲錄音帶（還沒有）';
+    tape.title = shelf;
+    tape.setAttribute('aria-label', shelf);
+    tape.classList.toggle('is-on', state.onTape);
+    drop.hidden = !state.onTape;
     const level = Math.round((state.muted ? 0 : state.volume) * 100);
     volume.value = String(level);
     volume.style.setProperty('--level', `${level}%`);
@@ -495,6 +508,9 @@ export class Hud {
 
   hideOffer(): void { this.offer.hidden = true; }
 
+  /** 下方的選項從畫面的哪裡開始（像素）。 */
+  get offerTop(): number { return this.offer.getBoundingClientRect().top - this.root.getBoundingClientRect().top; }
+
   /** 玩完遊戲帶回來的東西：剛拍好的照片、得到的遊戲幣。過一會兒自己收起來，點了就去收藏角。 */
   showSouvenir(picture: Blob | null, title: string, detail: string, open: () => void): void {
     this.hideSouvenir();
@@ -518,11 +534,20 @@ export class Hud {
   private buildPlay(): void {
     this.button(this.play, 'r3-btn r3-desktop-only', ICONS.handheld, '掌機模式', () => this.actions.handheld(), 'F8');
     this.button(this.play, 'r3-btn', ICONS.view, '換視角', () => this.actions.cycleView(), 'F10');
+    this.musicParts.record = this.button(this.play, 'r3-btn r3-record', ICONS.tape, '錄音', () => this.actions.record(), 'F6');
     this.button(this.play, 'r3-btn r3-desktop-only', ICONS.menu, '選單', () => this.actions.menu(), 'M');
     this.button(this.play, 'r3-btn', ICONS.back, '退出卡帶', () => this.actions.leaveGame(), 'Esc');
     // 滑過或點一下畫面就叫出控制列，三秒後自動收起，不擋遊戲。
     this.root.addEventListener('pointermove', () => this.wakePlay());
     this.root.addEventListener('pointerdown', () => this.wakePlay());
+  }
+
+  setRecording(on: boolean): void {
+    const { record } = this.musicParts, text = on ? '停止錄音' : '錄音';
+    record.classList.toggle('is-on', on);
+    record.querySelector('span')!.textContent = text;
+    record.title = `${text}（F6）`;
+    record.setAttribute('aria-label', text);
   }
 
   private buildSearch(): void {
@@ -628,6 +653,7 @@ export class Hud {
     const row = this.card.querySelector<HTMLElement>('.r3-card-actions')!;
     const primary = this.button(row, 'r3-btn r3-primary', '', '插進主機', () => this.actions.insert());
     this.button(row, 'r3-btn', ICONS.handheld, '用掌機模式玩', () => this.actions.insertHandheld());
+    this.button(row, 'r3-btn r3-box', ICONS.box, '看盒子', () => this.actions.openBox());
     if (card.note) this.button(row, 'r3-btn r3-again', ICONS.gacha, '再轉一顆', () => this.actions.again());
     this.favoriteButton = this.button(row, 'r3-btn r3-plain', '', '', () => this.setFavorite(this.actions.toggleFavorite()));
     this.setFavorite(card.favorite);
@@ -635,6 +661,12 @@ export class Hud {
     this.button(row, 'r3-btn r3-plain', '', '放回架上', () => this.actions.putBack());
     primary.focus({ preventScroll: true });
     this.announce(`${card.title}，${card.system}`);
+  }
+
+  /** 看盒子的時候資訊卡先收起來，看完再回來；焦點回到剛剛按的那一顆。 */
+  tuckCard(away: boolean): void {
+    this.card.hidden = away;
+    if (!away) this.card.querySelector<HTMLElement>('.r3-box')?.focus({ preventScroll: true });
   }
 
   /**

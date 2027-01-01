@@ -5,7 +5,7 @@
  * 這裡只觀察結果（body 的 game-active），再把模擬器畫布貼到 3D 電視上。
  */
 import * as THREE from 'three';
-import { lobbyPrefs } from '../app/preferences';
+import { inputBindings, lobbyPrefs } from '../app/preferences';
 import { getFirstGamepad } from '../input/gamepad';
 import { runtime } from '../app/runtime';
 import { opensOwnAudio, prepareAudio } from '../audio/early-audio';
@@ -13,12 +13,16 @@ import { isNativeCoreActive } from '../backends/active';
 import type { RomInfo, SystemKey } from '../app/types';
 import { MACHINES, detectRomSystem, getRomCoverUrl, getRomDisplayName } from '../catalog/machines';
 import { getRomMagazineMeta } from '../data/rom-metadata';
+import { playLog } from '../features/play-time';
 import { rankSearchResults, sortFavoritesFirst } from '../features/lobby-prefs';
 import { setLobbyCrtPreviewPacer } from '../lobby/crt-preview';
 import { romCatalog } from '../lobby/lobby-view';
 import { cancelGameDownload, confirmReturnToMachineMenu, loadRomFromServer } from '../session/game-loader';
+import { padLook } from '../input/pad-look';
+import { isRecording, toggleRecording, watchRecorder } from '../tapes/recorder';
+import { tapes } from '../tapes/tape-store';
 import { desktopStage } from '../ui/desktop-controls';
-import { showToast } from '../ui/dialogs';
+import { showAppConfirm, showToast } from '../ui/dialogs';
 import { canCancelLoad } from '../ui/loading-overlay';
 import { isEditableTarget } from '../ui/mobile-tools';
 import { Ambience } from './ambience';
@@ -29,19 +33,23 @@ import { RoomCat } from './cat';
 import { CameraRig, fitDistance, type Pose, pose } from './camera-rig';
 import { playedText } from './coins';
 import { Corner } from './corner';
+import type { BoxCover } from './box-art';
+import { GameBox } from './game-box';
+import { joinPlayed } from './manual';
 import { PRIZE } from './daily';
 import { DailyBoard, dailyGame } from './daily-board';
 import { largeCover, loadCoverList } from './covers';
 import { DemoPlayer } from './demo-player';
 import { Dust } from './dust';
 import type { DrinkSpot } from './drinks';
-import { CART_MODEL, CartridgeWall, cartScale, type HeroCart, shortTitle } from './cartridges';
+import { CART_MODEL, CartridgeWall, cartScale, type HeroCart, LABEL_ACCENT, shortTitle } from './cartridges';
 import { type EmulatorScreen, emulatorNeedsTap, findEmulatorScreen, FrameClock, FrameSource } from './emulator-screen';
 import { GachaMachine } from './gacha';
 import { collected, drawGame, GACHA_KEY, noteDraw, parseLog } from './gacha-draw';
 import { Hud, type Place } from './hud';
 import { type Mood, moodAt, MOODS, type SwitchKey, TIME_MOOD, withSwitches } from './lighting';
 import { LofiPlayer } from './lofi';
+import { loadTape, tapeLabels } from './tape-deck';
 import type { MonitorAction } from './monitor';
 import { loadRoomModels, type RoomModels } from './models';
 import { Pipeline } from './pipeline';
@@ -90,7 +98,7 @@ const SHELF_SCALE = { desktop: 535, landscape: 415, portrait: 400 };
 /** 房間裡可以走過去的地方。 */
 const PLACES: Record<Place, { title: string; detail: string; hint: string }> = {
   sofa: { title: '沙發', detail: '坐著看電視', hint: '點茶几上的卡帶直接繼續玩，飲料可以拿起來喝' },
-  desk: { title: '電腦桌', detail: 'lo-fi 播放中', hint: '點螢幕上的按鍵換歌，點椅子轉一圈' },
+  desk: { title: '電腦桌', detail: '聽 lo-fi 或遊戲錄音帶', hint: '點螢幕上的按鍵換歌，右上角換成遊戲錄音帶' },
   vending: { title: '販賣機', detail: '挑一瓶', hint: '點一瓶想喝的' },
   gacha: { title: '扭蛋機', detail: '抽一款遊戲，或收集玩具', hint: '點一下扭蛋機，轉到什麼就玩什麼' },
   corner: { title: '收藏角', detail: '回憶牆和展示櫃', hint: '點照片回到那款遊戲，點玩具拿起來看' },
@@ -100,7 +108,7 @@ const PLACES: Record<Place, { title: string; detail: string; hint: string }> = {
 };
 /** 滑鼠指到時的說明。 */
 const TAGS: Record<string, [string, string]> = {
-  monitor: ['電腦', '正在播放 lo-fi'], pc: ['電腦主機', '點一下換燈光顏色'], chair: ['電腦椅', '點一下轉一圈'], vending: ['飲料販賣機', '點一下買飲料'], gacha: ['卡帶扭蛋機', '轉一顆，隨機挑一款'], cat: ['貓', '走近看看牠'], sofa: ['沙發', '坐下來看電視'],
+  monitor: ['電腦', '聽 lo-fi 或遊戲錄音帶'], pc: ['電腦主機', '點一下換燈光顏色'], chair: ['電腦椅', '點一下轉一圈'], vending: ['飲料販賣機', '點一下買飲料'], gacha: ['卡帶扭蛋機', '轉一顆，隨機挑一款'], cat: ['貓', '走近看看牠'], sofa: ['沙發', '坐下來看電視'],
   neonA: ['霓虹燈', '點一下開關'], neonB: ['霓虹燈', '點一下開關'], neonC: ['霓虹燈', '點一下開關'], lounge: ['吊燈', '點一下開關'],
   cabinet: ['展示櫃', '收藏玩具放在這裡'], board: ['回憶牆', '玩過的遊戲會貼在這裡'],
 };
@@ -143,7 +151,7 @@ export class RoomApp {
   private readonly roms = new Map<SystemKey, RomInfo[]>();
   private readonly hud: Hud;
   private readonly rig = new CameraRig();
-  private readonly music = new LofiPlayer();
+  private readonly music = new LofiPlayer(loadTape);
   private readonly ambience = new Ambience();
   private readonly atmosphere: Atmosphere = parseAtmosphere(this.read(ATMOSPHERE_KEY));
   /** 現在是哪個節日；不是節日就沒有布置可以掛。 */
@@ -162,6 +170,8 @@ export class RoomApp {
   private readonly stations = new Stations();
   private readonly cat: RoomCat | null;
   private readonly corner: Corner;
+  /** 手上這款遊戲的盒子和說明書。 */
+  private readonly box: GameBox;
   private readonly daily: DailyBoard;
   private readonly arcades: ArcadeClips;
   /** 方向鍵選到第幾台街機（由左到右）。 */
@@ -224,7 +234,7 @@ export class RoomApp {
   private source: FrameSource | null = null;
   private relayed: Window | null = null;
   /** 哪些按鍵要從遊戲的 iframe 轉出來；房間收掉以後只剩切換 3D 的那一顆。 */
-  private readonly relay = { wants: (event: KeyboardEvent): boolean => onlySwitchKey(event) || (!this.handheld && !this.classicSelected && (event.key === 'F10' || event.code === 'KeyM' || event.key === 'Escape')) };
+  private readonly relay = { wants: (event: KeyboardEvent): boolean => onlySwitchKey(event) || (!this.handheld && !this.classicSelected && (event.key === 'F10' || event.key === 'F6' || event.code === 'KeyM' || event.key === 'Escape')) };
   /** 顯示卡把 3D 畫面收回去了，這間房間不能再用。 */
   private lost = false;
   private exitPath = { above: new THREE.Vector3(), approach: new THREE.Vector3(), seat: new THREE.Vector3() };
@@ -344,6 +354,8 @@ export class RoomApp {
       openPlace: (place) => this.openPlace(place),
       resume: () => { void this.resume(0); },
       music: (action) => this.playMusic({ kind: action }),
+      dropTape: () => { void this.dropTape(); },
+      record: toggleRecording,
       musicVolume: (value) => this.music.setVolume(value),
       ambienceVolume: (value) => { this.ambience.volume = this.atmosphere.ambience = value; this.keepAtmosphere(); },
       pickWeather: (index) => this.pickWeather(index),
@@ -362,6 +374,7 @@ export class RoomApp {
       toggleFavorite: () => (this.pick ? lobbyPrefs.toggleFavorite(this.pick.rom.file) : false),
       blow: () => { void this.blow(); },
       putBack: () => { void this.putBack(); },
+      openBox: () => { void this.openBox(); },
       handheld: () => this.toggleHandheld(),
       cycleView: () => this.cycleView(),
       menu: () => desktopStage?.toggleDrawer(),
@@ -391,6 +404,11 @@ export class RoomApp {
       space: () => ({ w: this.frame.w, h: this.frame.h, ...this.hud.edges() }), look: () => { void this.rig.goTo(this.spotPose(), this.seconds(0.9)); }, visitGacha: () => this.openPlace('gacha'), again: () => { void this.turnToy(); },
       save: (key, value) => this.write(key, value), load: (key) => this.read(key),
     }, models.figures.pin);
+    this.box = new GameBox({
+      scene: this.room.scene, camera: this.rig.camera, hud: this.hud, small: this.quality.tier !== 'high', studio: () => this.room.studio(),
+      tween: (seconds, step) => this.tween(seconds, step), pose: () => this.cardPose(), frame: () => this.frame, calm: () => this.reduced.matches,
+      prepare: async (what) => { this.upload(what); await this.prepare(what); }, closed: () => { void this.closeBox(); }, changed: () => this.showKeys(),
+    });
     this.daily = new DailyBoard({
       hud: this.hud, known: this.played, games: [...this.roms].flatMap(([system, roms]) => roms.map((rom) => dailyGame(system, rom))),
       ways: new Set([...(this.gacha ? ['gacha' as const] : []), 'tv' as const, ...(this.room.arcades.length ? ['arcade' as const] : [])]),
@@ -404,6 +422,11 @@ export class RoomApp {
     this.room.clearShelf((column, row) => this.zones.some(({ slots }) => slots.some((slot) => Math.floor((slot.x - SHELF.x0) / SHELF.bayPitch) === column && Math.round((slot.y - SHELF.y0) / SHELF.rowPitch) === row)));
     this.music.onChange = () => this.showMusic();
     this.showMusic();
+    const shelve = () => this.music.setTapes(tapeLabels(tapes.list, (file) => romCatalog.find((rom) => rom.file === file)));
+    this.cleanup.push(tapes.watch(shelve), watchRecorder((on) => this.hud.setRecording(on)));
+    this.hud.setRecording(isRecording());
+    // 已經打開過的話不會再通知，自己放一次。
+    void tapes.open().then(shelve);
     this.ambience.volume = this.atmosphere.ambience;
     this.hud.showAmbience(this.atmosphere.ambience);
     this.showAtmosphere();
@@ -535,6 +558,7 @@ export class RoomApp {
     this.gacha?.dispose();
     this.cat?.dispose();
     this.corner.dispose();
+    this.box.dispose();
     this.arcades.dispose();
     this.diary.dispose();
     this.hud.dispose();
@@ -653,7 +677,7 @@ export class RoomApp {
     this.dirty = true;
     if (this.state === 'room') { this.rig.retarget(this.roomPose()); this.limitYaw(); } else if (this.state === 'shelf') this.rig.retarget(this.shelfPose());
     else if (this.state === 'spot') { this.rig.retarget(this.spotPose()); this.corner.follow(); void this.tween(0.05, () => {}).then(() => this.toys.follow()); }
-    else if (this.state === 'card') { this.rig.retarget(this.cardPose()); this.placeHero(); } else if (this.state === 'loading' || (this.state === 'play' && !this.handheld && !this.settling)) this.rig.retarget(this.playPose());
+    else if (this.state === 'card') { this.rig.retarget(this.cardPose()); this.placeHero(); this.box.follow(); } else if (this.state === 'loading' || (this.state === 'play' && !this.handheld && !this.settling)) this.rig.retarget(this.playPose());
   }
 
   private get aspect(): number { return this.rig.camera.aspect; }
@@ -1161,7 +1185,8 @@ export class RoomApp {
 
   private showMusic(): void {
     const { music } = this;
-    this.hud.setMusic({ title: music.track.title, detail: music.track.detail, color: music.track.color, playing: music.playing, muted: music.muted, volume: music.volume });
+    const { title, detail, color } = music.song;
+    this.hud.setMusic({ title, detail, color, playing: music.playing, muted: music.muted, volume: music.volume, tapes: music.tapes.length, onTape: music.tape !== null });
   }
 
   private playMusic(action: MonitorAction): void {
@@ -1169,9 +1194,22 @@ export class RoomApp {
     if (action.kind === 'toggle') music.toggle();
     else if (action.kind === 'next') music.next();
     else if (action.kind === 'previous') music.previous();
-    else if ('index' in action) music.select(action.index);
+    else if (action.kind === 'shelf') { void this.switchShelf(); return; } else if (action.kind === 'track') { if (music.tape) music.playTape(action.index); else music.select(action.index); }
     else music.toggleMute();
-    this.hud.announce(action.kind === 'mute' ? (music.muted ? '音樂靜音' : '音樂開啟') : `${music.playing ? '播放' : '暫停'}：${music.track.title}`);
+    this.hud.announce(action.kind === 'mute' ? (music.muted ? '音樂靜音' : '音樂開啟') : `${music.playing ? '播放' : '暫停'}：${music.song.title}`);
+  }
+
+  private async switchShelf(): Promise<void> {
+    const { music } = this;
+    // 手機慢的時候，走到桌前錄音帶可能還沒讀完；不能說成沒有。
+    await tapes.open();
+    if (music.switchShelf()) this.hud.announce(`播放：${music.song.title}`);
+    else this.hud.showHint(`還沒有錄音帶：玩遊戲時${this.touch ? '按「錄音」' : '按 F6'}，就能把音樂錄下來`, 7);
+  }
+
+  private async dropTape(): Promise<void> {
+    const { tape } = this.music;
+    if (tape && await showAppConfirm(`「${tape.title}」（${tape.detail}）丟掉就找不回來了。`, '要丟掉這卷錄音帶嗎？')) await tapes.remove(tape.id);
   }
 
   private selectDrink(spot: DrinkSpot | null): void {
@@ -1482,6 +1520,69 @@ export class RoomApp {
     });
   }
 
+  // ===== 盒子和說明書 =====
+
+  /** 把圖先送進顯示卡。 */
+  private upload(what: THREE.Object3D): void {
+    what.traverse((node) => { const map = node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial ? node.material.map : null; if (map) this.renderer.initTexture(map); });
+  }
+
+  /** 手上的卡帶換成它的盒子。 */
+  private async openBox(): Promise<void> {
+    const { hero, pick, flow } = this;
+    // 資訊卡比卡帶先出現；按得早的話，等卡帶飛到手上再換。
+    for (let waited = 0; waited < 30 && !this.heroFloats && flow === this.flow; waited++) await this.tween(0.05, () => undefined);
+    if (flow !== this.flow || this.state !== 'card' || !hero || !pick || !this.heroFloats || this.box.open) return;
+    this.heroFloats = false;
+    const { group, size } = hero, big = group.scale.x, centre = group.position.clone().add(new THREE.Vector3(0, size.y * big / 2, 0)), { rom, system } = pick;
+    // 盒子封面常常已經下載過了；網路慢的話不等，先用片名代替。
+    const [cover, picture] = await Promise.all([Promise.race([this.boxCover(rom), new Promise<null>((resolve) => { setTimeout(resolve, 1500, null); })]), this.lastPicture(rom.file)]);
+    if (flow !== this.flow || this.state !== 'card' || this.hero !== hero) { picture?.close(); return; }
+    this.hud.tuckCard(true);
+    void this.tween(0.22, (t) => { group.scale.setScalar(big * (1 - ease(t) * 0.98)); group.position.copy(centre).y -= size.y * group.scale.x / 2; group.visible = t < 1; });
+    const meta = getRomMagazineMeta(rom), photos = this.corner.photos.list.filter(({ file }) => file === rom.file), recent = lobbyPrefs.recents().find(({ file }) => file === rom.file);
+    const played = joinPlayed(playLog.of(rom.file), photos.length ? { seconds: photos.reduce((sum, photo) => sum + photo.seconds, 0), at: photos[0].at } : null, recent && { seconds: 0, at: recent.at });
+    await this.box.show({
+      facts: {
+        ...played, file: rom.file, title: shortTitle(rom), system, systemTitle: SYSTEM_TITLES.get(system) ?? '', year: meta.year, genre: meta.genre, players: meta.players,
+        description: rom.description?.trim() || '這款遊戲還沒有中文簡介。', favorite: lobbyPrefs.isFavorite(rom.file), pictured: Boolean(picture), touch: this.touch, keys: inputBindings.layout(padLook(system).layout),
+      },
+      accent: LABEL_ACCENT[system], cover, picture,
+    }, centre);
+  }
+
+  private async boxCover(rom: RomInfo): Promise<BoxCover | null> {
+    const large = largeCover(rom), url = large?.url ?? getRomCoverUrl(rom);
+    if (!url) return null;
+    const image = new Image();
+    image.src = url;
+    try { await image.decode(); } catch { return null; }
+    const { aspect, crop } = large ? { aspect: large.aspect, crop: [0, 0, 1, 1] as BoxCover['crop'] } : this.wall.crops.get(rom.file) ?? { aspect: image.width / image.height, crop: [0, 0, 1, 1] as BoxCover['crop'] };
+    return { image, aspect, crop };
+  }
+
+  /** 上次離開時的畫面。 */
+  private async lastPicture(file: string): Promise<ImageBitmap | null> {
+    const photo = this.corner.photos.list.find((item) => item.file === file);
+    return photo ? createImageBitmap(new Blob([photo.bytes], { type: photo.type })).catch(() => null) : null;
+  }
+
+  /** 盒子收好了，卡帶回到手上。 */
+  private async closeBox(): Promise<void> {
+    const { hero, flow } = this;
+    if (this.state !== 'card' || !hero) return;
+    const goal = this.heroGoal(), { group } = hero;
+    this.hud.tuckCard(false);
+    this.showKeys();
+    group.visible = true;
+    group.rotation.y = this.heroSpin = 0;
+    await this.tween(0.3, (t) => { const e = Math.max(0.02, easeOut(t)); group.scale.setScalar(goal.scale * e); group.position.copy(goal.position).y += hero.size.y * goal.scale * (1 - e) / 2; });
+    if (flow !== this.flow || this.hero !== hero) return;
+    this.heroPhase = this.lastTick / 1000;
+    this.heroFloats = true;
+    this.placeHero();
+  }
+
   /** 拿在手上的位置：桌機在畫面左側，手機在上半部。 */
   private heroGoal(): { position: THREE.Vector3; scale: number } {
     const { position, target, fov } = this.cardPose();
@@ -1564,7 +1665,7 @@ export class RoomApp {
   }
 
   private async putBack(): Promise<void> {
-    if (this.state !== 'card' || !this.pick || !this.hero) return;
+    if (this.state !== 'card' || !this.pick || !this.hero || this.box.open) return;
     const { pick, hero } = this;
     const flow = ++this.flow;
     this.heroFloats = false;
@@ -1609,7 +1710,7 @@ export class RoomApp {
   // ===== 插卡與遊戲 =====
 
   private async insert(handheld: boolean): Promise<void> {
-    if (this.state !== 'card' || !this.pick || !this.hero) return;
+    if (this.state !== 'card' || !this.pick || !this.hero || this.box.open) return;
     const { pick, hero } = this;
     const flow = ++this.flow;
     if (opensOwnAudio(pick.system)) prepareAudio(); // 插卡動畫要好幾秒，等它演完才開就來不及了。
@@ -1884,6 +1985,7 @@ export class RoomApp {
   }
 
   private discardHero(): void {
+    this.box.drop();
     this.hero?.dispose();
     if (this.pick) this.wall.setHidden(this.pick.system, this.pick.index, false);
     this.hero = this.pick = null;
@@ -2066,6 +2168,7 @@ export class RoomApp {
       group.rotation.y = this.heroSpin + (this.reduced.matches ? 0 : Math.sin((time - this.heroPhase) * 0.9) * 0.16);
       moving = true;
     }
+    moving = this.box.update(dt, this.pointers.size > 0) || moving;
     // 走到書桌前，椅子讓到旁邊，不擋住螢幕和窗外。
     this.toys.rollChair((state === 'spot' && this.place === 'desk') || (state === 'room' && this.tall && STATIONS[this.stations.current].id === 'window'));
     moving = this.toys.update(dt) || moving;
@@ -2089,7 +2192,7 @@ export class RoomApp {
     this.drawMonitor(now);
     if (state === 'insert' || state === 'loading' || state === 'play') { this.music.hold(true); this.ambience.hold(true); } else if (state !== 'eject') { this.music.hold(false); this.ambience.hold(false); }
     this.ambience.update(now, this.rig.camera);
-    if (state === 'card') this.sample.step(now, 0.6);
+    if (state === 'card' && !this.box.open) this.sample.step(now, 0.6);
     if (state === 'room' || state === 'spot' || state === 'shelf') this.arcades.update(now, this.sees, this.active === this.room.tv ? null : this.active);
     const fresh = this.tv.update(now, this.demoShare), { canvas } = this.active;
     // 示範畫面自己知道什麼時候換了一張；遊戲的畫布才需要另外盯著。
@@ -2149,7 +2252,7 @@ export class RoomApp {
 
   /** 手上拿著東西端詳時，背後的房間慢慢失焦；要放回去或插卡時再變清楚。 */
   private softenRoom(dt: number): boolean {
-    const held = this.state === 'card' && this.hero ? [this.hero.group, this.dust.points] : this.corner.subject, goal = held ? 1 : 0;
+    const held = this.state === 'card' && this.hero ? [...(this.box.open ? [this.box.root] : []), ...(this.hero.group.visible ? [this.hero.group] : []), this.dust.points] : this.corner.subject, goal = held ? 1 : 0;
     if (held) this.pipeline.setSubjects(held);
     if (this.blur === goal) return false;
     this.blur = goal ? Math.min(1, this.blur + dt / 0.5) : Math.max(0, this.blur - dt / 0.32);
@@ -2515,7 +2618,7 @@ export class RoomApp {
       this.slide(x, y);
       this.setFocus(-1);
     } else if (this.state === 'card') {
-      this.heroSpin += dx / width * 7;
+      if (this.box.open) this.box.drag(dx / width * 7); else this.heroSpin += dx / width * 7;
     }
   }
 
@@ -2526,6 +2629,10 @@ export class RoomApp {
     this.stations.release((performance.now() - this.glide.at) / 1000);
     // 停住一下才放手，就不是要甩出去。
     if (performance.now() - this.glide.at > 90 || !this.dragged || this.reduced.matches) this.glide.x = this.glide.y = 0;
+    if (pointer && event.button <= 0 && this.state === 'card' && this.box.open) {
+      this.box.release(this.dragged ? (event.clientX - pointer.startX) / this.root.clientWidth : null, event.clientX / this.root.clientWidth, this.rayFrom(event).ray);
+      return;
+    }
     if (!pointer || this.dragged || event.button > 0) return;
     if (this.state === 'room' || this.state === 'shelf' || this.state === 'spot') this.activate(event);
     else if (this.state === 'play') this.hud.root.dispatchEvent(new PointerEvent('pointerdown'));
@@ -2576,9 +2683,10 @@ export class RoomApp {
     const { state, place } = this;
     const back: [string, string] = ['B', '回房間'], shoulder: [string, string] = ['LB RB', '換地方'];
     this.hud.setKeys(state === 'shelf' ? [['A', '拿起來看'], ['X', '換排列'], ['LB RB', '換主機'], back]
+      : state === 'card' && this.box.open ? [['A', '確定'], ['LB RB', this.box.reading ? '翻頁' : '翻面'], ...(this.box.reading ? [] : [['右搖桿', '轉動'] as [string, string]]), ['B', this.box.reading ? '合上' : '收起來']]
       : state === 'card' ? [['A', '確定'], ['X', '吹一下'], ['Y', '加入最愛'], ['B', '放回架上']]
         : state !== 'spot' ? [['A', '確定'], ['START', '繼續玩'], shoulder, ['右搖桿', '看四周']]
-          : place === 'desk' ? [['← →', '換歌'], ['A', '播放／暫停'], shoulder, back]
+          : place === 'desk' ? [['← →', '換歌'], ['A', '播放／暫停'], ['X', '換錄音帶'], shoulder, back]
             : this.corner.holding ? [['A', '確定'], ['右搖桿', '轉動'], ['B', '放回去']] : place === 'corner' ? [['方向鍵', '選照片或玩具'], ['A', '拿起來'], shoulder, back]
             : place === 'tv' ? [['← →', '轉台'], ['A', '玩這款'], shoulder, back] : place === 'gacha' ? [['A', '抽一款遊戲'], ['X', '轉玩具'], shoulder, back] : place === 'vending' ? [['A', '買一瓶'], shoulder, back] : place === 'cat' ? [['A', '摸一下'], shoulder, back] : place === 'arcade' ? [['← →', '選一台'], ['A', '玩這款'], shoulder, back] : [['← →', '選桌上的東西'], ['A', '拿起來'], shoulder, back]);
   }
@@ -2594,7 +2702,7 @@ export class RoomApp {
       this.rig.yaw -= x * step * 1.7;
       this.rig.pitch += y * step * 0.7;
     } else if (this.state === 'shelf') this.slide(x * step * 1.6, -y * step * 1.6);
-    else if (this.state === 'card') this.heroSpin += x * step * 6;
+    else if (this.state === 'card') { if (this.box.open) this.box.drag(x * step * 6); else this.heroSpin += x * step * 6; }
   }
 
   private onPad(button: PadButton): void {
@@ -2621,6 +2729,7 @@ export class RoomApp {
     if (state === 'card') {
       if (dx || dy) hud.step(dx, dy);
       else if (button === 'accept') hud.picked?.click();
+      else if (this.box.open) { if (button === 'next' || button === 'previous') this.box.arrow(button === 'next' ? 1 : -1); }
       else if (button === 'start') void this.insert(false);
       else if (button === 'extra') void this.blow();
       else if (button === 'more') hud.favorite();
@@ -2656,6 +2765,7 @@ export class RoomApp {
     if (free && this.place === 'tv' && (dx || dy)) { this.turnChannel(dx || dy); return; }
     if (free && this.place === 'tv' && button === 'accept') { void this.playChannel(); return; }
     if (free && dx && this.place === 'desk') { this.playMusic({ kind: dx < 0 ? 'previous' : 'next' }); return; }
+    if (free && this.place === 'desk' && button === 'extra') { this.playMusic({ kind: 'shelf' }); return; }
     if (free && this.place === 'desk' && button === 'accept') { this.playMusic({ kind: 'toggle' }); return; }
     if (free && dx && this.place === 'sofa') { this.stepTable(dx); return; }
     if (free && button === 'accept' && this.useTable()) return;
@@ -2735,6 +2845,7 @@ export class RoomApp {
     if (hud.searching) hud.closeSearch();
     else if (hud.closePanels()) return true;
     else if (state === 'loading') cancelGameDownload();
+    else if (state === 'card' && this.box.open) this.box.back();
     else if (state === 'card') void this.putBack();
     else if (this.corner.holding) void this.corner.putBack();
     else if (state === 'shelf' || state === 'spot') this.openRoom();
@@ -2759,14 +2870,17 @@ export class RoomApp {
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === '/' && (this.state === 'room' || this.state === 'shelf' || this.state === 'spot')) { take(); this.hud.openSearch(); return; }
+    const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[event.key];
+    if (this.state === 'card' && this.box.open && arrow?.[0]) { take(); this.box.arrow(arrow[0] < 0 ? -1 : 1); return; }
     const button = (event.target as HTMLElement | null)?.closest?.('button');
     if (button) {
       // 模擬器把 Enter 當成 START，會擋掉瀏覽器原本「按下按鈕」的動作，在這裡補上。
       if (event.key === 'Enter' && event.defaultPrevented && !event.repeat && this.root.contains(button)) button.click();
       return;
     }
-    const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[event.key];
-    if (this.state === 'spot' && this.place === 'sofa' && !this.toys.held && !this.busy) {
+    if (this.state === 'card' && this.box.open) {
+      if (event.key === 'Enter' && !event.repeat) { take(); this.box.enter(); }
+    } else if (this.state === 'spot' && this.place === 'sofa' && !this.toys.held && !this.busy) {
       if (arrow?.[0]) { take(); this.stepTable(arrow[0]); } else if (event.key === 'Enter' && this.tablePick >= 0) { take(); this.useTable(); }
     } else if (this.state === 'spot' && this.place === 'corner') {
       if (this.corner.holding || this.busy) return;
@@ -2780,7 +2894,7 @@ export class RoomApp {
     } else if (this.state === 'spot' && this.place === 'vending') {
       if (arrow && !this.toys.held && !this.busy) { take(); this.selectDrink(this.toys.neighbour(this.drink, arrow[0], arrow[1])); } else if (event.key === 'Enter' && this.drink) { take(); void this.buyDrink(); }
     } else if (this.state === 'spot' && this.place === 'desk') {
-      const action = ({ ArrowLeft: 'previous', ArrowRight: 'next', ' ': 'toggle', m: 'mute', M: 'mute' } as Record<string, 'previous' | 'next' | 'toggle' | 'mute'>)[event.key];
+      const action = ({ ArrowLeft: 'previous', ArrowRight: 'next', ArrowUp: 'shelf', ArrowDown: 'shelf', ' ': 'toggle', m: 'mute', M: 'mute' } as Record<string, 'previous' | 'next' | 'toggle' | 'mute' | 'shelf'>)[event.key];
       if (action) { take(); this.playMusic({ kind: action }); }
     } else if (this.state === 'room' && arrow) {
       take();

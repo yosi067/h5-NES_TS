@@ -289,6 +289,7 @@ export function mountDesktopStage(options: {
     ['F5 / F7', '快速存檔 / 讀檔（欄位 1）'],
     ['Shift + F1~F4', '存到欄位 2~5'],
     ['Ctrl + 1~4', '讀取欄位 2~5'],
+    ['F6', '錄下遊戲音樂，再按一次停止'],
     ['按住 Tab', '快轉'],
     ['按住 Backspace', '倒帶（最多約 20 秒）'],
   ];

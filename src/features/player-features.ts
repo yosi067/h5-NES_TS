@@ -17,6 +17,7 @@ import { getBindingLayout } from '../input/actions';
 import { shareGame } from './share-game';
 import { getSaveTime } from './save-meta';
 import { onPictureSaved, savedPicture, setupSavePictures } from './save-pictures';
+import { isRecording, startRecording, stopRecording, watchRecorder } from '../tapes/recorder';
 import { autosaveNow } from '../saves/autosave';
 import { exportSaveBackup, importSaveBackup } from '../saves/backup-flow';
 import { makeLocalRoom } from '../saves/local-space';
@@ -59,6 +60,15 @@ export function createToolsApi(): ToolsApi {
     fastForwardLevel: () => fastForwardLevel,
     setFastForwardLevel,
     canRewind,
+    recording: isRecording,
+    toggleRecording() {
+      if (isRecording()) { void stopRecording(); return; }
+      // 遊戲要動才有聲音可以錄：收起選單接著玩。
+      gameHold.playOn();
+      desktopStage?.closeDrawer();
+      mobileTools?.close();
+      void startRecording();
+    },
     exportBackup: exportSaveBackup,
     importBackup: importSaveBackup,
     notify: showToast,
@@ -96,6 +106,7 @@ export function setupPlayerFeatures(): void {
   });
 
   setupSavePictures();
+  watchRecorder(() => refreshToolsPanels());
   onPictureSaved(() => {
     refreshToolsPanels();
     desktopStage?.refreshSlots();
@@ -142,7 +153,7 @@ export function setupPlayerFeatures(): void {
       void autosaveNow();
     }
   });
-  window.addEventListener('pagehide', () => { void autosaveNow(); });
+  window.addEventListener('pagehide', () => { void autosaveNow(); void stopRecording(); });
   // 開站忙完之後看一眼：小空間快滿了就先騰出來，玩到一半才不會存不進去。
   window.setTimeout(() => { void makeLocalRoom(); }, 5000);
   registerServiceWorker();

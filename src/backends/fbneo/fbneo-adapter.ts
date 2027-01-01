@@ -2,7 +2,7 @@
  * FBNeo 街機核心的後端 adapter。
  */
 import { runtime } from '../../app/runtime';
-import { clearAudioQueue } from '../../audio/audio-output';
+import { clearAudioQueue, listenToOutput } from '../../audio/audio-output';
 import { readLocalStateSlot, writeLocalStateSlot } from '../../saves/local-state-slot';
 import { BASE64_SLOT_FORMAT, queueSlotOperation, readPersistentSlot, writePersistentSlot } from '../../saves/persistent-slot';
 import { getSaveKey } from '../../saves/save-keys';
@@ -97,6 +97,7 @@ export const fbneoAdapter: EmulatorBackend = {
 
   // 快轉由幀迴圈每個時間片多跑幾幀處理。
   applySpeed() {},
+  listen: async (hear) => listenToOutput(hear),
 
   exportStateFile() {
     showToast('FBNeo 即時存檔尚未支援');

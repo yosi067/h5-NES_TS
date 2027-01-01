@@ -16,6 +16,7 @@ import { stopN64Backend } from '../backends/n64/n64-backend';
 import { resetWasmCore, startGame } from '../backends/native/native-core';
 import { detectRomSystem, getRomCatalogEntry, getRomDisplayName } from '../catalog/machines';
 import { resetSpeedControls } from '../features/speed';
+import { stopRecording } from '../tapes/recorder';
 import { startLobbyCrtPreview, stopLobbyCrtPreview } from '../lobby/crt-preview';
 import { renderMachineSelector, romCatalog } from '../lobby/lobby-view';
 import { autosaveNow, hideResumeBanner } from '../saves/autosave';
@@ -57,6 +58,7 @@ function beginGameLoad(): AbortController {
   if (runtime.gameSessionActive) {
     // 遊戲中改載入另一款：先同步擷取自動存檔，再拆掉目前核心。
     void autosaveNow();
+    void stopRecording();
     runtime.gameSessionActive = false;
     hideResumeBanner();
     resetSpeedControls();

@@ -2,7 +2,7 @@
  * 自製 WASM 核心（FC / GB / GG / SFC）的後端 adapter。
  */
 import { runtime } from '../../app/runtime';
-import { clearAudioQueue } from '../../audio/audio-output';
+import { clearAudioQueue, listenToOutput } from '../../audio/audio-output';
 import { nativeRewindBlockedReason } from '../../features/speed';
 import { isNativeCoreActive } from '../active';
 import { cancelFrameLoop } from '../lifecycle';
@@ -58,6 +58,7 @@ export const nativeAdapter: EmulatorBackend = {
 
   // 快轉由幀迴圈每個時間片多跑幾幀處理。
   applySpeed() {},
+  listen: async (hear) => listenToOutput(hear),
 
   exportStateFile: exportNativeStateFile,
 };

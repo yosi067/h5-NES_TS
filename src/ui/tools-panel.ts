@@ -9,6 +9,7 @@ import { mountSlotPicture, type SlotLook } from './slot-picture';
 /**
  * 精簡功能面板：只放「點一下就懂」的東西。
  * - 快轉：一顆按鈕，關 → 2× → 4× → 關 循環；手機在底下說明怎麼倒帶
+ * - 錄音：把遊戲的音樂錄成一卷，到 3D 收藏室的電腦桌聽
  * - 存檔欄位（手機）：存 / 讀，旁邊顯示存檔時間
  * - 按鍵外觀（手機）：透明度、大小
  * - 分享：把這款遊戲的連結給朋友
@@ -21,6 +22,8 @@ export interface ToolsApi {
   fastForwardLevel(): number;
   setFastForwardLevel(level: 1 | 2 | 4): void;
   canRewind(): boolean;
+  recording(): boolean;
+  toggleRecording(): void;
   /** 自己從裝置選的檔案不在架上，沒有連結可以分享。 */
   canShare(): boolean;
   share(): void;
@@ -95,6 +98,10 @@ export function mountToolsPanel(
     refresh();
   });
   container.appendChild(fastButton);
+  // ---- 錄音帶 ----
+  const recordButton = button('', 'stage-action tools-record');
+  recordButton.addEventListener('click', () => api.toggleRecording());
+  container.appendChild(recordButton);
   const rewindTip = el('p', 'tools-tip', '⏪ 想倒回剛剛：回到遊戲後，兩根手指按住畫面');
   if (options.includeTouch) container.appendChild(rewindTip);
 
@@ -189,6 +196,10 @@ export function mountToolsPanel(
     fastButton.textContent = !canFast ? '⏩ 此遊戲不能快轉' : level > 1 ? `⏩ 快轉中 ${level}×（再按切換）` : '⏩ 快轉';
     fastButton.classList.toggle('stage-action-primary', canFast && level > 1);
     fastButton.setAttribute('aria-pressed', String(level > 1));
+    const recording = api.recording();
+    recordButton.textContent = recording ? '⏹ 停止錄音' : '📼 錄下遊戲音樂';
+    recordButton.classList.toggle('stage-action-primary', recording);
+    recordButton.setAttribute('aria-pressed', String(recording));
     rewindTip.hidden = !api.canRewind();
     shareBox.hidden = !api.canShare();
     skinPicker?.refresh();

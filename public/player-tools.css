@@ -27,6 +27,7 @@ body.game-active:not(.desktop-ui) #gameboy-shell :is(input, textarea) {
 
 /* ---------- 功能面板（桌機「操作」分頁與手機底部選單共用） ---------- */
 .tools-fast,
+.tools-record,
 .tools-share {
   width: 100%;
   min-height: 44px;
@@ -297,9 +298,49 @@ body.game-active.mobile-landscape-mode:not(.desktop-ui) .mobile-tools-sheet.is-o
   display: none;
 }
 
+/* 錄音中的小燈：點一下就停。和快轉的字排成上下兩行，兩個都開著也不會疊在一起。 */
+.tape-light {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 38px);
+  left: 50%;
+  z-index: 880;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 0 13px;
+  border: 1px solid rgba(255, 120, 110, 0.55);
+  border-radius: 999px;
+  background: rgba(20, 8, 8, 0.78);
+  color: #fff;
+  font: 700 13px/1 system-ui, 'Noto Sans TC', sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transform: translateX(-50%);
+  touch-action: manipulation;
+}
+.tape-light[hidden] { display: none; }
+.tape-light i { width: 10px; height: 10px; border-radius: 50%; background: #ff4a3d; animation: tape-light 1.2s ease-in-out infinite; }
+.tape-light:focus-visible { outline: 2px solid #ffb45c; outline-offset: 2px; }
+@keyframes tape-light { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .tape-light i { animation: none; } }
+
 /* 3D 房間的右上角有按鈕，手機畫面窄，字往左靠才不會疊在一起。 */
-body.room3d-live:not(.desktop-ui) .speed-indicator {
+body.room3d-live:not(.desktop-ui) :is(.speed-indicator, .tape-light) {
   left: 10px;
+  transform: none;
+}
+/* 橫拿時左上角是 ☰，小燈改放在畫面中間、那排按鈕的下面。 */
+body.room3d-live.mobile-landscape-mode:not(.desktop-ui) .tape-light {
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+/* 電腦上按鈕排在右上角，小燈放左上角。 */
+body.room3d-live.desktop-ui .tape-light {
+  top: 18px;
+  left: 18px;
   transform: none;
 }
 

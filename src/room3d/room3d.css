@@ -249,9 +249,15 @@ body.room3d-live #rom-selector { visibility: hidden; }
 .r3-mood.is-on i { box-shadow: 0 0 0 2px #17131a, 0 0 0 4px var(--r3-amber); }
 .r3-mood:focus-visible { outline: 2px solid var(--r3-amber); outline-offset: -2px; }
 
-.r3-music { width: 304px; }
-.r3-music-copy { display: flex; align-items: baseline; gap: 10px; margin: 2px 4px 10px; }
-.r3-music-copy b { color: var(--track, var(--r3-amber)); font-size: 17px; }
+.r3-music { width: 344px; box-sizing: border-box; }
+.r3-music-copy { display: flex; align-items: baseline; gap: 10px; margin: 2px 4px 10px; white-space: nowrap; }
+.r3-music-copy b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--track, var(--r3-amber)); font-size: 17px; text-overflow: ellipsis; }
+/* 字小，按得到的範圍往上下左右多留一圈。 */
+.r3-drop { position: relative; margin-left: auto; padding: 0 2px; border: 0; background: none; color: #e9b7a6; font: 600 13px/1.5 inherit; font-family: inherit; cursor: pointer; }
+.r3-drop::after { position: absolute; inset: -14px -8px -10px; content: ""; }
+.r3-drop:hover { color: #ffd0c0; text-decoration: underline; }
+.r3-drop:focus-visible { outline: 2px solid var(--r3-amber); outline-offset: 2px; }
+.r3-tape.is-on { border-color: var(--track, var(--r3-amber)); background: #f4ecdc; color: var(--r3-ink); }
 .r3-music-copy small, .r3-offer-copy small { color: #c4b6a5; font-size: 13px; }
 .r3-music-row { display: flex; align-items: center; gap: 6px; }
 .r3-round { flex: 0 0 44px; width: 44px; padding: 0; border-radius: 50%; }
@@ -274,6 +280,11 @@ body.room3d-live #rom-selector { visibility: hidden; }
 .r3-offer { display: flex; align-items: center; gap: 22px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 12px 12px 12px 20px; }
 @media (min-width: 761px) { .r3-offer.is-aside { left: calc(env(safe-area-inset-left, 0px) + 14px); bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); transform: none; } }
 .r3-offer-copy { display: grid; white-space: nowrap; }
+/* 看盒子和說明書時，下面沒有地點列。 */
+.r3-hud[data-mode="card"] .r3-offer { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); }
+@media (min-width: 761px) { .r3-hud[data-mode="card"] .r3-offer { width: max-content; } }
+.r3-hud[data-mode="card"] .r3-offer-copy { min-width: 0; }
+.r3-hud[data-mode="card"] .r3-offer-copy b, .r3-hud[data-mode="card"] .r3-offer-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .r3-offer-copy b { font-size: 18px; line-height: 1.35; }
 .r3-offer-row { display: flex; gap: 8px; }
 /* 附帶的小工具（照片的「存下來」「分享」），和主要的選項隔一條線。 */
@@ -429,7 +440,8 @@ body.room3d-live #rom-selector { visibility: hidden; }
 .r3-card-text { clear: right; margin: 0 0 18px; color: #e6dac8; font-size: 15px; line-height: 1.75; }
 .r3-card-actions { display: flex; clear: right; flex-wrap: wrap; gap: 8px; }
 .r3-card-actions .r3-primary { flex: 1 1 100%; min-height: 52px; font-size: 17px; font-weight: 700; }
-.r3-card-actions .r3-btn:nth-child(2) { flex: 1 1 100%; }
+.r3-card-actions .r3-btn:nth-child(2) { flex: 1 1 54%; }
+.r3-card-actions .r3-box { flex: 1 1 34%; }
 .r3-card-actions .r3-again { flex: 1 1 100%; }
 
 .r3-play {
@@ -441,6 +453,7 @@ body.room3d-live #rom-selector { visibility: hidden; }
   transition: opacity 300ms;
 }
 .r3-play.is-idle:not(:focus-within) { opacity: 0; }
+.r3-record.is-on svg { color: #ff5a4d; }
 body:not(.desktop-ui) .r3-play .r3-desktop-only, body:not(.desktop-ui) .r3-play kbd { display: none; }
 .r3-play.is-idle:not(:focus-within) button { pointer-events: none; }
 
@@ -538,6 +551,8 @@ body:not(.desktop-ui) .r3-play .r3-desktop-only, body:not(.desktop-ui) .r3-play 
   .r3-hud[data-mode="shelf"] .r3-console-name { line-height: 1.2; }
   .r3-play { gap: 6px; }
   .r3-play .r3-btn { padding: 0 10px; font-size: 13px; }
+  .r3-play .r3-record { width: 44px; padding: 0; }
+  .r3-play .r3-record span { display: none; }
   .r3-play kbd, .r3-desktop-only { display: none; }
 }
 /* 直拿時卡片從下面升起來；橫拿的話和電腦一樣放在右邊，不蓋住卡帶。 */
