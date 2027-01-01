@@ -3,7 +3,7 @@ import type { SystemKey } from '../src/app/types';
 import { PLAY_TIME_KEY, PlayLog } from '../src/features/play-time';
 import { boxAspect, wrapText } from '../src/room3d/box-art';
 import { controlRows, type GameFacts, joinPlayed, manualPages, nextPage, pagesAt, playRecord, turned } from '../src/room3d/manual';
-import { padLook } from '../src/online/pad-keys';
+import { padLook } from '../src/input/pad-look';
 import { DEFAULT_BINDINGS } from '../src/ui/input-bindings';
 
 const SYSTEMS: SystemKey[] = ['nes', 'gb', 'gg', 'sms', 'snes', 'genesis', 'arcade', 'n64'];

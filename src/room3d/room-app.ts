@@ -18,7 +18,7 @@ import { rankSearchResults, sortFavoritesFirst } from '../features/lobby-prefs';
 import { setLobbyCrtPreviewPacer } from '../lobby/crt-preview';
 import { romCatalog } from '../lobby/lobby-view';
 import { cancelGameDownload, confirmReturnToMachineMenu, loadRomFromServer } from '../session/game-loader';
-import { padLook } from '../online/pad-keys';
+import { padLook } from '../input/pad-look';
 import { isRecording, toggleRecording, watchRecorder } from '../tapes/recorder';
 import { tapes } from '../tapes/tape-store';
 import { desktopStage } from '../ui/desktop-controls';

@@ -3,7 +3,7 @@
  * 只寫查得到的：清單裡的簡介、玩家自己設定的按鍵、這台主機真的有的功能，以及自己玩過的紀錄。
  */
 import type { SystemKey } from '../app/types';
-import { padLook } from '../online/pad-keys';
+import { padLook } from '../input/pad-look';
 import { describeKey, type LayoutBindings } from '../ui/input-bindings';
 import { playedText } from './coins';
 import { sinceText } from './recent-carts';
